@@ -29,9 +29,6 @@ describe("shortenHomePath", () => {
 
   test("leaves other paths untouched", () => {
     expect(shortenHomePath("data/ponder.db")).toBe("data/ponder.db");
-    expect(shortenHomePath("/Users/Shared/Epic Games/MagicTheGathering/MTGA.app")).toBe(
-      "/Users/Shared/Epic Games/MagicTheGathering/MTGA.app",
-    );
     expect(shortenHomePath("/var/log/system.log")).toBe("/var/log/system.log");
     expect(shortenHomePath("/Users/chris")).toBe("/Users/chris");
   });

@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
@@ -13,6 +13,9 @@ import { DEFAULT_OVERLAY_SETTINGS, overlayShortcutLabel } from "../lib/overlaySe
 import { currentSetupStep, setupSteps, type SetupAction, type SetupStep, type SetupStepState } from "../lib/setupChecklist";
 
 const SETUP_POLL_MS = 3_000;
+// How long "Waiting for Arena to start…" shows after Open Arena if Arena never
+// reports running.
+const ARENA_LAUNCH_WAIT_MS = 60_000;
 const autostartKey = ["autostart-status"] as const;
 
 const STATE_LABELS: Record<SetupStepState, string> = {
@@ -249,6 +252,13 @@ export function SetupChecklist() {
     retry: false,
   });
   const [launchRequested, setLaunchRequested] = useState(false);
+  useEffect(() => {
+    if (!launchRequested) return;
+    const timer = window.setTimeout(() => setLaunchRequested(false), ARENA_LAUNCH_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [launchRequested]);
+  // Once Arena is running the log step explains what's next on its own.
+  const waitingForArena = launchRequested && arenaQuery.data?.running !== true;
   const launchArena = useMutation({
     mutationFn: api.launchArena,
     onSuccess: (arena) => {
@@ -306,7 +316,7 @@ export function SetupChecklist() {
                     onStartLive={() => startLive.mutate()}
                   />
                 ))}
-                {step.id === "log" && launchRequested ? (
+                {step.id === "log" && waitingForArena ? (
                   <span className="setup-hint" role="status">
                     Waiting for Arena to start…
                   </span>

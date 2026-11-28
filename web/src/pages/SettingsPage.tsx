@@ -390,12 +390,16 @@ export function SettingsPage() {
   const [overlayStatus, setOverlayStatus] = useState<"idle" | "saving" | "error">("idle");
   const [activeSection, chooseSection] = useActiveSection(Boolean(data));
 
-  // Links such as /settings#settings-overlay land on that section.
+  // Links such as /settings#settings-overlay land on that section. Wait a
+  // frame: Layout's effects run after this page's and reset the scroll to the
+  // top on every navigation.
   const { hash } = useLocation();
   const settingsReady = Boolean(data);
   useEffect(() => {
     const id = hash.slice(1);
-    if (settingsReady && sections.some((section) => section.id === id)) chooseSection(id);
+    if (!settingsReady || !sections.some((section) => section.id === id)) return;
+    const frame = window.requestAnimationFrame(() => chooseSection(id));
+    return () => window.cancelAnimationFrame(frame);
     // chooseSection is recreated every render; only arriving should scroll.
   }, [settingsReady, hash]);
 

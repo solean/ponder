@@ -4,11 +4,11 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
 import { LoadingMessage } from "../components/LoadingMessage";
-import { DetailedLogsHelpLink } from "../components/DetailedLogsNotice";
 import { EventLabel } from "../components/EventLabel";
 import { MatchDeckColors } from "../components/MatchDeckColors";
 import { RankProgressPanel } from "../components/RankProgressPanel";
 import { ResultPill } from "../components/ResultPill";
+import { SetupChecklist } from "../components/SetupChecklist";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { StatusMessage } from "../components/StatusMessage";
@@ -573,21 +573,7 @@ export function OverviewPage() {
     />
   );
 
-  if (data.totalMatches === 0) {
-    return (
-      <div className="stack-lg">
-        {header}
-        <section className="panel empty-panel">
-          <h3>No matches tracked yet</h3>
-          <p>
-            Start playing games while Ponder is tracking. Your matches, decks, drafts, and rank history will appear
-            here automatically.
-          </p>
-          <DetailedLogsHelpLink />
-        </section>
-      </div>
-    );
-  }
+  if (data.totalMatches === 0) return <SetupChecklist />;
 
   const unknownCount = data.totalMatches - data.wins - data.losses;
   const overallRate = recordWinRate({ wins: data.wins, losses: data.losses });

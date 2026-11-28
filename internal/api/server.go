@@ -33,6 +33,8 @@ type Server struct {
 	staticAssets          fs.FS
 	appState              *appstate.Service
 	desktop               Desktop
+	arenaLocator          appstate.ArenaLocator
+	arenaLauncher         func() error // nil uses appstate.LaunchArena; tests stub it
 	httpClient            *http.Client
 	scryfallRequestMu     sync.Mutex
 	scryfallNextRequest   time.Time
@@ -146,6 +148,8 @@ func (s *Server) routes() http.Handler {
 		mux.HandleFunc("/api/runtime/pick-log", s.handleRuntimePickLog)
 		mux.HandleFunc("/api/runtime/reveal", s.handleRuntimeReveal)
 		mux.HandleFunc("/api/runtime/open-url", s.handleRuntimeOpenURL)
+		mux.HandleFunc("/api/runtime/arena", s.handleRuntimeArena)
+		mux.HandleFunc("/api/runtime/arena/launch", s.handleRuntimeArenaLaunch)
 	}
 
 	staticAssets := s.staticAssets

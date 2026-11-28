@@ -4,6 +4,7 @@ import { waitForBackend } from "./startup";
 import type {
   AiStatus,
   ActivityDayBoundary,
+  ArenaStatus,
   AutostartStatus,
   CardStatsResponse,
   DeckAnalytics,
@@ -178,6 +179,8 @@ export const api = {
   runImport: (resume = true) => postJSON<RuntimeOperation>("/api/runtime/import", { resume }),
   startLive: () => postJSON<RuntimeStatus>("/api/runtime/live/start"),
   stopLive: () => postJSON<RuntimeStatus>("/api/runtime/live/stop"),
+  arenaStatus: () => getJSON<ArenaStatus>("/api/runtime/arena"),
+  launchArena: () => postJSON<ArenaStatus>("/api/runtime/arena/launch"),
   autostartStatus: () => getJSON<AutostartStatus>("/api/runtime/autostart"),
   setAutostart: (enabled: boolean) => postJSON<AutostartStatus>("/api/runtime/autostart", { enabled }),
   checkForUpdate: () => getJSON<UpdateCheck>("/api/runtime/update-check"),

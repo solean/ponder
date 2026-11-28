@@ -41,7 +41,7 @@ const (
 	// mtgaBundleID identifies the MTG Arena client the overlay belongs to. The
 	// overlay is bound to that application: it is only ever on screen while
 	// Arena is frontmost, and never floats above other apps.
-	mtgaBundleID = "com.wizards.mtga"
+	mtgaBundleID = appstate.ArenaBundleID
 
 	// A live match with no observed game activity for this long is treated as
 	// abandoned (Arena quit mid-match leaves the row in progress forever), so
@@ -282,6 +282,7 @@ func (a *App) startup() {
 	}
 	server := api.NewServer(store, "", runtimeService)
 	server.SetDesktop(a)
+	server.SetArenaLocator(locateArena)
 	// The dev API listener below serves the whole app to a plain browser, so
 	// give it the embedded frontend; deep links fall back to index.html there.
 	server.SetStaticAssets(a.staticAssets)

@@ -341,6 +341,16 @@
   letter-spacing: var(--track-sm);
 }
 
+.setup-step-help {
+  margin: 0.15rem 0 0;
+}
+
+.setup-step-help .text-link {
+  gap: 0.35rem;
+  min-height: 0;
+  font-size: var(--text-sm);
+}
+
 .setup-step-detail {
   display: grid;
   gap: 0.85rem;

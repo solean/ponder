@@ -119,6 +119,13 @@ function SetupStepRow({
           <span className={`setup-state is-${step.state}`}>{STATE_LABELS[step.state]}</span>
         </div>
         <p className="setup-step-summary">{step.summary}</p>
+        {step.help && step.state !== "done" ? (
+          <p className="setup-step-help">
+            <ExternalLink href={step.help.href}>
+              {step.help.label} <span aria-hidden="true">↗</span>
+            </ExternalLink>
+          </p>
+        ) : null}
         {step.state === "action" && (step.instructions?.length || step.actions?.length || children) ? (
           <div className="setup-step-detail">
             {step.instructions?.length ? (

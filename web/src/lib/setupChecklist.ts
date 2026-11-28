@@ -26,6 +26,8 @@ export type SetupStep = {
   /** What to do next, for steps that need the user. */
   instructions?: string[];
   actions?: SetupAction[];
+  /** A link to read more, shown under the summary until the step is done. */
+  help?: { href: string; label: string };
 };
 
 const DETAILED_LOGS_INSTRUCTIONS = [
@@ -100,7 +102,12 @@ function detailedLogsStep(status: RuntimeStatus | undefined): SetupStep {
     return { ...base, state: "done", summary: "Arena is logging the matches, drafts, and ranks Ponder reads" };
   }
   if (!status.activeLogPathExists) {
-    return { ...base, state: "waiting", summary: "Ponder checks this as soon as Arena writes its log." };
+    return {
+      ...base,
+      state: "waiting",
+      summary: "Ponder checks this as soon as Arena writes its log. You can turn it on in Arena now.",
+      help: { href: DETAILED_LOGS_HELP_URL, label: "How to turn on Detailed Logs" },
+    };
   }
   const help = { kind: "link", href: DETAILED_LOGS_HELP_URL, label: "Arena help article" } as const;
   if (status.detailedLogs === "disabled") {

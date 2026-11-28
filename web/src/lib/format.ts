@@ -130,7 +130,8 @@ export function winRateTone(rate: number | null | undefined): WinRateTone {
 
 /** Abbreviate a macOS home-directory prefix: /Users/name/… → ~/… */
 export function shortenHomePath(path: string): string {
-  return path.replace(/^\/Users\/[^/]+(?=\/)/, "~");
+  // /Users/Shared is a common folder, not anyone's home.
+  return path.replace(/^\/Users\/(?!Shared\/)[^/]+(?=\/)/, "~");
 }
 
 /** Human-readable byte count: 1536 → "1.5 KB". */

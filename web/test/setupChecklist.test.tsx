@@ -39,6 +39,13 @@ test("missing Arena blocks the log and Detailed Logs steps", () => {
   expect(currentSetupStep(steps)?.id).toBe("arena");
 });
 
+test("Detailed Logs links to how to turn it on while waiting for a log", () => {
+  const step = setupSteps(status({ activeLogPathExists: false, detailedLogs: undefined }), installed)[2];
+  expect(step.state).toBe("waiting");
+  expect(step.help?.label).toBe("How to turn on Detailed Logs");
+  expect(step.help?.href).toContain("mtgarena-support.wizards.com");
+});
+
 test("a log on disk counts as Arena being installed", () => {
   expect(setupSteps(status(), { installed: false, canLaunch: false })[0].state).toBe("done");
 });

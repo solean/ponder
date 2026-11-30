@@ -345,6 +345,15 @@ func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if errors.Is(err, appstate.ErrLiveRestartFailed) {
+		// The settings were saved, so report success. The status shows live
+		// tracking stopped, with the reason in lastError.
+		if !isLogSetupError(err) {
+			log.Printf("save settings: %v", err)
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "save settings", err)
 		return

@@ -399,12 +399,26 @@ func (s *Service) UpdateConfig(next Config) (Status, error) {
 	var err error
 	if restartLive {
 		s.stopLive()
-		err = s.startLive()
+		if startErr := s.startLive(); startErr != nil {
+			err = fmt.Errorf("%w: %w", ErrLiveRestartFailed, startErr)
+			// startLive records the fixable failures; make sure the status
+			// explains every other one too.
+			s.mu.Lock()
+			if s.lastError == "" {
+				s.lastError = "Live tracking stopped because it couldn't restart with the new settings."
+			}
+			s.mu.Unlock()
+		}
 	}
 	s.liveMu.Unlock()
 
 	return s.Status(), err
 }
+
+// ErrLiveRestartFailed wraps the error when UpdateConfig saved the config but
+// couldn't restart live tracking with it. Live tracking is then stopped, and
+// the status's LastError says why.
+var ErrLiveRestartFailed = errors.New("settings saved, but live tracking couldn't restart")
 
 // Errors from ParseNow and StartLive that users can fix themselves, by stopping
 // live tracking or changing the log path. The API reports them as bad requests

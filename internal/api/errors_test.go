@@ -329,3 +329,39 @@ func TestRuntimeLiveStartHidesInternalFailures(t *testing.T) {
 		t.Fatalf("error = %q, want %q", got, want)
 	}
 }
+
+func TestRuntimeConfigReportsSavedSettingsWhenLiveRestartFails(t *testing.T) {
+	t.Parallel()
+
+	service, _, dir := newRuntimeTestService(t)
+	if _, err := service.StartLive(); err != nil {
+		t.Fatal(err)
+	}
+	config := service.Config()
+	config.LogPath = dir // A directory, so live tracking can't restart with it.
+	body, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	NewServer(nil, "", service).Handler().ServeHTTP(rec,
+		localRequest(http.MethodPost, "/api/runtime/config", strings.NewReader(string(body))))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var status appstate.Status
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Config.LogPath != dir || service.Config().LogPath != dir {
+		t.Fatalf("log path = %q (service %q), want %q", status.Config.LogPath, service.Config().LogPath, dir)
+	}
+	if status.LiveRunning {
+		t.Fatal("live tracking still running after a failed restart")
+	}
+	if want := appstate.ErrLogPathIsDirectory.Error(); !strings.Contains(status.LastError, want) {
+		t.Fatalf("lastError = %q, want it to contain %q", status.LastError, want)
+	}
+}

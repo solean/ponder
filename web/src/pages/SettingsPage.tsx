@@ -11,6 +11,7 @@ import { StatusMessage } from "../components/StatusMessage";
 import { OverlaySettingsPanel } from "../components/OverlaySettingsPanel";
 import { AppIconPicker } from "../components/AppIconPicker";
 import { api } from "../lib/api";
+import { refreshDataQueries } from "../lib/refreshData";
 import { useQueryError } from "../lib/useQueryError";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -305,23 +306,6 @@ function summarizeOperation(operation?: RuntimeOperation): string {
     `${operation.draftPicksAdded} picks`,
     formatRuntimeDuration(operation.durationMs),
   ].join(" · ");
-}
-
-async function refreshDataQueries(queryClient: ReturnType<typeof useQueryClient>) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: runtimeStatusKey }),
-    queryClient.invalidateQueries({ queryKey: ["overview"] }),
-    queryClient.invalidateQueries({ queryKey: ["rank-history"] }),
-    queryClient.invalidateQueries({ queryKey: ["matches"] }),
-    queryClient.invalidateQueries({ queryKey: ["match-detail"] }),
-    queryClient.invalidateQueries({ queryKey: ["match-timeline"] }),
-    queryClient.invalidateQueries({ queryKey: ["match-replay"] }),
-    queryClient.invalidateQueries({ queryKey: ["match-replay-status"] }),
-    queryClient.invalidateQueries({ queryKey: ["decks"] }),
-    queryClient.invalidateQueries({ queryKey: ["drafts"] }),
-    queryClient.invalidateQueries({ queryKey: ["draft-analytics"] }),
-    queryClient.invalidateQueries({ queryKey: ["analytics-games"] }),
-  ]);
 }
 
 function normalizePollInterval(value: string): number {

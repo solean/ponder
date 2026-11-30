@@ -15,6 +15,7 @@ import {
 } from "../lib/theme";
 import { APP_NAME } from "../lib/branding";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
+import { CommandPalette } from "./CommandPalette";
 import { ConfigResetNotice } from "./ConfigResetNotice";
 import { DetailedLogsNotice } from "./DetailedLogsNotice";
 import { AppErrorFallback, ErrorBoundary } from "./ErrorBoundary";
@@ -123,6 +124,9 @@ export function Layout() {
               ))}
             </nav>
             <div className="topbar-controls">
+              <ErrorBoundary label="CommandPalette" fallback={() => null}>
+                <CommandPalette />
+              </ErrorBoundary>
               <ErrorBoundary label="UpdateIndicator" fallback={() => null}>
                 <UpdateIndicator />
               </ErrorBoundary>

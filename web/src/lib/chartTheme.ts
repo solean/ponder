@@ -186,7 +186,7 @@ export const CHART_THEME_TOKENS: Record<`${ColorScheme}-${ThemeMode}`, ChartThem
   }),
   "charcoal-dark": iconChartTheme({
     accent: "#f3f3ef", contrast: "#90bbff", axisText: "#ccccc7",
-    tooltipBackground: "#30302f", tooltipText: "#f6f6f3",
+    tooltipBackground: "#232322", tooltipText: "#f6f6f3",
   }),
   "charcoal-light": iconChartTheme({
     accent: "#363635", contrast: "#235cad", axisText: "#3b3b39",

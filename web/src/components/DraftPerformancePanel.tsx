@@ -247,7 +247,6 @@ export function DraftPerformancePanel({
       <div className="panel-head rank-toolbar">
         <div>
           <h3 id={headingId}>Event Win Rate</h3>
-          <p>Match win rate pooled over your last 10 and 50 draft events, with each event's wins underneath.</p>
         </div>
       </div>
 

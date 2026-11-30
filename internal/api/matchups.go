@@ -150,7 +150,8 @@ func classifyOpponent(quantities map[int64]int64, facts map[int64]opponentCardFa
 
 // resolveCardMetadata returns color identity and mana value for the given
 // cards, reading the local cache first, then the MTGA raw card database, then
-// Scryfall, caching anything newly resolved.
+// the synced card previews, then Scryfall, caching what the MTGA database and
+// Scryfall find.
 func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[int64]db.CardMetadata {
 	cardIDs = uniqueCardIDs(cardIDs)
 	if len(cardIDs) == 0 {
@@ -183,11 +184,18 @@ func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[i
 		newlyResolved[cardID] = meta
 	}
 
-	unresolved = unresolved[:0]
-	for _, cardID := range cardIDs {
-		if _, ok := resolved[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
+	unresolved = unresolvedCardIDs(unresolved, resolved)
+	if len(unresolved) > 0 {
+		// Previews synced before color identity was stored can't answer.
+		for cardID, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if preview.ColorIdentity != nil {
+				resolved[cardID] = db.CardMetadata{
+					ColorIdentity: *preview.ColorIdentity,
+					ManaValue:     preview.ManaValue,
+				}
+			}
 		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
 	if len(unresolved) > 0 {
 		fetched, fetchErr := s.fetchCardMetadataFromScryfall(ctx, unresolved)

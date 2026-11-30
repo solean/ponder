@@ -167,11 +167,15 @@ func (s *Server) resolveCardColorIdentities(ctx context.Context, cardIDs []int64
 		resolved[cardID] = colors
 	}
 
-	unresolved := make([]int64, 0, len(cardIDs))
-	for _, cardID := range cardIDs {
-		if _, ok := resolved[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
+	unresolved := unresolvedCardIDs(cardIDs, resolved)
+	if len(unresolved) > 0 {
+		// Previews synced before color identity was stored can't answer.
+		for cardID, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if preview.ColorIdentity != nil {
+				resolved[cardID] = parseCachedColorIdentity(*preview.ColorIdentity)
+			}
 		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
 
 	if len(unresolved) > 0 {

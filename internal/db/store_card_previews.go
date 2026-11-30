@@ -23,6 +23,10 @@ type CardPreview struct {
 	Rarity      string
 	// Colors is a WUBRG-ordered subset string ("UB").
 	Colors string
+	// ColorIdentity is a WUBRG-ordered subset string like Colors; "" is a
+	// colorless card. nil means the row was stored before color identity was,
+	// so it is unknown until the next sync.
+	ColorIdentity *string
 }
 
 const appMetadataCardPreviewsSyncedKey = "card_previews_synced_at"
@@ -38,7 +42,7 @@ func NormalizeCardPreviewName(name string) string {
 	return name
 }
 
-const cardPreviewColumns = `arena_id, name, image_url, art_crop_url, scryfall_url, mana_cost, mana_value, type_line, rarity, colors`
+const cardPreviewColumns = `arena_id, name, image_url, art_crop_url, scryfall_url, mana_cost, mana_value, type_line, rarity, colors, color_identity`
 
 func scanCardPreviews(rows *sql.Rows) ([]CardPreview, error) {
 	defer rows.Close()
@@ -46,7 +50,7 @@ func scanCardPreviews(rows *sql.Rows) ([]CardPreview, error) {
 	for rows.Next() {
 		var p CardPreview
 		if err := rows.Scan(&p.ArenaID, &p.Name, &p.ImageURL, &p.ArtCropURL, &p.ScryfallURL,
-			&p.ManaCost, &p.ManaValue, &p.TypeLine, &p.Rarity, &p.Colors); err != nil {
+			&p.ManaCost, &p.ManaValue, &p.TypeLine, &p.Rarity, &p.Colors, &p.ColorIdentity); err != nil {
 			return nil, fmt.Errorf("scan card preview: %w", err)
 		}
 		out = append(out, p)
@@ -120,7 +124,7 @@ func (s *Store) LookupCardPreviewsByName(ctx context.Context, names []string) (m
 			var key string
 			var p CardPreview
 			if err := rows.Scan(&key, &p.ArenaID, &p.Name, &p.ImageURL, &p.ArtCropURL, &p.ScryfallURL,
-				&p.ManaCost, &p.ManaValue, &p.TypeLine, &p.Rarity, &p.Colors); err != nil {
+				&p.ManaCost, &p.ManaValue, &p.TypeLine, &p.Rarity, &p.Colors, &p.ColorIdentity); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("scan card preview by name: %w", err)
 			}
@@ -156,8 +160,8 @@ func (s *Store) UpsertCardPreviews(ctx context.Context, previews []CardPreview) 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO card_previews (
 			arena_id, name, name_normalized, image_url, art_crop_url, scryfall_url,
-			mana_cost, mana_value, type_line, rarity, colors, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			mana_cost, mana_value, type_line, rarity, colors, color_identity, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(arena_id) DO UPDATE SET
 			name = excluded.name,
 			name_normalized = excluded.name_normalized,
@@ -169,6 +173,7 @@ func (s *Store) UpsertCardPreviews(ctx context.Context, previews []CardPreview) 
 			type_line = excluded.type_line,
 			rarity = excluded.rarity,
 			colors = excluded.colors,
+			color_identity = excluded.color_identity,
 			updated_at = excluded.updated_at
 	`)
 	if err != nil {
@@ -183,7 +188,7 @@ func (s *Store) UpsertCardPreviews(ctx context.Context, previews []CardPreview) 
 		}
 		if _, err := stmt.ExecContext(ctx, p.ArenaID, p.Name, NormalizeCardPreviewName(p.Name),
 			p.ImageURL, p.ArtCropURL, p.ScryfallURL, p.ManaCost, p.ManaValue, p.TypeLine,
-			p.Rarity, p.Colors, now); err != nil {
+			p.Rarity, p.Colors, p.ColorIdentity, now); err != nil {
 			return fmt.Errorf("upsert card preview %d: %w", p.ArenaID, err)
 		}
 	}

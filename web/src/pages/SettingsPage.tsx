@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 
 import { LoadingLabel, LoadingMessage } from "../components/LoadingMessage";
 import { AboutSection } from "../components/AboutSection";
@@ -388,6 +389,19 @@ export function SettingsPage() {
   const [pathEditing, setPathEditing] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<"idle" | "saving" | "error">("idle");
   const [activeSection, chooseSection] = useActiveSection(Boolean(data));
+
+  // Links such as /settings#settings-overlay land on that section. Wait a
+  // frame: Layout's effects run after this page's and reset the scroll to the
+  // top on every navigation.
+  const { hash } = useLocation();
+  const settingsReady = Boolean(data);
+  useEffect(() => {
+    const id = hash.slice(1);
+    if (!settingsReady || !sections.some((section) => section.id === id)) return;
+    const frame = window.requestAnimationFrame(() => chooseSection(id));
+    return () => window.cancelAnimationFrame(frame);
+    // chooseSection is recreated every render; only arriving should scroll.
+  }, [settingsReady, hash]);
 
   useEffect(() => {
     if (!data || saveQueue.running || Object.keys(saveQueue.pending).length) return;

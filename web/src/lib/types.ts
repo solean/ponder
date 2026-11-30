@@ -922,6 +922,14 @@ export type RuntimeCapabilities = {
   appIcon?: boolean;
 };
 
+export type ArenaStatus = {
+  installed: boolean;
+  appPath?: string;
+  /** Absent when this build can't tell, as in headless serve mode. */
+  running?: boolean;
+  canLaunch: boolean;
+};
+
 export type AutostartStatus = {
   supported: boolean;
   enabled: boolean;

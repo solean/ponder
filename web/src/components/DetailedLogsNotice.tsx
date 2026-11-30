@@ -2,9 +2,7 @@ import type { MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
-
-const DETAILED_LOGS_HELP_URL =
-  "https://mtgarena-support.wizards.com/hc/en-us/articles/360000726823-Creating-Log-Files-on-PC-Mac-Steam";
+import { DETAILED_LOGS_HELP_URL } from "../lib/setupChecklist";
 
 function openInBrowser(event: MouseEvent<HTMLAnchorElement>) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -27,10 +25,14 @@ export function DetailedLogsHelpLink({ label = "How to enable Detailed Logs in M
  * off. Without them Arena writes no match, draft, or rank data, so every
  * page would otherwise just look empty.
  */
-export function DetailedLogsNotice() {
+export function DetailedLogsNotice({ onOverview = false }: { onOverview?: boolean }) {
   // Shares the titlebar's runtime-status query, which does the polling.
   const { data } = useQuery({ queryKey: ["runtime-status"], queryFn: api.runtimeStatus });
+  // With no matches yet, the Overview shows the setup checklist, which
+  // already covers this step.
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, enabled: onOverview });
   if (data?.detailedLogs !== "disabled") return null;
+  if (onOverview && overview.data?.totalMatches === 0) return null;
 
   return (
     <section className="detailed-logs-notice" role="alert" aria-labelledby="detailed-logs-notice-title">

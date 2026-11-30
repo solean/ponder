@@ -142,7 +142,7 @@ export function Layout() {
                   <ConfigResetNotice />
                 </ErrorBoundary>
                 <ErrorBoundary label="DetailedLogsNotice" fallback={() => null}>
-                  <DetailedLogsNotice />
+                  <DetailedLogsNotice onOverview={location.pathname === "/"} />
                 </ErrorBoundary>
                 <ErrorBoundary
                   key={location.pathname}

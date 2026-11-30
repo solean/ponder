@@ -1272,6 +1272,7 @@ body.has-wide-deck-curve .app-shell {
 
 .command-palette {
   width: min(40rem, calc(100vw - 2rem));
+  height: fit-content;
   max-width: none;
   max-height: min(34rem, calc(100dvh - 6rem));
   margin: 12vh auto auto;
@@ -1327,7 +1328,9 @@ body.has-wide-deck-curve .app-shell {
 }
 
 .command-palette-list {
-  flex: 1;
+  /* Sized by content and shrunk only at the dialog's max-height. A 0% flex
+     basis collapses the list in WebKit, whose dialog height is indefinite. */
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -313,3 +313,33 @@ func TestVersion1DatabaseGainsCardPreviews(t *testing.T) {
 		t.Fatalf("matches = %d, previews = %d after upgrade", matches, previews)
 	}
 }
+
+func TestVersion2DatabaseGainsCardPreviewColorIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database, _ := openMigrationTestDB(t)
+	if err := migrateTo(ctx, database, migrations[:2]); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, database, `INSERT INTO card_previews (arena_id, name, name_normalized, image_url, colors, updated_at)
+		VALUES (101, 'Lightning Bolt', 'lightning bolt', 'bolt', 'R', 'now')`)
+	store := NewStore(database)
+	if err := store.SetCardPreviewsSyncedAt(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.LookupCardPreviews(ctx, []int64{101})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := stored[101]; !ok || p.Colors != "R" || p.ColorIdentity != nil {
+		t.Fatalf("kept preview = %+v, %v; want its colors and an unknown color identity", p, ok)
+	}
+	// The next start downloads every card again to fill color identity in.
+	if syncedAt, err := store.CardPreviewsSyncedAt(ctx); err != nil || !syncedAt.IsZero() {
+		t.Fatalf("synced_at after upgrade = %v, %v; want cleared", syncedAt, err)
+	}
+}

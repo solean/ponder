@@ -25,8 +25,9 @@ type migrationStep func(ctx context.Context, tx *sql.Tx) error
 // failed step leaves the database at the version it had. Append new steps;
 // never change one that has shipped.
 var migrations = []migrationStep{
-	applyBaselineSchema, // 0 → 1: the pre-1.0 development migrations, squashed.
-	addCardPreviews,     // 1 → 2
+	applyBaselineSchema,         // 0 → 1: the pre-1.0 development migrations, squashed.
+	addCardPreviews,             // 1 → 2
+	addCardPreviewColorIdentity, // 2 → 3
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -188,6 +189,20 @@ func addCardPreviews(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX idx_card_previews_name ON card_previews(name_normalized);
 	`); err != nil {
 		return fmt.Errorf("create card_previews: %w", err)
+	}
+	return nil
+}
+
+// addCardPreviewColorIdentity stores each card's color identity beside its
+// colors, so deck colors and matchups can read it locally instead of asking
+// Scryfall. Existing rows get NULL (unknown, not colorless), and the sync time
+// is cleared so the next start downloads every card again to fill it in.
+func addCardPreviewColorIdentity(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		ALTER TABLE card_previews ADD COLUMN color_identity TEXT;
+		DELETE FROM app_metadata WHERE key = 'card_previews_synced_at';
+	`); err != nil {
+		return fmt.Errorf("add card_previews.color_identity: %w", err)
 	}
 	return nil
 }

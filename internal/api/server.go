@@ -1264,7 +1264,7 @@ func (s *Server) enrichMatchReplayNames(ctx context.Context, frames []model.Matc
 	}
 }
 
-func unresolvedCardIDs(cardIDs []int64, resolved map[int64]string) []int64 {
+func unresolvedCardIDs[V any](cardIDs []int64, resolved map[int64]V) []int64 {
 	unresolved := make([]int64, 0, len(cardIDs))
 	for _, cardID := range cardIDs {
 		if _, ok := resolved[cardID]; !ok {

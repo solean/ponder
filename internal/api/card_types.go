@@ -37,8 +37,9 @@ func isBasicLandName(name string) bool {
 }
 
 // resolveCardTypeLines returns type lines for the given cards, reading the
-// local cache first, then the MTGA client's card database, then Scryfall, and
-// caching what it finds. The local MTGA source matters for new sets: Scryfall
+// local cache first, then the MTGA client's card database, then the synced
+// card previews, then Scryfall, and caching what the MTGA database and
+// Scryfall find. The local MTGA source matters for new sets: Scryfall
 // lists their cards days before it fills in their Arena IDs.
 func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[int64]string {
 	cardIDs = uniqueCardIDs(cardIDs)
@@ -62,6 +63,15 @@ func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[
 		for id, typeLine := range local {
 			resolved[id] = typeLine
 			newlyResolved[id] = typeLine
+		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
+	}
+
+	if len(unresolved) > 0 {
+		for id, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if typeLine := strings.TrimSpace(preview.TypeLine); typeLine != "" {
+				resolved[id] = typeLine
+			}
 		}
 		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}

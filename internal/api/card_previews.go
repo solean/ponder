@@ -629,6 +629,8 @@ type scryfallPreviewCard struct {
 	TypeLine    string                `json:"type_line"`
 	Rarity      string                `json:"rarity"`
 	Colors      []string              `json:"colors"`
+	// ColorIdentity is nil when Scryfall left the field out.
+	ColorIdentity *[]string `json:"color_identity"`
 }
 
 // preview maps a Scryfall card to what previews show. Double-faced cards keep
@@ -690,6 +692,12 @@ func (c scryfallPreviewCard) preview() (db.CardPreview, bool) {
 		}
 	}
 
+	var colorIdentity *string
+	if c.ColorIdentity != nil {
+		identity := strings.Join(normalizeDeckColors(*c.ColorIdentity), "")
+		colorIdentity = &identity
+	}
+
 	rarity := strings.ToLower(strings.TrimSpace(c.Rarity))
 	switch rarity {
 	case "common", "uncommon", "rare", "mythic":
@@ -698,17 +706,33 @@ func (c scryfallPreviewCard) preview() (db.CardPreview, bool) {
 	}
 
 	return db.CardPreview{
-		ArenaID:     c.ArenaID,
-		Name:        name,
-		ImageURL:    image,
-		ArtCropURL:  art,
-		ScryfallURL: stripQuery(c.ScryfallURI),
-		ManaCost:    manaCost,
-		ManaValue:   c.CMC,
-		TypeLine:    typeLine,
-		Rarity:      rarity,
-		Colors:      wubrg.String(),
+		ArenaID:       c.ArenaID,
+		Name:          name,
+		ImageURL:      image,
+		ArtCropURL:    art,
+		ScryfallURL:   stripQuery(c.ScryfallURI),
+		ManaCost:      manaCost,
+		ManaValue:     c.CMC,
+		TypeLine:      typeLine,
+		Rarity:        rarity,
+		Colors:        wubrg.String(),
+		ColorIdentity: colorIdentity,
 	}, true
+}
+
+// storedCardPreviews reads the synced card previews for cardIDs, so lookups
+// that need a type line, mana value or color identity can skip Scryfall for
+// cards already on disk. A read error is logged and treated as no rows.
+func (s *Server) storedCardPreviews(ctx context.Context, cardIDs []int64) map[int64]db.CardPreview {
+	if len(cardIDs) == 0 {
+		return nil
+	}
+	stored, err := s.store.LookupCardPreviews(ctx, cardIDs)
+	if err != nil {
+		log.Printf("stored card preview lookup failed: %v", err)
+		return nil
+	}
+	return stored
 }
 
 // stripQuery drops Scryfall's utm_source=api tracking suffix.

@@ -53,4 +53,19 @@ func TestCardPreviewsUpsertAndLookupByName(t *testing.T) {
 	if syncedAt, err := store.CardPreviewsSyncedAt(ctx); err != nil || !syncedAt.IsZero() {
 		t.Fatalf("CardPreviewsSyncedAt before any sync = %v, %v", syncedAt, err)
 	}
+
+	colorless := ""
+	if err := store.UpsertCardPreviews(ctx, []CardPreview{{ArenaID: 40, Name: "Mind Stone", ImageURL: "stone", ColorIdentity: &colorless}}); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := store.LookupCardPreviews(ctx, []int64{10, 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if identities[10].ColorIdentity != nil {
+		t.Fatalf("unset color identity = %q, want nil", *identities[10].ColorIdentity)
+	}
+	if got := identities[40].ColorIdentity; got == nil || *got != "" {
+		t.Fatalf("colorless color identity = %v, want an empty string", got)
+	}
 }

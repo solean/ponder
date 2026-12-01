@@ -27,6 +27,11 @@ describe("shortenHomePath", () => {
     expect(shortenHomePath("/Users/chris/Library/Logs/app.log")).toBe("~/Library/Logs/app.log");
   });
 
+  test("does not abbreviate paths under /Users/Shared", () => {
+    const p = "/Users/Shared/Epic Games/MagicTheGathering/MTGA.app";
+    expect(shortenHomePath(p)).toBe(p);
+  });
+
   test("leaves other paths untouched", () => {
     expect(shortenHomePath("data/ponder.db")).toBe("data/ponder.db");
     expect(shortenHomePath("/var/log/system.log")).toBe("/var/log/system.log");

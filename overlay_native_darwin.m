@@ -13,21 +13,10 @@
 // entry point below runs on the main thread (Go calls through
 // application.InvokeSync; notifications are delivered on the main queue), so
 // this state needs no locking.
-static NSApplicationActivationPolicy ponderPreviousActivationPolicy =
-    NSApplicationActivationPolicyRegular;
-static bool ponderOverlayUsesAccessoryPolicy = false;
 static NSWindow *ponderOverlayWindow = nil;
 static NSString *ponderOverlayTargetBundleID = nil;
 static NSMutableArray *ponderWorkspaceObservers = nil;
 static CGWindowLevel ponderOverlayLevel = 0;
-
-static void ponderRestoreActivationPolicy(void) {
-    if (!ponderOverlayUsesAccessoryPolicy) {
-        return;
-    }
-    [NSApp setActivationPolicy:ponderPreviousActivationPolicy];
-    ponderOverlayUsesAccessoryPolicy = false;
-}
 
 // ponderFrontmostTarget returns the tracked application only while it owns the
 // active session. Any other frontmost app (including Ponder itself) yields nil.
@@ -188,11 +177,9 @@ bool ponderOverlayAttach(
     if ([targetBundleID length] == 0) {
         return false;
     }
-    if (!ponderOverlayUsesAccessoryPolicy) {
-        ponderPreviousActivationPolicy = [NSApp activationPolicy];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-        ponderOverlayUsesAccessoryPolicy = true;
-    }
+    // The caller (attachOverlayWindow) has already switched the app to the
+    // accessory activation policy through the Go-side policy arbiter; the
+    // check below only verifies it took.
 
     NSWindow *window = (__bridge NSWindow *)rawWindow;
     NSWindowCollectionBehavior requiredBehavior =
@@ -260,7 +247,8 @@ void ponderOverlayDetach(void *rawWindow) {
     if (window != nil) {
         [window orderOut:nil];
     }
-    ponderRestoreActivationPolicy();
+    // The activation policy is recomputed by the Go-side arbiter after this
+    // returns (detachOverlayWindow), not restored to a saved value here.
 }
 
 bool ponderOverlayPointerPosition(void *rawWindow, double *x, double *y) {

@@ -54,6 +54,9 @@ func main() {
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
+			// A login launch starts without a Dock icon; it appears when the
+			// window is shown (see appActivationPolicy).
+			ActivationPolicy: appActivationPolicy.initial(launchedAtLogin),
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "dev.ixianlabs.ponder",
@@ -132,8 +135,7 @@ func main() {
 		log.Printf("overlay page runtime ready")
 	})
 	wailsApp.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
-		mainWindow.Show()
-		mainWindow.Focus()
+		desktop.showMainWindow()
 	})
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		windowState.restore(wailsApp, mainWindow)
@@ -144,8 +146,11 @@ func main() {
 		}
 		desktop.startMenuBar()
 		desktop.startup()
+		// A login launch that is not meant to stay hidden gets its Dock icon
+		// back with the window. Staying hidden keeps the accessory policy
+		// until the user opens the window from the menu bar or relaunches.
 		if launchedAtLogin && !desktop.startHiddenAtLogin() {
-			mainWindow.Show()
+			desktop.showMainWindow()
 		}
 		desktop.showStartupError()
 		application.InvokeSync(func() {

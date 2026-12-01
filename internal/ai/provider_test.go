@@ -10,18 +10,53 @@ import (
 	"testing"
 )
 
-func writeFakeCLI(t *testing.T, body string) string {
+// fakeVersionHandler answers `--version` so discovery accepts a fake CLI.
+const fakeVersionHandler = `if [ "${1:-}" = "--version" ]; then echo "fake 1.0"; exit 0; fi
+`
+
+func writeFakeCLIIn(t *testing.T, dir, name, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "fake-cli")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fake CLI dir: %v", err)
+	}
+	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+body), 0o755); err != nil {
 		t.Fatalf("write fake CLI: %v", err)
 	}
 	return path
 }
 
+// isolateLocator confines discovery to dir: an empty home and dir as the only
+// process PATH entry, with no login-shell probe.
+func isolateLocator(t *testing.T, l *cliLocator, dir string) {
+	t.Helper()
+	home := t.TempDir()
+	l.shell = nil
+	l.home = func() string { return home }
+	l.processPath = func() string { return dir }
+}
+
+func fakeClaudeProvider(t *testing.T, body string) *CLIProvider {
+	t.Helper()
+	dir := t.TempDir()
+	writeFakeCLIIn(t, dir, "claude", fakeVersionHandler+body)
+	provider := newCLIProvider(nil)
+	isolateLocator(t, provider.cli, dir)
+	return provider
+}
+
+func fakeCodexProvider(t *testing.T, body string) *CodexCLIProvider {
+	t.Helper()
+	dir := t.TempDir()
+	writeFakeCLIIn(t, dir, "codex", fakeVersionHandler+body)
+	provider := newCodexCLIProvider(nil)
+	isolateLocator(t, provider.cli, dir)
+	return provider
+}
+
 func TestClaudeStatusRechecksSubscriptionLogin(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "logged-in")
-	cliPath := writeFakeCLI(t, fmt.Sprintf(`
+	provider := fakeClaudeProvider(t, fmt.Sprintf(`
 if [ "$1" = "auth" ]; then
   if [ -f %q ]; then
     printf '%%s\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}'
@@ -33,9 +68,6 @@ if [ "$1" = "auth" ]; then
 fi
 exit 2
 `, statePath))
-
-	provider := &CLIProvider{cliPath: cliPath, version: "claude fake"}
-	provider.once.Do(func() {})
 
 	loggedOut := provider.Status(context.Background())
 	if !loggedOut.Installed || loggedOut.Authenticated || loggedOut.Available {
@@ -61,7 +93,7 @@ func TestCodexGenerateUsesSelectedModelAndParsesJSONL(t *testing.T) {
 	tmpDir := t.TempDir()
 	argsPath := filepath.Join(tmpDir, "args")
 	promptPath := filepath.Join(tmpDir, "prompt")
-	cliPath := writeFakeCLI(t, fmt.Sprintf(`
+	provider := fakeCodexProvider(t, fmt.Sprintf(`
 case "$1" in
   login)
     printf '%%s\n' 'Logged in using ChatGPT'
@@ -82,8 +114,6 @@ case "$1" in
 esac
 `, argsPath, promptPath))
 
-	provider := &CodexCLIProvider{cliPath: cliPath, version: "codex fake"}
-	provider.once.Do(func() {})
 	status := provider.Status(context.Background())
 	if !status.Available || status.AuthMethod != "ChatGPT" {
 		t.Fatalf("status = %+v, want ChatGPT login available", status)
@@ -126,7 +156,7 @@ esac
 }
 
 func TestClaudeGenerateParsesAggregateAndDetailedUsage(t *testing.T) {
-	cliPath := writeFakeCLI(t, `
+	provider := fakeClaudeProvider(t, `
 if [ "$1" = "auth" ]; then
   printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}'
   exit 0
@@ -134,8 +164,6 @@ fi
 printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"generated primer"},"usage":{"input_tokens":9,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":3,"output_tokens_details":{"thinking_tokens":2}}}}'
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"generated primer","usage":{"input_tokens":9,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}'
 `)
-	provider := &CLIProvider{cliPath: cliPath, version: "claude fake"}
-	provider.once.Do(func() {})
 
 	result, err := provider.Generate(context.Background(), "opus", "deck prompt", nil)
 	if err != nil {

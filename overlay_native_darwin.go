@@ -17,8 +17,8 @@ import (
 )
 
 // overlayTargetRunning reports whether the tracked game is running at all. The
-// overlay detaches when it is not, which also restores the Dock icon that the
-// accessory activation policy hides.
+// overlay detaches when it is not, which also lets the Dock icon return unless
+// the app is still hidden from a login launch.
 func overlayTargetRunning(targetBundleID string) (running bool) {
 	cBundleID := C.CString(targetBundleID)
 	defer C.free(unsafe.Pointer(cBundleID))
@@ -30,7 +30,9 @@ func overlayTargetRunning(targetBundleID string) (running bool) {
 
 // attachOverlayWindow configures the overlay window and binds it to the target
 // application. The window is only ordered in while that application is
-// frontmost, so attaching does not necessarily make the overlay visible.
+// frontmost, so attaching does not necessarily make the overlay visible. The
+// app runs under the accessory activation policy (no Dock icon) while the
+// overlay is attached.
 func attachOverlayWindow(
 	window application.Window,
 	targetBundleID string,
@@ -43,12 +45,18 @@ func attachOverlayWindow(
 	var nativeLevel C.int64_t
 	var nativeBehavior C.uint64_t
 	application.InvokeSync(func() {
+		// Already on the main thread: the arbiter applies the policy inline,
+		// before the native side verifies it.
+		appActivationPolicy.setOverlayAttached(true)
 		configured = bool(C.ponderOverlayAttach(
 			window.NativeWindow(),
 			cBundleID,
 			&nativeLevel,
 			&nativeBehavior,
 		))
+		if !configured {
+			appActivationPolicy.setOverlayAttached(false)
+		}
 	})
 	return configured, int64(nativeLevel), uint64(nativeBehavior)
 }
@@ -73,6 +81,7 @@ func detachOverlayWindow(window application.Window) {
 			nativeWindow = window.NativeWindow()
 		}
 		C.ponderOverlayDetach(nativeWindow)
+		appActivationPolicy.setOverlayAttached(false)
 	})
 }
 

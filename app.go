@@ -120,9 +120,17 @@ func (a *App) APIMiddleware(next http.Handler) http.Handler {
 }
 
 func (a *App) onSecondInstanceLaunch(_ application.SecondInstanceData) {
+	a.showMainWindow()
+}
+
+// showMainWindow brings the main window forward from the menu bar, a Dock
+// click, or a second launch. It ends a hidden login launch first, so the Dock
+// icon and Cmd-Tab entry return with the window.
+func (a *App) showMainWindow() {
 	if a.mainWindow == nil {
 		return
 	}
+	appActivationPolicy.mainWindowShown()
 	a.mainWindow.UnMinimise()
 	a.mainWindow.Show()
 	a.mainWindow.Focus()

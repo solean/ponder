@@ -346,6 +346,9 @@ export function SettingsPage() {
     queryKey: aiStatusKey,
     queryFn: api.aiStatus,
     staleTime: 30_000,
+    // Opening Settings re-checks for the CLIs, so an install made while the
+    // app is open shows up without a restart.
+    refetchOnMount: "always",
   });
   const aiStatusError = useQueryError(aiStatusQuery);
 
@@ -915,7 +918,7 @@ export function SettingsPage() {
                     onClick={() => void aiStatusQuery.refetch()}
                     disabled={aiStatusQuery.isFetching}
                   >
-                    {aiStatusQuery.isFetching ? "Checking…" : "Recheck sign-in"}
+                    {aiStatusQuery.isFetching ? "Checking…" : "Recheck"}
                   </button>
                 </div>
                 <div className="settings-choice-grid" role="radiogroup" aria-labelledby="settings-ai-provider-label">

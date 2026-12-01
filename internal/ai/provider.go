@@ -95,9 +95,11 @@ type Service struct {
 }
 
 func NewService() *Service {
+	// One login-shell PATH probe serves both providers.
+	shell := newLoginShellPath(resolveLoginShellPath)
 	return &Service{providers: map[string]provider{
-		ProviderClaude: &CLIProvider{},
-		ProviderOpenAI: &CodexCLIProvider{},
+		ProviderClaude: newCLIProvider(shell),
+		ProviderOpenAI: newCodexCLIProvider(shell),
 	}}
 }
 

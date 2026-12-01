@@ -10,85 +10,46 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
 
 // CLIProvider locates and drives the `claude` binary. Safe for concurrent
-// use; discovery runs once and is cached.
+// use; discovery re-runs on every status check so installs made while the
+// app is open are picked up.
 type CLIProvider struct {
-	once    sync.Once
-	cliPath string
-	version string
-	detail  string
+	cli *cliLocator
 }
 
-// lookupCLI finds the claude binary. The desktop app is typically launched
-// from Finder with a minimal PATH, so LookPath alone is not enough — probe
-// the common install locations too.
-func (p *CLIProvider) lookupCLI() {
-	if path, err := exec.LookPath("claude"); err == nil {
-		p.cliPath = path
-		return
-	}
-	home, _ := os.UserHomeDir()
-	candidates := []string{
-		filepath.Join(home, ".claude", "local", "claude"),
-		filepath.Join(home, ".local", "bin", "claude"),
-		filepath.Join(home, ".bun", "bin", "claude"),
-		"/opt/homebrew/bin/claude",
-		"/usr/local/bin/claude",
-	}
-	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			p.cliPath = candidate
-			return
-		}
-	}
-	p.detail = "Claude Code CLI not found. Install it and sign in with your Claude subscription to enable AI features."
+const claudeNotFound = "Claude Code CLI not found. Install it and sign in with your Claude subscription to enable AI features."
+
+// newCLIProvider returns a Claude Code provider that resolves PATH through
+// the given login shell.
+func newCLIProvider(shell *loginShellPath) *CLIProvider {
+	return &CLIProvider{cli: newCLILocator("claude", "Claude Code CLI", claudeNotFound, shell)}
 }
 
-// Status checks installation and login separately. Authentication is checked
-// on every call so signing in or token expiry is reflected without a restart.
+// Status checks installation and login separately. Both are re-checked on
+// every call so installing, signing in or token expiry is reflected without
+// a restart.
 func (p *CLIProvider) Status(ctx context.Context) ProviderStatus {
-	p.once.Do(func() {
-		p.lookupCLI()
-		if p.cliPath == "" {
-			return
-		}
-		versionCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(versionCtx, p.cliPath, "--version").CombinedOutput()
-		if err != nil {
-			p.detail = fmt.Sprintf(
-				"Found Claude Code CLI at %s, but it could not run. Update or reinstall Claude Code. Details: %s",
-				p.cliPath,
-				commandSummary(err, out),
-			)
-			return
-		}
-		p.version = strings.TrimSpace(string(out))
-	})
-
+	install := p.cli.discover()
 	status := ProviderStatus{
 		ID:        ProviderClaude,
 		Name:      "Claude Code",
-		Installed: p.cliPath != "",
-		CLIPath:   p.cliPath,
-		Version:   p.version,
+		Installed: install.path != "",
+		CLIPath:   install.path,
+		Version:   install.version,
 		Models:    providerModels(ProviderClaude),
-		Detail:    p.detail,
+		Detail:    install.detail,
 	}
-	if p.cliPath == "" || p.version == "" {
+	if install.path == "" || install.version == "" {
 		return status
 	}
 
 	authCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, commandErr := exec.CommandContext(authCtx, p.cliPath, "auth", "status", "--json").CombinedOutput()
+	out, commandErr := p.cli.command(authCtx, install.path, "auth", "status", "--json").CombinedOutput()
 	var auth struct {
 		LoggedIn         bool   `json:"loggedIn"`
 		AuthMethod       string `json:"authMethod"`
@@ -186,7 +147,7 @@ func (p *CLIProvider) Generate(ctx context.Context, model, prompt string, onDelt
 		"--allowedTools", "WebSearch,WebFetch",
 		"--disallowedTools", "Bash,Edit,Write,NotebookEdit,Task",
 	}
-	cmd := exec.CommandContext(ctx, p.cliPath, args...)
+	cmd := p.cli.command(ctx, status.CLIPath, args...)
 	// Run from a neutral directory so the CLI doesn't pick up project context
 	// (CLAUDE.md, local settings) from wherever the app was launched.
 	cmd.Dir = os.TempDir()

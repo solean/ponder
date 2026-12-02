@@ -668,7 +668,7 @@ export function SettingsPage() {
   const autostartEnabled = autostartDraft ?? autostart?.enabled ?? false;
   // A note on a supported platform is an error from the OS lookup, so the
   // switch can only be used to turn an existing login item off.
-  const autostartUnavailable = !autostart?.supported || (Boolean(autostart.note) && !autostartEnabled);
+  const autostartUnavailable = !autostart?.supported;
   const savingAny = saving || autostartMutation.isPending || overlayStatus === "saving";
   const saveStatus = savingAny
     ? "Saving…"

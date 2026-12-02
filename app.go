@@ -120,7 +120,13 @@ func (a *App) APIMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (a *App) onSecondInstanceLaunch(_ application.SecondInstanceData) {
+func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
+	// Turning on launch at login loads the login agent right away, and its
+	// RunAtLoad starts a second copy with the login flag. That copy only
+	// hands off and quits, so the running app stays as it is.
+	if appstate.LaunchedAtLogin(data.Args) {
+		return
+	}
 	a.showMainWindow()
 }
 
@@ -321,9 +327,10 @@ func (a *App) startup() {
 		return
 	}
 
-	// Agents written by older builds lack the login launch flag.
-	if err := appstate.RefreshAutostart(); err != nil {
-		log.Printf("refresh launch at login agent: %v", err)
+	// Older builds wrote a LaunchAgent with the app's absolute path. Move it
+	// to the system login item, which follows the app when it moves.
+	if err := appstate.RepairAutostart(); err != nil {
+		log.Printf("repair launch at login: %v", err)
 	}
 	if appIconSupported {
 		if err := setAppIcon(runtimeService.Config().AppIcon); err != nil {

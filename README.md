@@ -32,7 +32,7 @@ while you play. Nothing is uploaded and you don't need an account.
 
 ## Install
 
-**Requirements:** macOS 12 Monterey or later, on Apple Silicon or Intel, with
+**Requirements:** macOS 15 Sequoia or later, on Apple Silicon or Intel, with
 MTG Arena installed.
 
 1. Download the latest `Ponder.dmg` from

@@ -11,11 +11,13 @@
 		<key>CFBundleIconName</key>
 		<string>Ponder</string>
 		<key>CFBundleIdentifier</key>
-		<string>dev.ixianlabs.ponder</string>
+		<string>dev.ixianlabs.ponder.dev</string>
 		<key>CFBundleName</key>
-		<string>Ponder</string>
+		<string>Ponder Dev</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
+		<key>LSApplicationCategoryType</key>
+		<string>public.app-category.utilities</string>
 		<key>LSMinimumSystemVersion</key>
 		<string>15.0.0</string>
 		<key>NSAppTransportSecurity</key>
@@ -26,6 +28,6 @@
 		<key>NSHighResolutionCapable</key>
 		<string>true</string>
 		<key>NSHumanReadableCopyright</key>
-		<string>© now, My Company</string>
+		<string>© 2026, Ixian Labs LLC</string>
 	</dict>
 </plist>

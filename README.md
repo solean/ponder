@@ -32,7 +32,7 @@ while you play. Nothing is uploaded and you don't need an account.
 
 ## Install
 
-**Requirements:** macOS 12 Monterey or later, on Apple Silicon or Intel, with
+**Requirements:** macOS 15 Sequoia or later, on Apple Silicon, with
 MTG Arena installed.
 
 1. Download the latest `Ponder.dmg` from
@@ -223,8 +223,7 @@ Only run one process that ingests into a database at a time. Stop
 ### Building the app
 
 ```bash
-wails3 package                          # bin/Ponder.app for this Mac's architecture
-wails3 task darwin:package:universal    # bin/Ponder.app for Apple Silicon + Intel
+wails3 package    # bin/Ponder.app for Apple Silicon
 ```
 
 Builds are ad-hoc signed. Product metadata (name, bundle ID, version) lives in

@@ -182,14 +182,12 @@ bool ponderOverlayAttach(
     // check below only verifies it took.
 
     NSWindow *window = (__bridge NSWindow *)rawWindow;
+    // All Spaces and FullScreenAuxiliary alone do not opt into another app's
+    // fullscreen Space (or Stage Manager set); CanJoinAllApplications does.
     NSWindowCollectionBehavior requiredBehavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces |
-        NSWindowCollectionBehaviorFullScreenAuxiliary;
-    // All Spaces and FullScreenAuxiliary alone do not opt into another app's
-    // fullscreen Space (or Stage Manager set).
-    if (@available(macOS 13.0, *)) {
-        requiredBehavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
-    }
+        NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorCanJoinAllApplications;
     CGWindowLevel maximumLevel = CGWindowLevelForKey(kCGMaximumWindowLevelKey);
     CGWindowLevel shieldingLevel = CGShieldingWindowLevel();
     CGWindowLevel overlayLevel =

@@ -72,7 +72,7 @@ tasks:
   build:frontend:
     label: build:frontend (DEV={{.DEV}} RUNNER={{.PACKAGE_MANAGER}})
     summary: Build the frontend project
-    # darwin:build:universal runs its per-arch builds as parallel deps, each of
+    # Multi-arch builds run their per-arch builds as parallel deps, each of
     # which depends on this task. Without run:once the two executions race:
     # one regenerates web/bindings (-clean deletes it first) while the
     # other's bundler is reading it, failing intermittently with

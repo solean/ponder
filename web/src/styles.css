@@ -14566,6 +14566,69 @@ h4.settings-group-label.has-rule {
   color: var(--pill-loss-text);
 }
 
+a.settings-button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.settings-button--danger:not(:disabled) {
+  border-color: var(--pill-loss-border);
+  color: var(--pill-loss-text);
+}
+
+.settings-button--danger.is-armed:not(:disabled) {
+  border-color: var(--loss);
+  background: var(--pill-loss-bg);
+}
+
+.settings-button--danger:hover:not(:disabled) {
+  border-color: var(--loss);
+}
+
+/* An inline "are you sure" step under the row whose action it confirms. */
+.settings-confirm {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0 0 0.875rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 0.75rem 0.875rem;
+  background: var(--surface-faint);
+}
+
+.settings-confirm.is-danger {
+  border-color: var(--pill-loss-border);
+  background: var(--pill-loss-bg);
+}
+
+.settings-confirm p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.settings-confirm strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.settings-data-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.5rem;
+  margin-top: 0.25rem;
+}
+
 .settings-text-button:disabled {
   color: var(--muted);
   cursor: not-allowed;

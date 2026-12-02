@@ -10,6 +10,7 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusMessage } from "../components/StatusMessage";
 import { OverlaySettingsPanel } from "../components/OverlaySettingsPanel";
 import { AppIconPicker } from "../components/AppIconPicker";
+import { DataFilesPanel } from "../components/DataFilesPanel";
 import { api } from "../lib/api";
 import { refreshDataQueries } from "../lib/refreshData";
 import { useQueryError } from "../lib/useQueryError";
@@ -1279,6 +1280,10 @@ export function SettingsPage() {
               <PathRow label="Config file" path={data.configPath} canReveal={canReveal} />
               <AppLogsRow status={data} canReveal={canReveal} />
               <DiagnosticsRow status={data} />
+            </div>
+            <div className="panel settings-card">
+              <h4 className="settings-group-label">Your data</h4>
+              <DataFilesPanel status={data} />
             </div>
             <p className="settings-footnote">
               Closing the window keeps {APP_NAME} tracking in the background. Quit fully with Cmd+Q.

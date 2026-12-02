@@ -18,6 +18,9 @@ import type {
   DraftPick,
   DraftSession,
   DailyActivityTotals,
+  DataExportDataset,
+  DataExportFormat,
+  DataFileResult,
   EconomyHistory,
   GameReview,
   MatchCardPlay,
@@ -187,6 +190,14 @@ export const api = {
   pickLogFile: () => postJSON<{ path: string }>("/api/runtime/pick-log"),
   revealPath: (path: string) => postJSON<{ status: string }>("/api/runtime/reveal", { path }),
   openExternalURL: (url: string) => postJSON<{ status: string }>("/api/runtime/open-url", { url }),
+  backupData: () => postJSON<DataFileResult>("/api/runtime/data/backup"),
+  restoreData: () => postJSON<DataFileResult>("/api/runtime/data/restore"),
+  deleteAllData: () => postJSON<DataFileResult>("/api/runtime/data/delete", { confirm: "delete all data" }),
+  exportData: (dataset: DataExportDataset, format: DataExportFormat) =>
+    postJSON<DataFileResult>("/api/runtime/data/export", { dataset, format }),
+  /** A plain download link, for browsers without the desktop app's save dialog. */
+  exportDataURL: (dataset: DataExportDataset, format: DataExportFormat) =>
+    `${API_BASE}/api/runtime/data/export?${new URLSearchParams({ dataset, format })}`,
   aiStatus: () => getJSON<AiStatus>("/api/ai/status"),
   deckPrimer: (deckId: number) => getJSONOrNull<DeckPrimer>(`/api/decks/${deckId}/primer`),
 };

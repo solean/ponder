@@ -913,6 +913,21 @@ export type RuntimeStatus = {
   updateCheck?: UpdateCheck;
   /** Set when config.json couldn't be read at startup and settings fell back to defaults. */
   configReset?: ConfigReset;
+  /** The last backup or export saved, or backup restored from, this session. */
+  lastDataFile?: string;
+  /** The copy of the data that the last restore or delete replaced. */
+  safetyBackupPath?: string;
+};
+
+export type DataExportDataset = "matches" | "drafts" | "economy";
+export type DataExportFormat = "csv" | "json";
+
+/** Outcome of a backup, restore, export, or delete. An empty path means the file dialog was cancelled. */
+export type DataFileResult = {
+  path?: string;
+  rows?: number;
+  safetyBackupPath?: string;
+  status: RuntimeStatus;
 };
 
 export type ConfigReset = {

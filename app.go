@@ -198,6 +198,49 @@ func (a *App) PickLogFile() (string, error) {
 	}).PromptForSingleSelection()
 }
 
+// ChooseSavePath satisfies api.Desktop with a native save dialog, attached to
+// the main window. Returns "" if the user cancels.
+func (a *App) ChooseSavePath(options api.FileDialog) (string, error) {
+	if a.wailsApp == nil {
+		return "", fmt.Errorf("desktop runtime not ready")
+	}
+	dialog := a.wailsApp.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		CanCreateDirectories: true,
+		Title:                options.Title,
+		Message:              options.Title,
+		Filename:             options.DefaultName,
+		ButtonText:           options.ButtonText,
+		Filters:              dialogFilters(options.Filters),
+		Window:               a.mainWindow,
+	})
+	return dialog.PromptForSingleSelection()
+}
+
+// ChooseOpenPath satisfies api.Desktop with a native open dialog for one file,
+// attached to the main window. Returns "" if the user cancels.
+func (a *App) ChooseOpenPath(options api.FileDialog) (string, error) {
+	if a.wailsApp == nil {
+		return "", fmt.Errorf("desktop runtime not ready")
+	}
+	return a.wailsApp.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		CanChooseFiles:       true,
+		CanChooseDirectories: false,
+		Title:                options.Title,
+		Message:              options.Title,
+		ButtonText:           options.ButtonText,
+		Filters:              dialogFilters(options.Filters),
+		Window:               a.mainWindow,
+	}).PromptForSingleSelection()
+}
+
+func dialogFilters(filters []api.FileFilter) []application.FileFilter {
+	converted := make([]application.FileFilter, 0, len(filters))
+	for _, filter := range filters {
+		converted = append(converted, application.FileFilter{DisplayName: filter.DisplayName, Pattern: filter.Pattern})
+	}
+	return converted
+}
+
 // RevealPath satisfies api.Desktop: selects an existing file in the platform
 // file manager, opens a directory, or falls back to the parent of a missing
 // path.

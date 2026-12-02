@@ -15,6 +15,7 @@ import { refreshDataQueries } from "../lib/refreshData";
 import { useQueryError } from "../lib/useQueryError";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { buildDiagnostics } from "../lib/diagnostics";
 import { APP_NAME } from "../lib/branding";
 import { SEVENTEEN_LANDS_FORMAT_LABELS, SEVENTEEN_LANDS_USER_GROUP_LABELS } from "../lib/seventeenLands";
 import { formatBytes, formatRelativeTime, formatShortDateTime, shortenHomePath } from "../lib/format";
@@ -96,6 +97,86 @@ function PathRow({ label, detail, path, canReveal }: { label: string; detail?: s
           Show in Finder
         </button>
       ) : null}
+    </SettingRow>
+  );
+}
+
+/** Opens the folder holding the app's own log files, for sending with a bug report. */
+function AppLogsRow({ status, canReveal }: { status: RuntimeStatus; canReveal: boolean }) {
+  const logDir = status.appLogDir;
+  const reveal = useMutation({ mutationFn: () => api.revealPath(logDir ?? "") });
+  return (
+    <SettingRow
+      label="App logs"
+      help={
+        logDir ? (
+          <>
+            <code className="settings-path" title={logDir}>
+              {shortenHomePath(logDir)}
+            </code>
+            {reveal.error ? (
+              <ErrorState size="inline" title="Couldn't open the logs folder." detail={rejectionReason(reveal.error)} />
+            ) : null}
+          </>
+        ) : (
+          "This build logs to the terminal, not to a file."
+        )
+      }
+    >
+      {logDir && canReveal ? (
+        <button
+          type="button"
+          className={`settings-button${reveal.error ? " is-failed" : ""}`}
+          onClick={() => reveal.mutate()}
+          disabled={reveal.isPending}
+        >
+          Open logs folder
+        </button>
+      ) : null}
+    </SettingRow>
+  );
+}
+
+/** Copies a short summary for bug reports: versions, tracking state and file locations, no match data. */
+function DiagnosticsRow({ status }: { status: RuntimeStatus }) {
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+
+  useEffect(() => {
+    if (result !== "copied") {
+      return;
+    }
+    const timer = window.setTimeout(() => setResult(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+
+  const copy = async () => {
+    try {
+      await copyTextToClipboard(buildDiagnostics(status));
+      setResult("copied");
+    } catch {
+      setResult("failed");
+    }
+  };
+
+  return (
+    <SettingRow
+      label="Diagnostics"
+      help={
+        <>
+          Versions, tracking state, the last error, and log locations, to paste into a bug report. No match data.
+          {result === "failed" ? (
+            <ErrorState size="inline" title="Couldn't copy to the clipboard." detail="Try again, or open the logs folder instead." />
+          ) : null}
+        </>
+      }
+    >
+      <button
+        type="button"
+        className={`settings-button${result === "copied" ? " is-done" : result === "failed" ? " is-failed" : ""}`}
+        onClick={() => void copy()}
+      >
+        {result === "copied" ? "Copied" : "Copy diagnostics"}
+      </button>
     </SettingRow>
   );
 }
@@ -1196,6 +1277,8 @@ export function SettingsPage() {
                 canReveal={canReveal}
               />
               <PathRow label="Config file" path={data.configPath} canReveal={canReveal} />
+              <AppLogsRow status={data} canReveal={canReveal} />
+              <DiagnosticsRow status={data} />
             </div>
             <p className="settings-footnote">
               Closing the window keeps {APP_NAME} tracking in the background. Quit fully with Cmd+Q.

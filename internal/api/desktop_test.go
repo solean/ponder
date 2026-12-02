@@ -17,6 +17,8 @@ func TestRevealablePath(t *testing.T) {
 		ActiveLogPath:      "/logs/Player.log",
 		DefaultLogPath:     "/logs/Player.log",
 		DefaultPrevLogPath: "/logs/Player-prev.log",
+		AppLogDir:          "/app-logs",
+		AppLogPath:         "/app-logs/ponder.log",
 	}
 
 	allowed := []string{
@@ -26,6 +28,7 @@ func TestRevealablePath(t *testing.T) {
 		"/logs/../logs/Player.log", // cleans to an allowed path
 		"/support/config.json",
 		"/logs/Player-prev.log",
+		"/app-logs",
 	}
 	for _, path := range allowed {
 		if !revealablePath(status, path) {
@@ -42,6 +45,7 @@ func TestRevealablePath(t *testing.T) {
 		"support/ponder.db",      // relative form of an allowed path
 		"/logs",                  // parent of an allowed file, not itself listed
 		"/support/../etc/passwd", // cleans outside the allowed set
+		"/app-logs/ponder.log.1", // only the logs folder itself is listed
 	}
 	for _, path := range denied {
 		if revealablePath(status, path) {

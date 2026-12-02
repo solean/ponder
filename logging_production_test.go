@@ -19,9 +19,12 @@ func TestSetupLoggingWritesToLibraryLogs(t *testing.T) {
 		log.SetFlags(prevFlags)
 	})
 
-	wailsLogger := setupLogging()
+	wailsLogger, logDir := setupLogging()
 	if wailsLogger == nil {
 		t.Fatal("setupLogging returned no Wails logger")
+	}
+	if want := filepath.Join(home, "Library", "Logs", appDisplayName); logDir != want {
+		t.Errorf("log dir = %q, want %q", logDir, want)
 	}
 	log.Printf("app message")
 	wailsLogger.Info("wails info")

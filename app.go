@@ -54,6 +54,7 @@ type App struct {
 	cancel        context.CancelFunc
 	database      *sql.DB
 	staticAssets  fs.FS
+	logDir        string // Where the app's own logs go; "" when not logging to a file.
 	wailsApp      *application.App
 	mainWindow    application.Window
 	overlayWindow application.Window
@@ -73,8 +74,8 @@ type App struct {
 	overlayShortcutMu sync.Mutex
 }
 
-func NewApp(staticAssets fs.FS) *App {
-	return &App{staticAssets: staticAssets, overlayWake: make(chan struct{}, 1)}
+func NewApp(staticAssets fs.FS, logDir string) *App {
+	return &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
 }
 
 func (a *App) setDesktopRuntime(
@@ -264,6 +265,7 @@ func (a *App) startup() {
 		LiveDataChanged:        a.wakeOverlayMonitor,
 		DefaultLogPath:         currentLogPath,
 		DefaultPrevLogPath:     prevLogPath,
+		AppLogDir:              a.logDir,
 		Capabilities: appstate.Capabilities{
 			PickFile: true,
 			Reveal:   true,

@@ -29,7 +29,7 @@ func main() {
 		return
 	}
 
-	wailsLogger := setupLogging()
+	wailsLogger, logDir := setupLogging()
 
 	assets, err := fs.Sub(embeddedAssets, "web/dist")
 	if err != nil {
@@ -41,7 +41,7 @@ func main() {
 	// window.
 	launchedAtLogin := appstate.LaunchedAtLogin(os.Args[1:])
 
-	desktop := NewApp(assets)
+	desktop := NewApp(assets, logDir)
 	windowState := newMainWindowState()
 	wailsApp := application.New(application.Options{
 		Name:        appDisplayName,

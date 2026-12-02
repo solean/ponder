@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/solean/ponder/internal/ai"
+	"github.com/solean/ponder/internal/applog"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/ingest"
 	"github.com/solean/ponder/internal/model"
@@ -27,13 +28,16 @@ const liveLogCheckInterval = 100 * time.Millisecond
 const supportDirName = "ponder"
 
 type Options struct {
-	Store                  *db.Store
-	DBPath                 string
-	SupportDir             string
-	ConfigPath             string
-	DefaultLogPath         string
-	DefaultPrevLogPath     string
-	DefaultPollInterval    time.Duration
+	Store               *db.Store
+	DBPath              string
+	SupportDir          string
+	ConfigPath          string
+	DefaultLogPath      string
+	DefaultPrevLogPath  string
+	DefaultPollInterval time.Duration
+	// AppLogDir is where the app writes its own log files; empty when it
+	// logs only to stderr (development builds, headless serve).
+	AppLogDir              string
 	Capabilities           Capabilities
 	OverlayShortcutChanged func(string) error
 	AppIconChanged         func(string) error
@@ -110,6 +114,7 @@ type OperationResult struct {
 
 type Status struct {
 	Version               string           `json:"version"`
+	OSVersion             string           `json:"osVersion,omitempty"`
 	DBPath                string           `json:"dbPath"`
 	DBSizeBytes           int64            `json:"dbSizeBytes"`
 	SupportDir            string           `json:"supportDir"`
@@ -122,6 +127,9 @@ type Status struct {
 	ActiveLogPathExists   bool             `json:"activeLogPathExists"`
 	PreviousLogPathExists bool             `json:"previousLogPathExists"`
 	DetailedLogs          string           `json:"detailedLogs,omitempty"` // DetailedLogsEnabled, DetailedLogsDisabled, or "" if unknown.
+	AppLogDir             string           `json:"appLogDir,omitempty"`
+	AppLogPath            string           `json:"appLogPath,omitempty"`
+	AppLogPathExists      bool             `json:"appLogPathExists"`
 	LiveRunning           bool             `json:"liveRunning"`
 	LiveStartedAt         string           `json:"liveStartedAt,omitempty"`
 	LiveLastTickAt        string           `json:"liveLastTickAt,omitempty"`
@@ -141,6 +149,7 @@ type Service struct {
 	defaultLogPath     string
 	defaultPrevLogPath string
 	defaultPoll        time.Duration
+	appLogDir          string
 	capabilities       Capabilities
 
 	updateMu               sync.Mutex
@@ -231,6 +240,7 @@ func NewService(opts Options) (*Service, error) {
 		defaultLogPath:         currentLogPath,
 		defaultPrevLogPath:     prevLogPath,
 		defaultPoll:            poll,
+		appLogDir:              strings.TrimSpace(opts.AppLogDir),
 		capabilities:           opts.Capabilities,
 		config:                 normalizeConfig(cfg, poll),
 		overlayShortcutChanged: opts.OverlayShortcutChanged,
@@ -271,8 +281,14 @@ func (s *Service) Status() Status {
 		prevLogPath = s.defaultPrevLogPath
 	}
 
+	appLogPath := ""
+	if s.appLogDir != "" {
+		appLogPath = filepath.Join(s.appLogDir, applog.FileName)
+	}
+
 	return Status{
 		Version:               version.Version,
+		OSVersion:             osVersion(),
 		DBPath:                s.dbPath,
 		DBSizeBytes:           databaseSize(s.dbPath),
 		SupportDir:            s.supportDir,
@@ -285,6 +301,9 @@ func (s *Service) Status() Status {
 		ActiveLogPathExists:   fileExists(activeLogPath),
 		PreviousLogPathExists: fileExists(prevLogPath),
 		DetailedLogs:          detectDetailedLogs(activeLogPath),
+		AppLogDir:             s.appLogDir,
+		AppLogPath:            appLogPath,
+		AppLogPathExists:      fileExists(appLogPath),
 		LiveRunning:           liveRunning,
 		LiveStartedAt:         formatTime(liveStartedAt),
 		LiveLastTickAt:        formatTime(liveLastTickAt),
@@ -349,6 +368,7 @@ func (s Status) RevealablePaths() []string {
 		s.PreviousLogPath,
 		s.DefaultLogPath,
 		s.DefaultPrevLogPath,
+		s.AppLogDir,
 	}
 	if s.ConfigReset != nil {
 		paths = append(paths, s.ConfigReset.BackupPath)

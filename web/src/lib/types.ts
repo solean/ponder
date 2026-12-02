@@ -884,6 +884,8 @@ export type RuntimeOperation = {
 
 export type RuntimeStatus = {
   version: string;
+  /** E.g. "macOS 15.6.1"; absent from older backends. */
+  osVersion?: string;
   dbPath: string;
   dbSizeBytes: number;
   supportDir: string;
@@ -897,6 +899,10 @@ export type RuntimeStatus = {
   previousLogPathExists: boolean;
   /** From the active log's header; absent until Arena has written it. */
   detailedLogs?: "enabled" | "disabled";
+  /** The app's own log folder and active file; absent when the build logs only to the terminal. */
+  appLogDir?: string;
+  appLogPath?: string;
+  appLogPathExists?: boolean;
   liveRunning: boolean;
   liveStartedAt?: string;
   liveLastTickAt?: string;

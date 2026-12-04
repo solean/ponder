@@ -1,6 +1,8 @@
 # This file contains the configuration for this project.
-# When you update `info` or `fileAssociations`, run `wails3 task common:update:build-assets` to update the assets.
-# Note that this will overwrite any changes you have made to the assets.
+# build/darwin/Info.plist and Info.dev.plist are kept in step with `info` by
+# hand. Don't regenerate them with `wails3 task common:update:build-assets`:
+# it overwrites the minimum macOS version, the app category, the ATS
+# exception and the separate dev bundle ID.
 version: '3'
 
 # This information is used to generate the build assets.
@@ -45,22 +47,3 @@ dev_mode:
     - cmd: wails3 task run
       type: primary
       exit_policy: shutdown
-
-# File Associations
-# More information at: https://v3.wails.io/noit/done/yet
-fileAssociations:
-#  - ext: wails
-#    name: Wails
-#    description: Wails Application File
-#    iconName: wailsFileIcon
-#    role: Editor
-#  - ext: jpg
-#    name: JPEG
-#    description: Image File
-#    iconName: jpegFileIcon
-#    role: Editor
-#    mimeType: image/jpeg  # (optional)
-
-# Other data
-other:
-  - name: My Other Data

@@ -217,6 +217,9 @@ tasks:
     summary: Updates the build assets
     # This regenerates every platform's folder, including windows/, linux/ and
     # ios/. Ponder is macOS only, so delete those again after running it.
+    # It also overwrites build/darwin/Info*.plist with template values (macOS
+    # 12 minimum, no category, no ATS exception, one shared bundle ID). Edit
+    # the plists by hand instead, or restore those keys after running it.
     dir: build
     cmds:
       - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .

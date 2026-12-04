@@ -58,8 +58,10 @@ type testDesktop struct {
 	openedURL string
 }
 
-func (d *testDesktop) PickLogFile() (string, error) { return "", nil }
-func (d *testDesktop) RevealPath(string) error      { return nil }
+func (d *testDesktop) PickLogFile() (string, error)              { return "", nil }
+func (d *testDesktop) RevealPath(string) error                   { return nil }
+func (d *testDesktop) ChooseSavePath(FileDialog) (string, error) { return "", nil }
+func (d *testDesktop) ChooseOpenPath(FileDialog) (string, error) { return "", nil }
 func (d *testDesktop) OpenURL(rawURL string) error {
 	d.openedURL = rawURL
 	return nil

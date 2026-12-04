@@ -150,6 +150,10 @@ func (s *Server) routes() http.Handler {
 		mux.HandleFunc("/api/runtime/open-url", s.handleRuntimeOpenURL)
 		mux.HandleFunc("/api/runtime/arena", s.handleRuntimeArena)
 		mux.HandleFunc("/api/runtime/arena/launch", s.handleRuntimeArenaLaunch)
+		mux.HandleFunc("/api/runtime/data/backup", s.handleRuntimeDataBackup)
+		mux.HandleFunc("/api/runtime/data/restore", s.handleRuntimeDataRestore)
+		mux.HandleFunc("/api/runtime/data/delete", s.handleRuntimeDataDelete)
+		mux.HandleFunc("/api/runtime/data/export", s.handleRuntimeDataExport)
 	}
 
 	staticAssets := s.staticAssets

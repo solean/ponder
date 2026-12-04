@@ -139,6 +139,11 @@ type Status struct {
 	Capabilities          Capabilities     `json:"capabilities"`
 	UpdateCheck           *UpdateCheck     `json:"updateCheck,omitempty"`
 	ConfigReset           *ConfigReset     `json:"configReset,omitempty"`
+	// LastDataFile is the last backup or export the user saved, or backup
+	// they restored from, this session.
+	LastDataFile string `json:"lastDataFile,omitempty"`
+	// SafetyBackupPath is the copy of the data a restore or delete replaced.
+	SafetyBackupPath string `json:"safetyBackupPath,omitempty"`
 }
 
 type Service struct {
@@ -170,6 +175,8 @@ type Service struct {
 	lastError              string
 	lastUpdateCheck        *UpdateCheck
 	configReset            *ConfigReset
+	lastDataFile           string
+	lastSafetyBackup       string
 }
 
 func NewService(opts Options) (*Service, error) {
@@ -269,6 +276,8 @@ func (s *Service) Status() Status {
 		cloned := *s.configReset
 		configReset = &cloned
 	}
+	lastDataFile := s.lastDataFile
+	lastSafetyBackup := s.lastSafetyBackup
 	s.mu.RUnlock()
 
 	activeLogPath := strings.TrimSpace(cfg.LogPath)
@@ -313,6 +322,8 @@ func (s *Service) Status() Status {
 		Capabilities:          s.capabilities,
 		UpdateCheck:           lastUpdateCheck,
 		ConfigReset:           configReset,
+		LastDataFile:          lastDataFile,
+		SafetyBackupPath:      lastSafetyBackup,
 	}
 }
 
@@ -369,6 +380,8 @@ func (s Status) RevealablePaths() []string {
 		s.DefaultLogPath,
 		s.DefaultPrevLogPath,
 		s.AppLogDir,
+		s.LastDataFile,
+		s.SafetyBackupPath,
 	}
 	if s.ConfigReset != nil {
 		paths = append(paths, s.ConfigReset.BackupPath)

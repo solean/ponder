@@ -20,6 +20,26 @@ type Desktop interface {
 	RevealPath(path string) error
 	// OpenURL opens a URL in the user's default browser.
 	OpenURL(rawURL string) error
+	// ChooseSavePath opens a native save dialog and returns the chosen path,
+	// or "" if the user cancelled. The dialog confirms replacing a file.
+	ChooseSavePath(options FileDialog) (string, error)
+	// ChooseOpenPath opens a native open dialog for one file and returns its
+	// path, or "" if the user cancelled.
+	ChooseOpenPath(options FileDialog) (string, error)
+}
+
+// FileDialog describes a native save or open dialog.
+type FileDialog struct {
+	Title       string
+	ButtonText  string
+	DefaultName string // Save dialogs only.
+	Filters     []FileFilter
+}
+
+// FileFilter limits a dialog to files matching Pattern ("*.db;*.sqlite").
+type FileFilter struct {
+	DisplayName string
+	Pattern     string
 }
 
 // SetDesktop enables the desktop-only runtime endpoints. Call before Handler.

@@ -40,11 +40,6 @@ MTG Arena installed.
 2. Open it and drag **Ponder** into your **Applications** folder.
 3. Launch Ponder from Applications or Spotlight.
 
-> Signed and notarized releases are still being set up. Until they're
-> published, [build the app from source](#building-the-app). If macOS blocks a
-> build you got from someone else, open **System Settings → Privacy &
-> Security** and click **Open Anyway**.
-
 Ponder checks GitHub for new versions. Use **Settings → Application → Check
 for Updates**, or turn on automatic checks there. To install an update,
 replace the app in Applications with the new download. Your data stays where
@@ -223,15 +218,24 @@ Only run one process that ingests into a database at a time. Stop
 ### Building the app
 
 ```bash
-wails3 package    # bin/Ponder.app for Apple Silicon
+wails3 package       # bin/Ponder.app for Apple Silicon, ad-hoc signed
+wails3 task release  # signed, notarized and stapled bin/Ponder.app and bin/Ponder.dmg
 ```
 
-Builds are ad-hoc signed. Product metadata (name, bundle ID, version) lives in
-`build/config.yml`. To release a new version, change `info.version` there and
-nowhere else. The build stamps it into the binary, the bundle's `Info.plist`,
-and the User-Agent for Scryfall and 17Lands requests. Then it checks that the
-binary and the plist agree before signing. Builds that skip the Taskfile
-(`go run`, the air dev server) report version `0.0.0-dev`.
+`wails3 package` builds are ad-hoc signed, so macOS only runs them on the Mac
+that built them. `wails3 task release` signs with the Ixian Labs Developer ID
+and the hardened runtime, then notarizes and staples the app and the DMG. It
+needs the Developer ID certificate in your keychain and a notarytool profile
+named `ponder-notary` (`xcrun notarytool store-credentials ponder-notary`).
+`wails3 task darwin:sign` signs without notarizing, which is quicker for local
+testing. See `scripts/sign-macos.sh`.
+
+Product metadata (name, bundle ID, version) lives in `build/config.yml`. To
+release a new version, change `info.version` there and nowhere else. The build
+stamps it into the binary, the bundle's `Info.plist`, and the User-Agent for
+Scryfall and 17Lands requests. Then it checks that the binary and the plist
+agree before signing. Builds that skip the Taskfile (`go run`, the air dev
+server) report version `0.0.0-dev`.
 
 ### Command-line tool
 

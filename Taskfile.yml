@@ -26,6 +26,11 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  release:
+    summary: Builds a signed, notarized and stapled Ponder.app and Ponder.dmg (macOS)
+    cmds:
+      - task: darwin:release
+
   run:
     summary: Runs the application
     cmds:

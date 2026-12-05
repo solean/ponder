@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
+import { useBreadcrumbNavigationState } from "./Breadcrumbs";
 import { LoadingMessage } from "./LoadingMessage";
 import { fetchCardPreview, type CardPreview } from "../lib/cardPreviews";
 
@@ -53,7 +55,8 @@ type CardPreviewNameProps = {
 
 /**
  * A card name that reveals its Scryfall image preview on hover/focus and links
- * to Scryfall. The preview is portaled to <body> with fixed positioning so it
+ * to the card's page, which lists the decks that run it. A name with no Arena
+ * card ID links to Scryfall instead. The preview is portaled to <body> with fixed positioning so it
  * isn't clipped by overflow-hidden containers. Reuses the shared `.card-preview-*`
  * styles. Pass `label` to render custom trigger content (e.g. a quantity prefix).
  *
@@ -144,27 +147,38 @@ function CardPreviewNameView({
     };
   }, [isOpen, passiveHover]);
 
-  const Trigger = passiveHover === undefined ? "a" : "span";
+  // The overlay's passive names are display-only; everywhere else a name with
+  // an Arena ID opens its card page, keeping the breadcrumb trail.
+  const cardPath = passiveHover === undefined && cardId > 0 ? `/cards/${cardId}` : undefined;
+  const breadcrumbState = useBreadcrumbNavigationState(cardPath);
+  const triggerProps = {
+    className: "card-preview-trigger",
+    ref: (element: HTMLElement | null) => { anchorRef.current = element; },
+    onFocus: passiveHover === undefined ? openPopover : undefined,
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      if (wrapperRef.current && event.relatedTarget instanceof Node && wrapperRef.current.contains(event.relatedTarget)) {
+        return;
+      }
+      setIsOpen(false);
+    },
+    children: label ?? <code>{name}</code>,
+  };
 
   const content = (
     <>
-      <Trigger
-        className="card-preview-trigger"
-        ref={(element) => { anchorRef.current = element; }}
-        href={passiveHover === undefined ? cachedPreview?.scryfallUrl ?? scryfallHref(cardId, cardName) : undefined}
-        target={passiveHover === undefined ? "_blank" : undefined}
-        rel={passiveHover === undefined ? "noreferrer" : undefined}
-        onFocus={passiveHover === undefined ? openPopover : undefined}
-        onBlur={(event) => {
-          if (wrapperRef.current && event.relatedTarget instanceof Node && wrapperRef.current.contains(event.relatedTarget)) {
-            return;
-          }
-          setIsOpen(false);
-        }}
-        aria-label={passiveHover === undefined ? `Open ${name} on Scryfall` : name}
-      >
-        {label ?? <code>{name}</code>}
-      </Trigger>
+      {passiveHover !== undefined ? (
+        <span {...triggerProps} aria-label={name} />
+      ) : cardPath ? (
+        <Link {...triggerProps} to={cardPath} state={breadcrumbState} aria-label={`${name}: decks that run it`} />
+      ) : (
+        <a
+          {...triggerProps}
+          href={cachedPreview?.scryfallUrl ?? scryfallHref(cardId, cardName)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open ${name} on Scryfall`}
+        />
+      )}
 
       {isOpen && position ? <CardPreviewPopover cardId={cardId} cardName={cardName} position={position} /> : null}
     </>

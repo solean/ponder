@@ -2887,6 +2887,13 @@ body.has-wide-deck-curve .app-shell {
   border-bottom-color: var(--link-hover-border);
 }
 
+/* A link whose text is a name, such as a deck: names are set in Inter, never
+   the mono face links use for actions. */
+.text-link--name {
+  font-family: var(--font-sans);
+  letter-spacing: var(--track-display);
+}
+
 /* ══════════════════════════════════════════
    LISTS — TACTICAL ROWS
    ══════════════════════════════════════════ */

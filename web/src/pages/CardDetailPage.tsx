@@ -71,7 +71,7 @@ function CardUsageRow({ deck, lookup }: { deck: CardDeckUsage; lookup: SetLookup
     <tr {...rowLink}>
       <td>
         <span className="deck-list-name">
-          <ContextualLink to={href} className="text-link">
+          <ContextualLink to={href} className="text-link text-link--name">
             {deck.isDraft ? <EventLabel eventName={deck.eventName} lookup={lookup} fallback={name} /> : name}
           </ContextualLink>
           {deck.inMainboard ? null : (

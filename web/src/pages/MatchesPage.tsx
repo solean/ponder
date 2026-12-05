@@ -345,7 +345,7 @@ export function MatchesPage() {
           const label = deckName || (deckId ? `Deck ${deckId}` : "-");
           if (!deckId) return label;
           return (
-            <ContextualLink className="text-link" to={`/decks/${deckId}`}>
+            <ContextualLink className="text-link text-link--name" to={`/decks/${deckId}`}>
               {label}
             </ContextualLink>
           );
@@ -518,7 +518,7 @@ export function MatchesPage() {
             )}
             {virtualRow.lead.bestOf ? <span>{formatBestOf(virtualRow.lead.bestOf)}</span> : null}
             {virtualRow.lead.deckId ? (
-              <ContextualLink className="text-link" to={`/decks/${virtualRow.lead.deckId}`}>
+              <ContextualLink className="text-link text-link--name" to={`/decks/${virtualRow.lead.deckId}`}>
                 {matchDeckLabel(virtualRow.lead)}
               </ContextualLink>
             ) : (

@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { ContextualLink, useBreadcrumbLabel, useBreadcrumbNavigationState } from "../components/Breadcrumbs";
@@ -249,6 +249,9 @@ function PrintingTile({ printing, inYourDecks }: { printing: CardPrinting; inYou
 
 function PrintingsSection({ cardId, deckCardIds }: { cardId: number; deckCardIds: number[] }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  // URL parameter changes keep the location state, which holds the breadcrumb
+  // trail of the page that linked here.
+  const location = useLocation();
   const requestedSort = searchParams.get("sort");
   const sort: PrintingSort = isPrintingSort(requestedSort) ? requestedSort : "newest";
   const query = useQuery({
@@ -281,7 +284,7 @@ function PrintingsSection({ cardId, deckCardIds }: { cardId: number; deckCardIds
         else params.set("sort", next);
         return params;
       },
-      { replace: true, preventScrollReset: true },
+      { replace: true, preventScrollReset: true, state: location.state },
     );
 
   return (
@@ -405,6 +408,9 @@ export function CardDetailPage() {
   const cardId = Number(params.cardId);
   const validID = Number.isInteger(cardId) && cardId > 0;
   const [searchParams, setSearchParams] = useSearchParams();
+  // URL parameter changes keep the location state, which holds the breadcrumb
+  // trail of the page that linked here.
+  const location = useLocation();
   const tabBaseId = useId();
   const activeSection: CardSection = searchParams.get("tab") === "printings" ? "printings" : "decks";
 
@@ -458,7 +464,7 @@ export function CardDetailPage() {
         }
         return next;
       },
-      { preventScrollReset: true },
+      { preventScrollReset: true, state: location.state },
     );
 
   return (

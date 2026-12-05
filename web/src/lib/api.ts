@@ -6,6 +6,8 @@ import type {
   ActivityDayBoundary,
   ArenaStatus,
   AutostartStatus,
+  CardDetail,
+  CardIndexEntry,
   CardStatsResponse,
   DeckAnalytics,
   DeckAnalyticsGameRef,
@@ -170,6 +172,8 @@ export const api = {
   draftPicks: (draftId: number) => getJSON<DraftPick[]>(`/api/drafts/${draftId}/picks`),
   sets: (codes: string[]) =>
     getJSON<Record<string, SetInfo>>(`/api/sets?codes=${encodeURIComponent(codes.join(","))}`),
+  cardIndex: () => getJSON<CardIndexEntry[]>("/api/cards"),
+  cardDetail: (cardId: number) => getJSON<CardDetail>(`/api/cards/${cardId}`),
   cardStats: (eventName: string) =>
     getJSON<CardStatsResponse>(`/api/card-stats?event=${encodeURIComponent(eventName)}`),
   live: () => getJSON<{ live: LiveMatch | null }>("/api/live"),

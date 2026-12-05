@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   PAGE_ITEMS,
   actionItems,
+  cardItems,
   deckItems,
   draftItems,
   isPaletteShortcut,
@@ -11,7 +12,7 @@ import {
   scorePaletteItem,
   type PaletteItem,
 } from "../src/lib/commandPalette";
-import type { DeckSummary, DraftSession, Match, RuntimeStatus } from "../src/lib/types";
+import type { CardIndexEntry, DeckSummary, DraftSession, Match, RuntimeStatus } from "../src/lib/types";
 
 const noSets = () => undefined;
 
@@ -157,4 +158,39 @@ test("matching actions come before records", () => {
   const sections = rankPaletteItems(items, "dark");
   expect(sections.map((section) => section.id)).toEqual(["actions", "matches"]);
   expect(sections[0].items[0].label).toBe("Switch to dark mode");
+});
+
+function card(overrides: Partial<CardIndexEntry>): CardIndexEntry {
+  return {
+    cardId: 100,
+    cardName: "Llanowar Elves",
+    cardIds: [100],
+    constructedDecks: 0,
+    draftDecks: 0,
+    sideboardDecks: 0,
+    ...overrides,
+  };
+}
+
+test("card items link to the card page and say where the card is run", () => {
+  const [item] = cardItems([card({ constructedDecks: 2, draftDecks: 1, sideboardDecks: 1 })]);
+  expect(item).toMatchObject({ group: "cards", label: "Llanowar Elves", detail: "2 decks · 1 draft · 1 sideboard only", to: "/cards/100" });
+  expect(cardItems([card({ sideboardDecks: 3 })])[0].detail).toBe("3 sideboards only");
+});
+
+test("equally good card matches favor the most-played card", () => {
+  const items = cardItems([
+    card({ cardId: 1, cardName: "Lightning Strike", draftDecks: 1 }),
+    card({ cardId: 2, cardName: "Lightning Helix", constructedDecks: 4 }),
+  ]);
+  expect(ids(rankPaletteItems(items, "lightning"))).toEqual([["cards", ["card:2", "card:1"]]]);
+});
+
+test("cards rank after decks and before drafts and matches", () => {
+  const items = [
+    ...matchItems([match({ opponent: "Elvish Mystic" })], noSets),
+    ...cardItems([card({ cardName: "Elvish Visionary" })]),
+    ...deckItems([deck({ deckName: "Elves" })]),
+  ];
+  expect(rankPaletteItems(items, "elv").map((section) => section.id)).toEqual(["decks", "cards", "matches"]);
 });

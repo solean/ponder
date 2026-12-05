@@ -455,6 +455,52 @@ export type RankHistoryPoint = {
   limited: RankState;
 };
 
+/** One card name in the player's decks; printings that share a name are one entry. */
+export type CardIndexEntry = {
+  /** The most-used printing; it names the card page. */
+  cardId: number;
+  cardName: string;
+  cardIds: number[];
+  /** Decks that ran it in the mainboard of any version. */
+  constructedDecks: number;
+  draftDecks: number;
+  /** Decks that only ever had it in the sideboard (for drafts, the pool). */
+  sideboardDecks: number;
+};
+
+export type CardDeckUsage = {
+  deckId: number;
+  deckName: string;
+  format: string;
+  eventName: string;
+  lastUpdatedAt?: string;
+  isDraft: boolean;
+  colors: string[];
+  colorsKnown: boolean;
+  /** Copies in the current list; both zero once the card is cut. */
+  mainQuantity: number;
+  sideboardQuantity: number;
+  /** The most mainboard copies any version ran. */
+  peakMainQuantity: number;
+  inMainboard: boolean;
+  versionsWithCard: number;
+  versionCount: number;
+  /** Matches played on a version that included the card. */
+  matches: number;
+  wins: number;
+  losses: number;
+  /** Every match with the deck. */
+  deckMatches: number;
+  lastPlayedAt?: string;
+};
+
+export type CardDetail = {
+  cardId: number;
+  cardName: string;
+  cardIds: number[];
+  decks: CardDeckUsage[];
+};
+
 export type DeckSummary = {
   deckId: number;
   deckName: string;

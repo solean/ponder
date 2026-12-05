@@ -130,6 +130,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/drafts/", s.handleDraftPicks)
 	mux.HandleFunc("/api/sets", s.handleSets)
 	mux.HandleFunc("/api/card-stats", s.handleCardStats)
+	mux.HandleFunc("/api/cards", s.handleCardIndex)
+	mux.HandleFunc("/api/cards/", s.handleCardDetail)
 	mux.HandleFunc("/api/cards/previews", s.handleCardPreviews)
 	mux.HandleFunc("/api/ai/status", s.handleAIStatus)
 	mux.HandleFunc("/api/live", s.handleLive)

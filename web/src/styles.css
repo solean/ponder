@@ -15208,3 +15208,96 @@ select.settings-select {
     display: none;
   }
 }
+
+/* Card detail: the card image beside the decks that run it. */
+.card-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 244px) minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.card-detail-art {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.card-detail-art img,
+.card-detail-art-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  border-radius: 4.75% / 3.5%;
+  box-shadow: 0 10px 26px rgb(0 0 0 / 28%);
+}
+
+.card-detail-art-placeholder {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--track-md);
+  text-transform: uppercase;
+  box-shadow: none;
+}
+
+.card-detail-type,
+.card-detail-printings {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.card-detail-printings {
+  font-size: var(--text-xs);
+}
+
+.card-detail-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.card-usage-tag {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.08rem 0.32rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--track-md);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Narrow windows give the tables the full width: a smaller image shares the
+   top row with the record cards. */
+@media (max-width: 1100px) {
+  .card-detail-layout {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+
+  .card-detail-main {
+    display: contents;
+  }
+
+  .card-detail-art {
+    position: static;
+  }
+
+  .card-detail-metrics {
+    grid-column: 2;
+  }
+
+  .card-detail-main > .panel {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .card-detail-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

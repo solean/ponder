@@ -1,10 +1,10 @@
 import { eventDisplayName, parseEventName } from "./events";
 import { formatGameFormat, formatRelativeTime, formatShortDateTime } from "./format";
 import type { SetLookup } from "./useEventSets";
-import type { ArenaStatus, DeckSummary, DraftSession, Match, RuntimeStatus } from "./types";
+import type { ArenaStatus, CardIndexEntry, DeckSummary, DraftSession, Match, RuntimeStatus } from "./types";
 import type { ThemeMode } from "./theme";
 
-export type PaletteGroupId = "pages" | "decks" | "drafts" | "matches" | "actions";
+export type PaletteGroupId = "pages" | "decks" | "cards" | "drafts" | "matches" | "actions";
 
 export type PaletteActionId = "live-start" | "live-stop" | "import" | "launch-arena" | "theme";
 
@@ -33,6 +33,7 @@ export type PaletteSection = {
 const GROUP_LABELS: Record<PaletteGroupId, string> = {
   pages: "Pages",
   decks: "Decks",
+  cards: "Cards",
   drafts: "Drafts",
   matches: "Recent matches",
   actions: "Actions",
@@ -41,12 +42,13 @@ const GROUP_LABELS: Record<PaletteGroupId, string> = {
 // Pages and actions are a short fixed list, so ahead of records they never
 // crowd results out, and "dark" reaches the theme action before an opponent
 // named Darkblade.
-const GROUP_ORDER: PaletteGroupId[] = ["pages", "actions", "decks", "drafts", "matches"];
+const GROUP_ORDER: PaletteGroupId[] = ["pages", "actions", "decks", "cards", "drafts", "matches"];
 
 /** Records are capped per group so one long list can't bury the others. */
 const GROUP_LIMITS: Record<PaletteGroupId, number> = {
   pages: 8,
   decks: 6,
+  cards: 6,
   drafts: 6,
   matches: 8,
   actions: 8,
@@ -81,6 +83,31 @@ export function deckItems(decks: DeckSummary[]): PaletteItem[] {
       hint: deck.matches > 0 ? record(deck.wins, deck.losses) : undefined,
       keywords: [deck.format, deck.eventName, ...(deck.colors ?? [])].filter(Boolean) as string[],
       to: `/decks/${deck.deckId}`,
+    }));
+}
+
+function count(value: number, noun: string): string {
+  return `${value} ${noun}${value === 1 ? "" : "s"}`;
+}
+
+/**
+ * Cards from the player's decks, most-used first so equally good name matches
+ * favor the cards they actually play.
+ */
+export function cardItems(cards: CardIndexEntry[]): PaletteItem[] {
+  const decks = (card: CardIndexEntry) => card.constructedDecks + card.draftDecks;
+  return [...cards]
+    .sort((a, b) => decks(b) - decks(a) || b.sideboardDecks - a.sideboardDecks || a.cardName.localeCompare(b.cardName))
+    .map((card) => ({
+      id: `card:${card.cardId}`,
+      group: "cards",
+      label: card.cardName,
+      detail: [
+        card.constructedDecks > 0 ? count(card.constructedDecks, "deck") : null,
+        card.draftDecks > 0 ? count(card.draftDecks, "draft") : null,
+        card.sideboardDecks > 0 ? `${card.sideboardDecks} sideboard${card.sideboardDecks === 1 ? "" : "s"} only` : null,
+      ].filter(Boolean).join(" · ") || undefined,
+      to: `/cards/${card.cardId}`,
     }));
 }
 

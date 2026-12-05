@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useParams } from "react-router-dom";
+import { useId, useMemo } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { ContextualLink, useBreadcrumbLabel, useBreadcrumbNavigationState } from "../components/Breadcrumbs";
@@ -9,11 +9,23 @@ import { ExternalLink } from "../components/ExternalLink";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { DeckColorIdentity } from "../components/MatchDeckColors";
 import { PageHeader } from "../components/PageHeader";
+import { RARITY_ORDER, RarityDot } from "../components/RarityDot";
+import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
 import { api } from "../lib/api";
 import { cardCopies, summarizeCardUsage, type CardRecord } from "../lib/cardDetail";
-import { fetchCardPreview } from "../lib/cardPreviews";
+import { fetchCardPreview, type CardRarity } from "../lib/cardPreviews";
+import {
+  PRINTING_SORTS,
+  formatUSD,
+  isPrintingSort,
+  printingPriceLines,
+  printingTags,
+  sortPrintings,
+  summarizePrintings,
+  type PrintingSort,
+} from "../lib/cardPrintings";
 import { formatDateTime, formatGameFormat, formatRelativeTime, pct, winRateTone } from "../lib/format";
-import type { CardDeckUsage } from "../lib/types";
+import type { CardDeckUsage, CardDetail, CardPrinting } from "../lib/types";
 import { useEventSets, type SetLookup } from "../lib/useEventSets";
 import { useQueryError } from "../lib/useQueryError";
 import { useRowLink } from "../lib/useRowLink";
@@ -177,10 +189,224 @@ function CardUsageTable({
   );
 }
 
+const CARD_SECTIONS = [
+  { id: "decks", label: "Decks" },
+  { id: "printings", label: "Printings" },
+] as const;
+
+type CardSection = (typeof CARD_SECTIONS)[number]["id"];
+
+function PrintingTile({ printing, inYourDecks }: { printing: CardPrinting; inYourDecks: boolean }) {
+  const rarity = RARITY_ORDER.includes(printing.rarity as CardRarity) ? (printing.rarity as CardRarity) : undefined;
+  const tags = printingTags(printing);
+  const prices = printingPriceLines(printing);
+  const year = printing.releasedAt.slice(0, 4);
+  return (
+    <li className={`card-printing${inYourDecks ? " is-yours" : ""}`}>
+      <ExternalLink className="card-printing-image" href={printing.scryfallUrl}>
+        {printing.imageUrl ? (
+          <img src={printing.imageUrl} alt={`${printing.name} (${printing.setName})`} loading="lazy" decoding="async" />
+        ) : (
+          <span className="card-detail-art-placeholder">No image</span>
+        )}
+      </ExternalLink>
+      <div className="card-printing-body">
+        <p className="card-printing-set" title={printing.setName}>
+          <RarityDot rarity={rarity} />
+          <span>{printing.setName}</span>
+        </p>
+        <p className="card-printing-meta">
+          {printing.setCode.toUpperCase()} · #{printing.collectorNumber}
+          {year ? ` · ${year}` : ""}
+        </p>
+        {inYourDecks || printing.games.includes("arena") || tags.length > 0 ? (
+          <p className="card-printing-tags">
+            {inYourDecks ? <span className="card-usage-tag is-accent">In your decks</span> : null}
+            {printing.games.includes("arena") && !inYourDecks ? <span className="card-usage-tag">Arena</span> : null}
+            {tags.map((tag) => (
+              <span key={tag} className="card-usage-tag">
+                {tag}
+              </span>
+            ))}
+          </p>
+        ) : null}
+        {prices.length > 0 ? (
+          <dl className="card-printing-prices">
+            {prices.map((line) => (
+              <div key={line.label}>
+                <dt>{line.label}</dt>
+                <dd>{line.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="card-printing-meta">No prices</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function PrintingsSection({ cardId, deckCardIds }: { cardId: number; deckCardIds: number[] }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSort = searchParams.get("sort");
+  const sort: PrintingSort = isPrintingSort(requestedSort) ? requestedSort : "newest";
+  const query = useQuery({
+    queryKey: ["card-printings", cardId],
+    queryFn: () => api.cardPrintings(cardId),
+    staleTime: 1000 * 60 * 60,
+    retry: 1,
+  });
+  const queryError = useQueryError(query);
+  const data = query.data;
+  const printings = useMemo(() => sortPrintings(data?.printings ?? [], sort), [data, sort]);
+  const summary = useMemo(() => summarizePrintings(data?.printings ?? []), [data]);
+  const yours = useMemo(() => new Set(deckCardIds), [deckCardIds]);
+
+  if (queryError.error) {
+    return (
+      <QueryErrorState
+        view={queryError}
+        title={isNotFound(queryError.error) ? "Scryfall has no printings of this card." : "Couldn’t load printings."}
+      />
+    );
+  }
+  if (query.isLoading || !data) return <LoadingMessage>Loading printings from Scryfall…</LoadingMessage>;
+
+  const setSort = (next: PrintingSort) =>
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next === "newest") params.delete("sort");
+        else params.set("sort", next);
+        return params;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+
+  return (
+    <div className="stack-lg">
+      <section className="metrics-grid card-printings-metrics" aria-label="Printings summary">
+        <article className="metric-card">
+          <p>Printings</p>
+          <div className="metric-value">{data.totalPrintings}</div>
+          <small className="metric-sub">
+            in {summary.sets} {summary.sets === 1 ? "set" : "sets"}
+          </small>
+        </article>
+        <article className="metric-card">
+          <p>Cheapest</p>
+          <div className="metric-value">{summary.cheapest ? formatUSD(summary.cheapest.price) : "—"}</div>
+          <small className="metric-sub">{summary.cheapest?.printing.setName ?? "no dollar prices"}</small>
+        </article>
+        <article className="metric-card">
+          <p>Most Expensive</p>
+          <div className="metric-value">{summary.priciest ? formatUSD(summary.priciest.price) : "—"}</div>
+          <small className="metric-sub">{summary.priciest?.printing.setName ?? "no dollar prices"}</small>
+        </article>
+        <article className="metric-card">
+          <p>On Arena</p>
+          <div className="metric-value">{summary.onArena}</div>
+          <small className="metric-sub">{summary.onArena === 1 ? "printing" : "printings"}</small>
+        </article>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h3>All printings</h3>
+          <label className="match-filter-field card-printings-sort">
+            <span>Sort</span>
+            <select className="settings-input" value={sort} onChange={(event) => setSort(event.target.value as PrintingSort)}>
+              {PRINTING_SORTS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {data.truncated ? (
+          <p className="deck-list-scope-note">
+            Showing the newest {data.printings.length} of {data.totalPrintings} printings.
+          </p>
+        ) : null}
+        <ul className="card-printings-grid">
+          {printings.map((printing) => (
+            <PrintingTile
+              key={printing.scryfallId}
+              printing={printing}
+              inYourDecks={printing.arenaId != null && yours.has(printing.arenaId)}
+            />
+          ))}
+        </ul>
+        <p className="card-printings-source">
+          Prices from Scryfall (TCGplayer, Cardmarket and Cardhoarder), updated daily
+          {data.fetchedAt ? ` · fetched ${formatRelativeTime(data.fetchedAt)}` : ""}.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function DecksSection({
+  data,
+  label,
+  previewImage,
+  previewLoading,
+  typeLine,
+}: {
+  data: CardDetail;
+  label: string;
+  previewImage?: string;
+  previewLoading: boolean;
+  typeLine?: string;
+}) {
+  const decks = data.decks;
+  const constructed = useMemo(() => decks.filter((deck) => !deck.isDraft), [decks]);
+  const drafts = useMemo(() => decks.filter((deck) => deck.isDraft), [decks]);
+  const summary = useMemo(() => summarizeCardUsage(decks), [decks]);
+  const { lookup } = useEventSets(drafts.map((deck) => deck.eventName));
+  const printings = data.cardIds.length;
+
+  return (
+    <div className="card-detail-layout">
+      <aside className="card-detail-art" aria-label="Card image">
+        {previewImage ? (
+          <img src={previewImage} alt={label} loading="lazy" />
+        ) : (
+          <div className="card-detail-art-placeholder">{previewLoading ? "Loading image…" : "No image"}</div>
+        )}
+        {typeLine ? <p className="card-detail-type">{typeLine}</p> : null}
+        {printings > 1 ? (
+          <p className="card-detail-printings" title={`Arena IDs ${data.cardIds.join(", ")}`}>
+            Counts {printings} Arena printings
+          </p>
+        ) : null}
+      </aside>
+      <div className="stack-lg card-detail-main">
+        <section className="metrics-grid card-detail-metrics" aria-label="Record with this card">
+          <RecordCard label="Constructed with it" record={summary.constructed} unit="deck" />
+          <RecordCard label="Drafts with it" record={summary.draft} unit="draft" />
+        </section>
+        {decks.length === 0 ? (
+          <section className="panel">
+            <p className="deck-list-muted">None of your saved decks include this card.</p>
+          </section>
+        ) : null}
+        <CardUsageTable title="Constructed decks" decks={constructed} draft={false} lookup={lookup} />
+        <CardUsageTable title="Drafts" decks={drafts} draft lookup={lookup} />
+      </div>
+    </div>
+  );
+}
+
 export function CardDetailPage() {
   const params = useParams();
   const cardId = Number(params.cardId);
   const validID = Number.isInteger(cardId) && cardId > 0;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabBaseId = useId();
+  const activeSection: CardSection = searchParams.get("tab") === "printings" ? "printings" : "decks";
 
   const query = useQuery({
     queryKey: ["card-detail", cardId],
@@ -202,12 +428,7 @@ export function CardDetailPage() {
     retry: 1,
   });
   const preview = previewQuery.data;
-
-  const decks = useMemo(() => data?.decks ?? [], [data]);
-  const constructed = useMemo(() => decks.filter((deck) => !deck.isDraft), [decks]);
-  const drafts = useMemo(() => decks.filter((deck) => deck.isDraft), [decks]);
-  const summary = useMemo(() => summarizeCardUsage(decks), [decks]);
-  const { lookup } = useEventSets(drafts.map((deck) => deck.eventName));
+  const summary = useMemo(() => summarizeCardUsage(data?.decks ?? []), [data]);
 
   useBreadcrumbLabel(data ? label : null);
 
@@ -224,12 +445,35 @@ export function CardDetailPage() {
     summary.draft.decks > 0 ? plural(summary.draft.decks, "draft") : null,
     summary.sideboardOnly > 0 ? `${summary.sideboardOnly} sideboard only` : null,
   ].filter(Boolean).join(" · ") || "Not in any deck";
-  const printings = data.cardIds.length;
+
+  const selectSection = (section: CardSection) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (section === "decks") {
+          next.delete("tab");
+          next.delete("sort");
+        } else {
+          next.set("tab", section);
+        }
+        return next;
+      },
+      { preventScrollReset: true },
+    );
 
   return (
     <div className="stack-lg">
       <PageHeader
         title={label}
+        tabs={
+          <SectionTabs
+            sections={CARD_SECTIONS}
+            activeSection={activeSection}
+            baseId={tabBaseId}
+            label="Card sections"
+            onSelect={selectSection}
+          />
+        }
         meta={meta}
         actions={
           <ExternalLink className="control-button control-button--quiet" href={preview?.scryfallUrl || scryfallHref(cardName, cardId)}>
@@ -237,33 +481,22 @@ export function CardDetailPage() {
           </ExternalLink>
         }
       />
-      <div className="card-detail-layout">
-        <aside className="card-detail-art" aria-label="Card image">
-          {preview?.imageUrl ? (
-            <img src={preview.imageUrl} alt={label} loading="lazy" />
-          ) : (
-            <div className="card-detail-art-placeholder">{previewQuery.isLoading ? "Loading image…" : "No image"}</div>
-          )}
-          {preview?.typeLine ? <p className="card-detail-type">{preview.typeLine}</p> : null}
-          {printings > 1 ? (
-            <p className="card-detail-printings" title={`Arena IDs ${data.cardIds.join(", ")}`}>
-              Counts {printings} Arena printings
-            </p>
-          ) : null}
-        </aside>
-        <div className="stack-lg card-detail-main">
-          <section className="metrics-grid card-detail-metrics" aria-label="Record with this card">
-            <RecordCard label="Constructed with it" record={summary.constructed} unit="deck" />
-            <RecordCard label="Drafts with it" record={summary.draft} unit="draft" />
-          </section>
-          {decks.length === 0 ? (
-            <section className="panel">
-              <p className="deck-list-muted">None of your saved decks include this card.</p>
-            </section>
-          ) : null}
-          <CardUsageTable title="Constructed decks" decks={constructed} draft={false} lookup={lookup} />
-          <CardUsageTable title="Drafts" decks={drafts} draft lookup={lookup} />
-        </div>
+      <div
+        id={sectionPanelID(tabBaseId, activeSection)}
+        role="tabpanel"
+        aria-labelledby={sectionTabID(tabBaseId, activeSection)}
+      >
+        {activeSection === "printings" ? (
+          <PrintingsSection cardId={cardId} deckCardIds={data.deckCardIds ?? []} />
+        ) : (
+          <DecksSection
+            data={data}
+            label={label}
+            previewImage={preview?.imageUrl}
+            previewLoading={previewQuery.isLoading}
+            typeLine={preview?.typeLine}
+          />
+        )}
       </div>
     </div>
   );

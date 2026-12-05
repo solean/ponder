@@ -15308,3 +15308,135 @@ select.settings-select {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.card-usage-tag.is-accent {
+  border-color: var(--tab-active-border);
+  color: var(--accent);
+}
+
+/* Card printings: every printing Scryfall knows, with prices. */
+.card-printings-sort {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.card-printings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 1rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-printing {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.card-printing-image {
+  display: block;
+  border-radius: 4.75% / 3.5%;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.card-printing-image:hover,
+.card-printing-image:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgb(0 0 0 / 30%);
+}
+
+.card-printing-image img,
+.card-printing-image .card-detail-art-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  border-radius: 4.75% / 3.5%;
+}
+
+.card-printing.is-yours .card-printing-image img {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card-printing-body {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.card-printing-set {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-printing-set span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-printing-meta {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--track-sm);
+}
+
+.card-printing-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.card-printing-prices {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+}
+
+.card-printing-prices div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.card-printing-prices dt {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--track-md);
+  text-transform: uppercase;
+}
+
+.card-printing-prices dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-printings-source {
+  margin: 1rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 760px) {
+  .card-printings-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

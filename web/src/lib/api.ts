@@ -8,6 +8,7 @@ import type {
   AutostartStatus,
   CardDetail,
   CardIndexEntry,
+  CardPrintings,
   CardStatsResponse,
   DeckAnalytics,
   DeckAnalyticsGameRef,
@@ -174,6 +175,7 @@ export const api = {
     getJSON<Record<string, SetInfo>>(`/api/sets?codes=${encodeURIComponent(codes.join(","))}`),
   cardIndex: () => getJSON<CardIndexEntry[]>("/api/cards"),
   cardDetail: (cardId: number) => getJSON<CardDetail>(`/api/cards/${cardId}`),
+  cardPrintings: (cardId: number) => getJSON<CardPrintings>(`/api/cards/${cardId}/printings`),
   cardStats: (eventName: string) =>
     getJSON<CardStatsResponse>(`/api/card-stats?event=${encodeURIComponent(eventName)}`),
   live: () => getJSON<{ live: LiveMatch | null }>("/api/live"),

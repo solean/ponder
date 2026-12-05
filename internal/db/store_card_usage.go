@@ -154,6 +154,31 @@ func (s *Store) ListDeckCardIndex(ctx context.Context) ([]model.CardIndexEntry, 
 	return out, nil
 }
 
+// ListDeckCardIDsAmong returns which of cardIDs any deck version or current
+// list has run, in ascending order.
+func (s *Store) ListDeckCardIDsAmong(ctx context.Context, cardIDs []int64) ([]int64, error) {
+	cardIDs = uniquePositiveInt64(cardIDs)
+	out := []int64{}
+	if len(cardIDs) == 0 {
+		return out, nil
+	}
+	cardIn, cardArgs := inClause(cardIDs)
+	err := s.scanRows(ctx, deckCardUsageCTE+fmt.Sprintf(`
+		SELECT DISTINCT card_id FROM usage WHERE card_id IN (%s) ORDER BY card_id
+	`, cardIn), cardArgs, func(scan func(...any) error) error {
+		var id int64
+		if err := scan(&id); err != nil {
+			return err
+		}
+		out = append(out, id)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list deck card printings: %w", err)
+	}
+	return out, nil
+}
+
 // CardIDsByName returns every cached printing with exactly this name.
 func (s *Store) CardIDsByName(ctx context.Context, name string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT arena_id FROM card_catalog WHERE name = ? ORDER BY arena_id`, name)

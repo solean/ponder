@@ -90,6 +90,9 @@ func TestCardDetailEndpointIncludesEveryPrinting(t *testing.T) {
 	if detail.CardID != 101 || detail.CardName != "Llanowar Elves" || len(detail.CardIDs) != 2 || detail.CardIDs[0] != 101 {
 		t.Fatalf("detail = %+v, want the requested printing first, then its reprint", detail)
 	}
+	if len(detail.DeckCardIDs) != 2 || detail.DeckCardIDs[0] != 100 || detail.DeckCardIDs[1] != 101 {
+		t.Fatalf("deck card ids = %v, want both printings the decks ran", detail.DeckCardIDs)
+	}
 	if len(detail.Decks) != 2 {
 		t.Fatalf("decks = %+v, want both decks", detail.Decks)
 	}

@@ -45,6 +45,8 @@ type Server struct {
 	cardStats             map[string]*cardStatsEntry
 	cardPreviewMissMu     sync.Mutex
 	cardPreviewMisses     map[string]time.Time
+	cardPrintingsMu       sync.Mutex
+	cardPrintings         map[int64]*cardPrintingsEntry
 }
 
 func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *Server {

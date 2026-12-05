@@ -498,7 +498,51 @@ export type CardDetail = {
   cardId: number;
   cardName: string;
   cardIds: number[];
+  /** The printings your decks have actually run. */
+  deckCardIds: number[];
   decks: CardDeckUsage[];
+};
+
+/** Prices as Scryfall reports them, in dollars, euros or MTGO tickets. */
+export type CardPrices = {
+  usd?: string;
+  usdFoil?: string;
+  usdEtched?: string;
+  eur?: string;
+  eurFoil?: string;
+  tix?: string;
+};
+
+export type CardPrinting = {
+  scryfallId: string;
+  name: string;
+  setCode: string;
+  setName: string;
+  collectorNumber: string;
+  releasedAt: string;
+  rarity: string;
+  lang: string;
+  /** Where it exists: "paper", "arena", "mtgo". */
+  games: string[];
+  finishes: string[];
+  promo: boolean;
+  fullArt: boolean;
+  borderColor: string;
+  frameEffects: string[];
+  arenaId?: number;
+  imageUrl: string;
+  scryfallUrl: string;
+  purchaseUrl?: string;
+  prices: CardPrices;
+};
+
+export type CardPrintings = {
+  cardName: string;
+  totalPrintings: number;
+  /** True when only the newest printings were fetched. */
+  truncated: boolean;
+  fetchedAt: string;
+  printings: CardPrinting[];
 };
 
 export type DeckSummary = {

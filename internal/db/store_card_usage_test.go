@@ -176,6 +176,19 @@ func TestListCardDeckUsage(t *testing.T) {
 	}
 }
 
+func TestListDeckCardIDsAmong(t *testing.T) {
+	t.Parallel()
+	store := seedCardUsage(t)
+
+	ids, err := store.ListDeckCardIDsAmong(context.Background(), []int64{elvesID, elvesReprint, 424242})
+	if err != nil {
+		t.Fatalf("ListDeckCardIDsAmong: %v", err)
+	}
+	if len(ids) != 2 || ids[0] != elvesID || ids[1] != elvesReprint {
+		t.Fatalf("ids = %v, want only the printings decks ran", ids)
+	}
+}
+
 func TestListCardDeckUsageEmpty(t *testing.T) {
 	t.Parallel()
 	store := seedCardUsage(t)

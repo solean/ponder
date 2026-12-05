@@ -35,17 +35,22 @@ func (s *Server) handleCardIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCardDetail lists every deck that has run a card. Printings that share
-// the card's name count as the same card.
+// the card's name count as the same card. /api/cards/:id/printings lists the
+// card's printings and prices instead.
 func (s *Server) handleCardDetail(w http.ResponseWriter, r *http.Request) {
 	const prefix = "/api/cards/"
-	idText := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
-	if idText == "" || strings.Contains(idText, "/") {
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	if parts[0] == "" || len(parts) > 2 || (len(parts) == 2 && parts[1] != "printings") {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	cardID, err := strconv.ParseInt(idText, 10, 64)
+	cardID, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || cardID <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid card id")
+		return
+	}
+	if len(parts) == 2 {
+		s.handleCardPrintings(w, r, cardID)
 		return
 	}
 
@@ -61,6 +66,11 @@ func (s *Server) handleCardDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out.Decks, err = s.store.ListCardDeckUsage(r.Context(), out.CardIDs)
+	if err != nil {
+		writeInternalError(w, "load this card", err)
+		return
+	}
+	out.DeckCardIDs, err = s.store.ListDeckCardIDsAmong(r.Context(), out.CardIDs)
 	if err != nil {
 		writeInternalError(w, "load this card", err)
 		return

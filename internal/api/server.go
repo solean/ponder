@@ -47,6 +47,9 @@ type Server struct {
 	cardPreviewMisses     map[string]time.Time
 	cardPrintingsMu       sync.Mutex
 	cardPrintings         map[int64]*cardPrintingsEntry
+	arenaAccountsMu       sync.Mutex
+	arenaAccounts         []model.ArenaAccount
+	arenaAccountsAt       time.Time
 }
 
 func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *Server {
@@ -139,6 +142,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/live", s.handleLive)
 	mux.HandleFunc("/api/live/draft", s.handleLiveDraft)
 	mux.HandleFunc("/api/client-error", s.handleClientError)
+	mux.HandleFunc("/api/arena-accounts", s.handleArenaAccounts)
 	if s.appState != nil {
 		mux.HandleFunc("/api/overlay/settings", s.handleOverlaySettings)
 		mux.HandleFunc("/api/runtime/status", s.handleRuntimeStatus)
@@ -175,7 +179,7 @@ func (s *Server) routes() http.Handler {
 		})
 	}
 
-	return withGzip(mux)
+	return withGzip(s.withArenaAccount(mux))
 }
 
 // SetStaticAssets serves the frontend from the given filesystem (typically

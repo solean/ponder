@@ -4,6 +4,7 @@ import { waitForBackend } from "./startup";
 import type {
   AiStatus,
   ActivityDayBoundary,
+  ArenaAccounts,
   ArenaStatus,
   AutostartStatus,
   CardDetail,
@@ -182,6 +183,7 @@ export const api = {
   liveDraft: (signal?: AbortSignal) => getJSON<{ draft: LiveDraft | null }>("/api/live/draft", signal),
   overlaySettings: () => getJSON<OverlaySettings>("/api/overlay/settings"),
   saveOverlaySettings: (settings: OverlaySettings) => postJSON<OverlaySettings>("/api/overlay/settings", settings),
+  arenaAccounts: () => getJSON<ArenaAccounts>("/api/arena-accounts"),
   runtimeStatus: () => getJSON<RuntimeStatus>("/api/runtime/status"),
   saveRuntimeConfig: (config: RuntimeConfig) => postJSON<RuntimeStatus>("/api/runtime/config", config),
   dismissConfigReset: () => postJSON<RuntimeStatus>("/api/runtime/config-reset/dismiss"),

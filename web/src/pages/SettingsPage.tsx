@@ -13,6 +13,7 @@ import { AppIconPicker } from "../components/AppIconPicker";
 import { DataFilesPanel } from "../components/DataFilesPanel";
 import { api } from "../lib/api";
 import { refreshDataQueries } from "../lib/refreshData";
+import { arenaAccountsKey, useArenaAccounts } from "../lib/useArenaAccounts";
 import { useQueryError } from "../lib/useQueryError";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -26,6 +27,7 @@ import type {
   AiModelOption,
   AiProvider,
   AiProviderStatus,
+  ArenaAccount,
   RuntimeConfig,
   RuntimeOperation,
   RuntimeStatus,
@@ -411,7 +413,14 @@ function syncForm(status: RuntimeStatus): RuntimeConfig {
     aiModel: status.config.aiModel ?? "opus",
     seventeenLandsUserGroup: status.config.seventeenLandsUserGroup ?? "",
     seventeenLandsFormat: status.config.seventeenLandsFormat ?? "",
+    arenaAccount: status.config.arenaAccount ?? "",
   };
+}
+
+function arenaAccountLabel(account: ArenaAccount): string {
+  const name = account.playerName || account.personaId;
+  const matches = `${account.matchCount} ${account.matchCount === 1 ? "match" : "matches"}`;
+  return `${name} · ${matches}`;
 }
 
 export function SettingsPage() {
@@ -433,6 +442,7 @@ export function SettingsPage() {
     refetchOnMount: "always",
   });
   const aiStatusError = useQueryError(aiStatusQuery);
+  const arenaAccountsQuery = useArenaAccounts();
 
   const [form, setForm] = useState<RuntimeConfig>({
     appIcon: "white",
@@ -446,6 +456,7 @@ export function SettingsPage() {
     aiModel: "opus",
     seventeenLandsUserGroup: "",
     seventeenLandsFormat: "",
+    arenaAccount: "",
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -502,6 +513,8 @@ export function SettingsPage() {
         if ("seventeenLandsUserGroup" in patch || "seventeenLandsFormat" in patch) {
           void queryClient.invalidateQueries({ queryKey: ["card-stats"] });
         }
+        // Layout refetches every page's data once the shown account changes.
+        if ("arenaAccount" in patch) void queryClient.invalidateQueries({ queryKey: arenaAccountsKey });
         setForm({ ...acknowledged, ...saveQueue.pending,
           ...(logDraft.current !== null ? { logPath: logDraft.current } : {}) });
         void queryClient.invalidateQueries({ queryKey: aiStatusKey });
@@ -624,6 +637,14 @@ export function SettingsPage() {
   const aiUsage = aiStatusQuery.data?.usage;
   // Guarded: an older backend sent "providers": null when the summary failed (IXN-98).
   const aiUsageProviders = aiUsage?.providers ?? [];
+  const arenaAccounts = arenaAccountsQuery.data;
+  // Only one account seen means there is nothing to choose between.
+  const showAccountPicker = Boolean(arenaAccounts?.canSelect && arenaAccounts.accounts.length > 1);
+  const activeArenaAccount = arenaAccounts?.accounts.find((account) => account.personaId === arenaAccounts.activeAccount);
+  const selectedAccountMissing =
+    form.arenaAccount !== "" &&
+    form.arenaAccount !== "all" &&
+    !arenaAccounts?.accounts.some((account) => account.personaId === form.arenaAccount);
 
   const importCompletedAt = data.lastImport?.completedAt ? Date.parse(data.lastImport.completedAt) : 0;
   const liveCompletedAt = data.lastLiveActivity?.completedAt ? Date.parse(data.lastLiveActivity.completedAt) : 0;
@@ -768,6 +789,35 @@ export function SettingsPage() {
                 checked={form.autoStartLive ?? true}
                 onChange={(autoStartLive) => savePatch({ autoStartLive })}
               />
+              {showAccountPicker && arenaAccounts ? (
+                <SettingRow
+                  label="Arena account"
+                  help={
+                    <>
+                      {form.arenaAccount === ""
+                        ? "Follows the account signed in to Arena, and shows every account while Arena is closed. "
+                        : ""}
+                      Showing {activeArenaAccount ? (activeArenaAccount.playerName || activeArenaAccount.personaId) : "all accounts"}.
+                    </>
+                  }
+                  htmlFor="settings-arena-account"
+                >
+                  <select
+                    id="settings-arena-account"
+                    className="settings-select"
+                    value={selectedAccountMissing ? "" : form.arenaAccount}
+                    onChange={(event) => savePatch({ arenaAccount: event.target.value })}
+                  >
+                    <option value="">Current account</option>
+                    <option value="all">All accounts</option>
+                    {arenaAccounts.accounts.map((account) => (
+                      <option key={account.personaId} value={account.personaId}>
+                        {arenaAccountLabel(account)}
+                      </option>
+                    ))}
+                  </select>
+                </SettingRow>
+              ) : null}
 
               <details className="settings-expander" open={!data.activeLogPathExists}>
                 <summary>

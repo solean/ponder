@@ -41,7 +41,7 @@ func (s *Store) DailyActivity(ctx context.Context, days []model.ActivityDayBound
 		FROM matches
 		WHERE julianday(started_at) >= julianday(?)
 		  AND julianday(started_at) < julianday(?)
-	`, starts[0].Add(-time.Second).UTC().Format(time.RFC3339Nano), end.Add(time.Second).UTC().Format(time.RFC3339Nano))
+		  AND `+accountScope(ctx, "persona_id"), starts[0].Add(-time.Second).UTC().Format(time.RFC3339Nano), end.Add(time.Second).UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return nil, err
 	}

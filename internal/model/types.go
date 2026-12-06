@@ -733,6 +733,14 @@ type CardStatsResponse struct {
 	Cards          []CardStat `json:"cards"`
 }
 
+// ArenaAccount is one MTG Arena account whose data this database holds.
+type ArenaAccount struct {
+	PersonaID    string `json:"personaId"`
+	PlayerName   string `json:"playerName,omitempty"`
+	MatchCount   int64  `json:"matchCount"`
+	LastPlayedAt string `json:"lastPlayedAt,omitempty"`
+}
+
 type Overview struct {
 	PlayerName   string     `json:"playerName,omitempty"`
 	TotalMatches int64      `json:"totalMatches"`

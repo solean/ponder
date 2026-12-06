@@ -208,7 +208,7 @@ function DeckRow({ row }: { row: DeckListRow }) {
     <tr {...rowLink}>
       <td>
         <span className="deck-list-name">
-          <Link to={href} className="text-link">
+          <Link to={href} className="text-link text-link--name">
             {deckDisplayName(row.deck)}
           </Link>
           <DeckVersionBadge row={row} />

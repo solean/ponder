@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import {
   PAGE_ITEMS,
   actionItems,
+  cardItems,
   deckItems,
   draftItems,
   isPaletteShortcut,
@@ -44,7 +45,7 @@ const ACTION_PENDING: Partial<Record<PaletteActionId, string>> = {
 
 /**
  * Titlebar search button plus the ⌘K / Ctrl+K palette it opens: jump to a
- * page, deck, draft or recent match, or run a common action.
+ * page, deck, card, draft or recent match, or run a common action.
  */
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
@@ -96,6 +97,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   // Mounted only while open, so the lists load on first use and come from
   // the shared cache after that.
   const decksQuery = useQuery({ queryKey: ["decks"], queryFn: () => api.decks(), staleTime: LIST_STALE_MS });
+  const cardsQuery = useQuery({ queryKey: ["card-index"], queryFn: api.cardIndex, staleTime: LIST_STALE_MS });
   const draftsQuery = useQuery({ queryKey: ["drafts"], queryFn: api.drafts, staleTime: LIST_STALE_MS });
   const matchesQuery = useQuery({
     queryKey: ["matches", RECENT_MATCH_LIMIT],
@@ -116,15 +118,16 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     () => [
       ...PAGE_ITEMS,
       ...deckItems(decksQuery.data ?? []),
+      ...cardItems(cardsQuery.data ?? []),
       ...draftItems(drafts ?? [], lookup),
       ...matchItems(matches ?? [], lookup),
       ...actionItems({ status: statusQuery.data, arena: arenaQuery.data, mode }),
     ],
-    [decksQuery.data, drafts, matches, lookup, statusQuery.data, arenaQuery.data, mode],
+    [decksQuery.data, cardsQuery.data, drafts, matches, lookup, statusQuery.data, arenaQuery.data, mode],
   );
   const sections = useMemo(() => rankPaletteItems(items, query), [items, query]);
   const flat = useMemo(() => sections.flatMap((section) => section.items), [sections]);
-  const loading = query.trim() !== "" && (decksQuery.isLoading || draftsQuery.isLoading || matchesQuery.isLoading);
+  const loading = query.trim() !== "" && (decksQuery.isLoading || cardsQuery.isLoading || draftsQuery.isLoading || matchesQuery.isLoading);
   const active = flat[Math.min(activeIndex, flat.length - 1)] as PaletteItem | undefined;
   const optionID = (item: PaletteItem) => `${optionPrefix}-${item.id}`;
 
@@ -232,7 +235,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
           aria-controls={listID}
           aria-activedescendant={active ? optionID(active) : undefined}
           aria-autocomplete="list"
-          placeholder="Search pages, decks, drafts, opponents…"
+          placeholder="Search pages, decks, cards, drafts, opponents…"
           autoFocus
           autoComplete="off"
           autoCorrect="off"

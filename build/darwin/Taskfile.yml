@@ -112,18 +112,20 @@ tasks:
     summary: Creates a configurable `.dmg` from the `.app` bundle
     platforms: [darwin]
     cmds:
+      - rm -f "{{.BIN_DIR}}/{{.APP_NAME}}.dmg"
       - >-
         wails3 tool package --format dmg --name "{{.APP_NAME}}" --out "{{.BIN_DIR}}"
-        --background "{{.DMG_BACKGROUND}}"
+        {{if .DMG_BACKGROUND}}--background "{{.DMG_BACKGROUND}}"{{end}}
         --volume-icon "{{.DMG_VOLUME_ICON}}"
-        --file-icon "{{.DMG_FILE_ICON}}"
+        {{if .DMG_FILE_ICON}}--file-icon "{{.DMG_FILE_ICON}}"{{end}}
         --window-width "{{.DMG_WINDOW_WIDTH}}"
         --window-height "{{.DMG_WINDOW_HEIGHT}}"
         {{if .DMG_FILES}}--files "{{.DMG_FILES}}"{{end}}
     vars:
-      DMG_BACKGROUND: '{{.DMG_BACKGROUND | default "build/darwin/dmg-background.png"}}'
+      # There is no DMG background or file icon artwork yet. Pass a path to use one.
+      DMG_BACKGROUND: '{{.DMG_BACKGROUND | default ""}}'
       DMG_VOLUME_ICON: '{{.DMG_VOLUME_ICON | default "build/darwin/icons.icns"}}'
-      DMG_FILE_ICON: '{{.DMG_FILE_ICON | default "build/darwin/dmg-file-icon.icns"}}'
+      DMG_FILE_ICON: '{{.DMG_FILE_ICON | default ""}}'
       DMG_WINDOW_WIDTH: '{{.DMG_WINDOW_WIDTH | default "540"}}'
       DMG_WINDOW_HEIGHT: '{{.DMG_WINDOW_HEIGHT | default "380"}}'
       DMG_FILES: '{{.DMG_FILES | default ""}}'
@@ -199,25 +201,26 @@ tasks:
       - '"{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS/{{.APP_NAME}}"'
 
   sign:
-    summary: Signs the application bundle with Developer ID
+    summary: Packages the app and signs it with the Developer ID, without notarizing
     desc: |
-      Signs the .app bundle for distribution.
-      Uses signing identity from `wails3 setup` (stored in ~/.config/wails/defaults.yaml).
-      Override with: task darwin:sign -- --identity "Developer ID Application: ..."
+      Produces a Developer ID signed bin/Ponder.app with the hardened runtime.
+      Faster than `release`, for checking signed-only behavior such as launch
+      at login. Other Macs still block it until it is notarized.
     deps:
       - task: package
     cmds:
-      - wails3 tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.app" {{.CLI_ARGS}}
+      - bash scripts/sign-macos.sh --no-notarize "{{.BIN_DIR}}/{{.APP_NAME}}.app"
 
-  sign:notarize:
-    summary: Signs and notarizes the application bundle
+  release:
+    summary: Builds a signed, notarized and stapled Ponder.app and Ponder.dmg
     desc: |
-      Signs the .app bundle and submits it for notarization.
-      Uses signing identity and keychain profile from `wails3 setup`.
-
-      First-time setup:
-        wails3 setup
+      Needs the Developer ID identity and the `ponder-notary` keychain profile
+      on this Mac (see scripts/sign-macos.sh). Notarizes the app, then the DMG
+      that contains it, so both carry a stapled ticket.
+    platforms: [darwin]
     deps:
       - task: package
     cmds:
-      - wails3 tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.app" --notarize {{.CLI_ARGS}}
+      - bash scripts/sign-macos.sh "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - task: create:dmg
+      - bash scripts/sign-macos.sh "{{.BIN_DIR}}/{{.APP_NAME}}.dmg"

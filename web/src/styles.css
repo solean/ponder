@@ -310,80 +310,6 @@
 }
 
 /* ══════════════════════════════════════════
-   DIMIR INK — SURVEILLANCE ARCHIVE
-   ══════════════════════════════════════════ */
-
-:root[data-scheme="dimir"] {
-
-  --bg: #020507;
-  --bg-mid: #050a11;
-  --bg-end: #081120;
-  --bg-orb-a: rgba(71, 197, 240, 0.08);
-  --bg-orb-b: rgba(41, 207, 238, 0.05);
-  --veil-orb: rgba(86, 203, 241, 0.07);
-  --veil-line: rgba(86, 203, 241, 0.03);
-  --grid-line: rgba(86, 203, 241, 0.035);
-  --surface: rgba(9, 15, 17, 0.88);
-  --surface-strong: rgba(11, 20, 23, 0.94);
-  --surface-faint: rgba(8, 12, 13, 0.85);
-  --line: rgba(146, 195, 211, 0.13);
-  --line-strong: rgba(159, 199, 215, 0.27);
-  --text: #e3edf4;
-  --muted: #798996;
-  --muted-strong: #93b2c4;
-  --accent: #37b7e0;
-  --accent-strong: #1a8fc0;
-  --accent-contrast: #04121a;
-  --accent-soft: rgba(55, 183, 224, 0.12);
-  --accent-glow: rgba(55, 183, 224, 0.24);
-  --link: #6fc8ec;
-  --link-hover: #a8dff5;
-  --link-hover-border: rgba(170, 224, 248, 0.38);
-  --text-soft: #f2f8fc;
-  --kicker: #5f93ad;
-  --tabs-bg: rgba(8, 12, 13, 0.74);
-  --tab-hover-border: rgba(102, 202, 243, 0.22);
-  --tab-active-border: rgba(52, 186, 239, 0.6);
-  --tab-active-bg-a: rgba(52, 186, 239, 0.14);
-  --tab-active-bg-b: rgba(17, 78, 93, 0.22);
-  --tab-active-shine: rgba(134, 214, 245, 0.12);
-  --shell-frame: rgba(127, 181, 202, 0.1);
-  --corner-mark: rgba(95, 203, 242, 0.34);
-  --card-inner-border: rgba(255, 255, 255, 0.02);
-  --card-accent-glow: rgba(52, 186, 239, 0.12);
-  --metric-neutral-corner: rgba(139, 180, 192, 0.34);
-  --metric-neutral-border: rgba(139, 180, 192, 0.42);
-  --metric-neutral-text: #a2c5cf;
-  --panel-inner-a: rgba(10, 19, 21, 0.92);
-  --panel-inner-b: rgba(8, 12, 13, 0.96);
-  --list-bg-a: rgba(8, 12, 13, 0.48);
-  --list-bg-b: rgba(10, 17, 19, 0.72);
-  --list-hover-border: rgba(52, 186, 239, 0.28);
-  --list-hover-bg-a: rgba(10, 19, 21, 0.72);
-  --list-hover-bg-b: rgba(11, 24, 27, 0.86);
-  --pill-bg: rgba(9, 14, 15, 0.55);
-  --table-wrap-border: rgba(146, 195, 211, 0.12);
-  --table-row-border: rgba(146, 195, 211, 0.1);
-  --table-head-text: #7da8b5;
-  --table-head-bg-a: rgba(10, 17, 19, 0.97);
-  --table-head-bg-b: rgba(8, 13, 14, 0.97);
-  --table-head-solid: #060a0b;
-  --table-row-hover: rgba(52, 186, 239, 0.06);
-  --deck-card-bg-a: rgba(10, 17, 19, 0.76);
-  --deck-card-bg-b: rgba(6, 11, 12, 0.9);
-  --skeleton-base: rgba(78, 202, 241, 0.1);
-  --skeleton-highlight: rgba(52, 186, 239, 0.22);
-  --card-trigger-hover: #aae0f8;
-  --popover-bg: rgba(6, 11, 12, 0.97);
-  --popover-card-bg: rgba(10, 17, 19, 0.96);
-  --focus-ring: #4cc3ea;
-  --tap-highlight: rgba(52, 186, 239, 0.18);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 40px rgba(52, 186, 239, 0.08);
-  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.42), 0 0 20px rgba(52, 186, 239, 0.06);
-  --scan-sweep: rgba(52, 186, 239, 0.03);
-}
-
-/* ══════════════════════════════════════════
    COLD STEEL — INSTRUMENT PANEL
    ══════════════════════════════════════════ */
 
@@ -455,79 +381,6 @@
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 40px rgba(121, 146, 170, 0.08);
   --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.42), 0 0 20px rgba(121, 146, 170, 0.06);
   --scan-sweep: rgba(121, 146, 170, 0.03);
-}
-
-/* ══════════════════════════════════════════
-   DIMIR INK · LIGHT — INK ON ICE
-   ══════════════════════════════════════════ */
-
-:root[data-theme="light"][data-scheme="dimir"] {
-  --bg: #f7f9fa;
-  --bg-mid: #eff3f5;
-  --bg-end: #e4eaee;
-  --bg-orb-a: rgba(145, 185, 202, 0.08);
-  --bg-orb-b: rgba(47, 158, 195, 0.05);
-  --veil-orb: rgba(41, 150, 179, 0.05);
-  --veil-line: rgba(41, 150, 179, 0.02);
-  --grid-line: rgba(21, 103, 127, 0.04);
-  --surface: rgba(246, 247, 247, 0.88);
-  --surface-strong: rgba(237, 239, 240, 0.96);
-  --surface-faint: rgba(231, 232, 233, 0.92);
-  --line: rgba(21, 103, 127, 0.14);
-  --line-strong: rgba(21, 103, 127, 0.28);
-  --text: #10202b;
-  --muted: #4c6375;
-  --muted-strong: #33495a;
-  --accent: #0f7fb2;
-  --accent-strong: #0a6390;
-  --accent-contrast: #f2fafd;
-  --accent-soft: rgba(15, 127, 178, 0.1);
-  --accent-glow: rgba(15, 127, 178, 0.15);
-  --link: #0c6d9c;
-  --link-hover: #084f74;
-  --link-hover-border: rgba(11, 86, 99, 0.35);
-  --text-soft: #0f2329;
-  --kicker: #3c6b85;
-  --tabs-bg: rgba(239, 240, 241, 0.8);
-  --tab-hover-border: rgba(21, 103, 127, 0.2);
-  --tab-active-border: rgba(35, 147, 179, 0.6);
-  --tab-active-bg-a: rgba(35, 147, 179, 0.1);
-  --tab-active-bg-b: rgba(21, 103, 127, 0.08);
-  --tab-active-shine: rgba(255, 255, 255, 0.58);
-  --shell-frame: rgba(35, 147, 179, 0.15);
-  --corner-mark: rgba(35, 147, 179, 0.3);
-  --card-inner-border: rgba(255, 255, 255, 0.5);
-  --card-accent-glow: rgba(35, 147, 179, 0.08);
-  --metric-neutral-corner: rgba(74, 107, 118, 0.24);
-  --metric-neutral-border: rgba(74, 107, 118, 0.36);
-  --metric-neutral-text: #39555d;
-  --panel-inner-a: rgba(233, 234, 235, 0.95);
-  --panel-inner-b: rgba(227, 228, 229, 0.97);
-  --list-bg-a: rgba(231, 232, 233, 0.68);
-  --list-bg-b: rgba(225, 226, 227, 0.82);
-  --list-hover-border: rgba(35, 147, 179, 0.24);
-  --list-hover-bg-a: rgba(229, 230, 231, 0.92);
-  --list-hover-bg-b: rgba(222, 223, 224, 0.96);
-  --pill-bg: rgba(235, 236, 236, 0.88);
-  --table-wrap-border: rgba(21, 103, 127, 0.12);
-  --table-row-border: rgba(21, 103, 127, 0.1);
-  --table-head-text: #3d5f68;
-  --table-head-bg-a: rgba(232, 233, 234, 0.98);
-  --table-head-bg-b: rgba(225, 226, 227, 0.98);
-  --table-head-solid: #e4e6e7;
-  --table-row-hover: rgba(35, 147, 179, 0.05);
-  --deck-card-bg-a: rgba(231, 232, 233, 0.82);
-  --deck-card-bg-b: rgba(225, 226, 227, 0.94);
-  --skeleton-base: rgba(21, 103, 127, 0.1);
-  --skeleton-highlight: rgba(35, 147, 179, 0.18);
-  --card-trigger-hover: #0b5663;
-  --popover-bg: rgba(242, 243, 244, 0.98);
-  --popover-card-bg: rgba(227, 228, 229, 0.96);
-  --focus-ring: #1287bc;
-  --tap-highlight: rgba(35, 147, 179, 0.15);
-  --shadow-lg: 0 18px 36px rgba(2, 15, 18, 0.14);
-  --shadow-md: 0 10px 22px rgba(2, 15, 18, 0.1);
-  --scan-sweep: rgba(35, 147, 179, 0.02);
 }
 
 /* ══════════════════════════════════════════
@@ -9569,10 +9422,6 @@ select option {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238c5a30' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-:root[data-scheme="dimir"] {
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393b2c4' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
 :root:is([data-scheme="white"], [data-scheme="charcoal"]),
 :root[data-scheme="steel"] {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9b4c1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -9580,10 +9429,6 @@ select option {
 
 :root[data-scheme="bamboo"] {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b6bda8' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-:root[data-theme="light"][data-scheme="dimir"] {
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2333495a' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="light"]:is([data-scheme="white"], [data-scheme="charcoal"]),
@@ -11399,12 +11244,6 @@ select option {
   min-width: 0;
 }
 
-.economy-inventory-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.02rem;
-}
-
 .economy-inventory-list {
   display: grid;
   gap: 0;
@@ -11450,12 +11289,6 @@ select option {
 .economy-history-table th:nth-child(n + 3),
 .economy-history-table td:nth-child(n + 3) {
   text-align: right;
-}
-
-@media (max-width: 720px) {
-  .economy-inventory-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ============================================================

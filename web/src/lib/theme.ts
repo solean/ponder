@@ -5,13 +5,12 @@ export type ThemeMode = "dark" | "light";
 export type ModePreference = ThemeMode | "system";
 
 /** Palette identity applied on top of the mode. */
-export const COLOR_SCHEMES = ["bamboo", "ember", "dimir", "steel", "white", "charcoal"] as const;
+export const COLOR_SCHEMES = ["bamboo", "ember", "steel", "white", "charcoal"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
 export const SCHEME_LABELS: Record<ColorScheme, string> = {
   bamboo: "Bamboo",
   ember: "Ember",
-  dimir: "Dimir Ink",
   steel: "Cold Steel",
   white: "Ponder White",
   charcoal: "Ponder Charcoal",
@@ -47,7 +46,7 @@ export function useThemeControls(): ThemeContextValue {
 export const MODE_STORAGE_KEY = "ponder.theme";
 export const SCHEME_STORAGE_KEY = "ponder.scheme";
 
-/** Legacy single-key values "dimir"/"steel" migrate to mode=dark + that scheme. */
+/** Legacy single-key value "steel" migrates to mode=dark + that scheme. */
 export function readStoredModePreference(): ModePreference {
   if (typeof window === "undefined") return "dark";
   try {
@@ -68,7 +67,7 @@ export function readStoredScheme(): ColorScheme {
       return stored as ColorScheme;
     }
     const legacy = window.localStorage.getItem(MODE_STORAGE_KEY);
-    if (legacy === "dimir" || legacy === "steel") return legacy;
+    if (legacy === "steel") return legacy;
     return "bamboo";
   } catch {
     return "bamboo";
@@ -82,7 +81,6 @@ export function readSystemTheme(): ThemeMode {
 
 export const THEME_COLORS: Record<ColorScheme, Record<ThemeMode, string>> = {
   ember: { dark: "#020101", light: "#f4ece1" },
-  dimir: { dark: "#020507", light: "#f7f9fa" },
   steel: { dark: "#040608", light: "#eef0f3" },
   bamboo: { dark: "#1c1e1b", light: "#fafaf0" },
   white: { dark: "#191e29", light: "#fafbff" },

@@ -206,6 +206,7 @@ func (s *Store) ListRankHistory(ctx context.Context) ([]model.RankHistoryPoint, 
 			GROUP BY match_id
 		) md ON md.match_id = m.id
 		LEFT JOIN decks d ON d.id = md.deck_id
+		WHERE `+accountScope(ctx, "mrs.persona_id")+`
 		ORDER BY COALESCE(mrs.observed_at, m.ended_at, m.started_at, m.updated_at) ASC, mrs.id ASC
 	`)
 	if err != nil {

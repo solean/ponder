@@ -342,6 +342,7 @@ func (s *Store) ListDecksByScope(ctx context.Context, scope string) ([]model.Dec
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
 		LEFT JOIN matches m ON m.id = md.match_id
+		WHERE `+accountScope(ctx, "d.persona_id")+`
 		GROUP BY d.id, d.name, d.arena_deck_id, d.format, d.event_name, d.last_updated, d.created_at
 		ORDER BY matches DESC, deck_name ASC
 	`)

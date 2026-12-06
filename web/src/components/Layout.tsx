@@ -14,6 +14,7 @@ import {
   type ThemeMode,
 } from "../lib/theme";
 import { APP_NAME } from "../lib/branding";
+import { useArenaAccountRefresh } from "../lib/useArenaAccounts";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
 import { CommandPalette } from "./CommandPalette";
 import { ConfigResetNotice } from "./ConfigResetNotice";
@@ -38,6 +39,7 @@ const ENABLE_BACKGROUND_ANIMATION = false;
 const scrollPositions = new Map<string, number>();
 
 export function Layout() {
+  useArenaAccountRefresh();
   const location = useLocation();
   const navigationType = useNavigationType();
   // The content pane, not the document, scrolls so the titlebar and scrollbar

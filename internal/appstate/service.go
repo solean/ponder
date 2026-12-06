@@ -73,7 +73,14 @@ type Config struct {
 	// SeventeenLandsFormat pins draft card ratings to one 17Lands event type
 	// (e.g. "PremierDraft"); empty uses the format of the draft being viewed.
 	SeventeenLandsFormat string `json:"seventeenLandsFormat"`
+	// ArenaAccount limits lists and stats to one Arena account: a persona ID,
+	// ArenaAccountAll, or empty for the account the live log shows while
+	// Arena runs (every account otherwise).
+	ArenaAccount string `json:"arenaAccount"`
 }
+
+// ArenaAccountAll is the ArenaAccount setting that shows every account.
+const ArenaAccountAll = "all"
 
 var seventeenLandsUserGroups = map[string]bool{"top": true, "middle": true, "bottom": true}
 
@@ -168,6 +175,7 @@ type Service struct {
 	mu                     sync.RWMutex
 	config                 Config
 	liveRunning            bool
+	liveParser             *ingest.Parser
 	liveStartedAt          time.Time
 	liveLastTickAt         time.Time
 	lastImport             *OperationResult
@@ -553,7 +561,11 @@ func (s *Service) startLive() error {
 	s.lastError = ""
 	s.mu.Unlock()
 
-	go s.runLiveLoop(ctx, done, ingest.NewParser(s.store), initialLogPaths, activeLogPath, poll)
+	parser := ingest.NewParser(s.store)
+	s.mu.Lock()
+	s.liveParser = parser
+	s.mu.Unlock()
+	go s.runLiveLoop(ctx, done, parser, initialLogPaths, activeLogPath, poll)
 	return nil
 }
 
@@ -584,7 +596,20 @@ func (s *Service) stopLive() {
 	s.liveDone = nil
 	s.mu.Lock()
 	s.liveRunning = false
+	s.liveParser = nil
 	s.mu.Unlock()
+}
+
+// LiveArenaAccount returns the Arena account in the log live tracking reads,
+// or "" when tracking is off or the log hasn't named an account yet.
+func (s *Service) LiveArenaAccount() string {
+	s.mu.RLock()
+	parser := s.liveParser
+	s.mu.RUnlock()
+	if parser == nil {
+		return ""
+	}
+	return parser.PersonaID()
 }
 
 func (s *Service) runLiveLoop(
@@ -776,6 +801,10 @@ func normalizeConfig(cfg Config, poll time.Duration) Config {
 	}
 	if !seventeenLandsFormats[cfg.SeventeenLandsFormat] {
 		cfg.SeventeenLandsFormat = ""
+	}
+	cfg.ArenaAccount = strings.TrimSpace(cfg.ArenaAccount)
+	if cfg.ArenaAccount != ArenaAccountAll && !db.IsValidPersonaID(cfg.ArenaAccount) {
+		cfg.ArenaAccount = ""
 	}
 	return cfg
 }

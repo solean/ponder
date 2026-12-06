@@ -344,6 +344,24 @@ export type MatchAnalyticsCoverage = {
   derivedAt?: string;
 };
 
+export type ArenaAccount = {
+  personaId: string;
+  playerName?: string;
+  matchCount: number;
+  lastPlayedAt?: string;
+};
+
+export type ArenaAccounts = {
+  accounts: ArenaAccount[];
+  /** The saved setting: "" (automatic), "all", or a persona ID. */
+  selection: string;
+  /** The account lists and stats show now; absent means every account. */
+  activeAccount?: string;
+  /** The account in the log live tracking reads. */
+  liveAccount?: string;
+  canSelect: boolean;
+};
+
 export type Overview = {
   playerName?: string;
   totalMatches: number;
@@ -953,6 +971,8 @@ export type RuntimeConfig = {
   aiModel: string;
   seventeenLandsUserGroup: SeventeenLandsUserGroup;
   seventeenLandsFormat: SeventeenLandsFormat;
+  /** "" follows the live log's account while Arena runs, "all", or a persona ID. */
+  arenaAccount: string;
 };
 
 export type RuntimeOperation = {

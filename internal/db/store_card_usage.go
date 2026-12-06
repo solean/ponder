@@ -9,21 +9,25 @@ import (
 	"github.com/solean/ponder/internal/model"
 )
 
-// deckCardUsageCTE lists each (deck, card, section) the player has ever run:
-// every saved version plus the current list, which can briefly be ahead of the
-// newest version.
-const deckCardUsageCTE = `
+// deckCardUsageCTE lists each (deck, card, section) the player has ever run
+// on ctx's account: every saved version plus the current list, which can
+// briefly be ahead of the newest version.
+func deckCardUsageCTE(ctx context.Context) string {
+	return `
 	WITH usage AS (
 		SELECT dv.deck_id AS deck_id, dvc.card_id AS card_id, dvc.section AS section
 		FROM deck_version_cards dvc
 		JOIN deck_versions dv ON dv.id = dvc.deck_version_id
 		WHERE dvc.quantity > 0
+		  AND ` + accountScopeVia(ctx, "dv.deck_id", "decks") + `
 		UNION
 		SELECT deck_id, card_id, section
 		FROM deck_cards
 		WHERE quantity > 0
+		  AND ` + accountScopeVia(ctx, "deck_id", "decks") + `
 	)
 `
+}
 
 func inClause(ids []int64) (string, []any) {
 	placeholders := make([]string, len(ids))
@@ -39,7 +43,7 @@ func inClause(ids []int64) (string, []any) {
 // current list but have no cached name, so callers can resolve them before
 // searching by name.
 func (s *Store) ListUnnamedDeckCardIDs(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, deckCardUsageCTE+`
+	rows, err := s.db.QueryContext(ctx, deckCardUsageCTE(ctx)+`
 		SELECT DISTINCT u.card_id
 		FROM usage u
 		LEFT JOIN card_catalog c ON c.arena_id = u.card_id
@@ -68,7 +72,7 @@ func (s *Store) ListUnnamedDeckCardIDs(ctx context.Context) ([]int64, error) {
 // ListDeckCardIndex returns every named card in the player's decks, one entry
 // per card name, sorted by name. Cards without a cached name are left out.
 func (s *Store) ListDeckCardIndex(ctx context.Context) ([]model.CardIndexEntry, error) {
-	rows, err := s.db.QueryContext(ctx, deckCardUsageCTE+`
+	rows, err := s.db.QueryContext(ctx, deckCardUsageCTE(ctx)+`
 		SELECT
 			c.name,
 			u.card_id,
@@ -163,7 +167,7 @@ func (s *Store) ListDeckCardIDsAmong(ctx context.Context, cardIDs []int64) ([]in
 		return out, nil
 	}
 	cardIn, cardArgs := inClause(cardIDs)
-	err := s.scanRows(ctx, deckCardUsageCTE+fmt.Sprintf(`
+	err := s.scanRows(ctx, deckCardUsageCTE(ctx)+fmt.Sprintf(`
 		SELECT DISTINCT card_id FROM usage WHERE card_id IN (%s) ORDER BY card_id
 	`, cardIn), cardArgs, func(scan func(...any) error) error {
 		var id int64
@@ -233,8 +237,9 @@ func (s *Store) ListCardDeckUsage(ctx context.Context, cardIDs []int64) ([]model
 		SELECT dv.deck_id, COUNT(*), MAX(v.main_quantity)
 		FROM versions v
 		JOIN deck_versions dv ON dv.id = v.deck_version_id
+		WHERE %s
 		GROUP BY dv.deck_id
-	`, cardIn), cardArgs, func(scan func(...any) error) error {
+	`, cardIn, accountScopeVia(ctx, "dv.deck_id", "decks")), cardArgs, func(scan func(...any) error) error {
 		var deckID, versions, peakMain int64
 		if err := scan(&deckID, &versions, &peakMain); err != nil {
 			return err
@@ -255,8 +260,9 @@ func (s *Store) ListCardDeckUsage(ctx context.Context, cardIDs []int64) ([]model
 			SUM(CASE WHEN section = 'main' THEN 0 ELSE quantity END)
 		FROM deck_cards
 		WHERE card_id IN (%s) AND quantity > 0
+		  AND %s
 		GROUP BY deck_id
-	`, cardIn), cardArgs, func(scan func(...any) error) error {
+	`, cardIn, accountScopeVia(ctx, "deck_id", "decks")), cardArgs, func(scan func(...any) error) error {
 		var deckID, main, side int64
 		if err := scan(&deckID, &main, &side); err != nil {
 			return err
@@ -282,8 +288,9 @@ func (s *Store) ListCardDeckUsage(ctx context.Context, cardIDs []int64) ([]model
 		WHERE md.deck_version_id IN (
 			SELECT deck_version_id FROM deck_version_cards WHERE card_id IN (%s) AND quantity > 0
 		)
+		  AND %s
 		GROUP BY md.deck_id
-	`, cardIn), cardArgs, func(scan func(...any) error) error {
+	`, cardIn, accountScope(ctx, "m.persona_id")), cardArgs, func(scan func(...any) error) error {
 		var deckID int64
 		var record model.CardDeckUsage
 		if err := scan(&deckID, &record.Matches, &record.Wins, &record.Losses, &record.LastPlayedAt); err != nil {

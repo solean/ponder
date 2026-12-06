@@ -335,7 +335,6 @@ export function EconomyPage() {
   const voucherEntries = Object.entries(latest.vouchers)
     .filter(([, count]) => count > 0)
     .sort(([left], [right]) => left.localeCompare(right));
-  const boosterTotal = latest.boosters.reduce((sum, booster) => sum + booster.count, 0);
 
   return (
     <div className="stack-lg economy-page">
@@ -509,49 +508,26 @@ export function EconomyPage() {
         )}
       </section>
 
-      <div className="economy-inventory-grid">
-        <section className="panel" aria-labelledby="tokens-heading">
-          <div className="panel-head">
-            <div>
-              <h3 id="tokens-heading">Tokens and vouchers</h3>
-              <p>Event entries and current-set rewards</p>
-            </div>
+      <section className="panel" aria-labelledby="tokens-heading">
+        <div className="panel-head">
+          <div>
+            <h3 id="tokens-heading">Tokens and vouchers</h3>
+            <p>Event entries and current-set rewards</p>
           </div>
-          {tokenEntries.length + voucherEntries.length > 0 ? (
-            <dl className="economy-inventory-list">
-              {[...tokenEntries, ...voucherEntries].map(([name, count]) => (
-                <div key={name}>
-                  <dt>{humanizeInventoryKey(name)}</dt>
-                  <dd>{integerFormatter.format(count)}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="state">No tokens or vouchers in the latest snapshot.</p>
-          )}
-        </section>
-
-        <section className="panel" aria-labelledby="boosters-heading">
-          <div className="panel-head">
-            <div>
-              <h3 id="boosters-heading">Boosters</h3>
-              <p>{integerFormatter.format(boosterTotal)} unopened across tracked sets</p>
-            </div>
-          </div>
-          {latest.boosters.length > 0 ? (
-            <dl className="economy-inventory-list">
-              {latest.boosters.map((booster) => (
-                <div key={booster.setCode}>
-                  <dt>{booster.setCode}</dt>
-                  <dd>{integerFormatter.format(booster.count)}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="state">No unopened boosters in the latest snapshot.</p>
-          )}
-        </section>
-      </div>
+        </div>
+        {tokenEntries.length + voucherEntries.length > 0 ? (
+          <dl className="economy-inventory-list">
+            {[...tokenEntries, ...voucherEntries].map(([name, count]) => (
+              <div key={name}>
+                <dt>{humanizeInventoryKey(name)}</dt>
+                <dd>{integerFormatter.format(count)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="state">No tokens or vouchers in the latest snapshot.</p>
+        )}
+      </section>
 
       <section className="panel" aria-labelledby="recent-economy-heading">
         <div className="panel-head">

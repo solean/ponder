@@ -10,7 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
+
+	"github.com/solean/ponder/internal/model"
 )
 
 // personaTables are the root rows for each kind of ingested data. Child rows
@@ -181,4 +184,74 @@ func (s *Store) ClaimPersonaRows(ctx context.Context, tx *sql.Tx, personaID stri
 		}
 	}
 	return nil
+}
+
+// ArenaAccountPlayerName returns the name last seen for one account, or "".
+func (s *Store) ArenaAccountPlayerName(ctx context.Context, personaID string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM app_metadata WHERE key = ?`, playerNameKey(personaID)).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get arena account player name: %w", err)
+	}
+	return strings.TrimSpace(name), nil
+}
+
+// ListArenaAccounts lists every account this database has seen, most recently
+// played first, with the name and match count the account switcher shows.
+func (s *Store) ListArenaAccounts(ctx context.Context) ([]model.ArenaAccount, error) {
+	personas, err := knownArenaAccounts(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
+
+	type matchStats struct {
+		count    int64
+		lastSeen string
+	}
+	stats := make(map[string]matchStats, len(personas))
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT persona_id, COUNT(*), COALESCE(MAX(COALESCE(started_at, ended_at)), '')
+		FROM matches
+		WHERE persona_id IS NOT NULL
+		GROUP BY persona_id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("count arena account matches: %w", err)
+	}
+	for rows.Next() {
+		var personaID string
+		var row matchStats
+		if err := rows.Scan(&personaID, &row.count, &row.lastSeen); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan arena account matches: %w", err)
+		}
+		stats[personaID] = row
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("iterate arena account matches: %w", err)
+	}
+
+	out := make([]model.ArenaAccount, 0, len(personas))
+	for personaID := range personas {
+		name, err := s.ArenaAccountPlayerName(ctx, personaID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, model.ArenaAccount{
+			PersonaID:    personaID,
+			PlayerName:   name,
+			MatchCount:   stats[personaID].count,
+			LastPlayedAt: stats[personaID].lastSeen,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].LastPlayedAt != out[j].LastPlayedAt {
+			return out[i].LastPlayedAt > out[j].LastPlayedAt
+		}
+		return out[i].PersonaID < out[j].PersonaID
+	})
+	return out, nil
 }

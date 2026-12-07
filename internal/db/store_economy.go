@@ -111,6 +111,7 @@ func (s *Store) ListEconomyHistory(ctx context.Context) ([]model.EconomySnapshot
 			vouchers_json,
 			changes_json
 		FROM economy_snapshots
+		WHERE `+accountScope(ctx, "persona_id")+`
 		ORDER BY COALESCE(observed_at, created_at) ASC, id ASC
 	`)
 	if err != nil {
@@ -176,6 +177,7 @@ func (s *Store) ListEconomyTransactions(ctx context.Context) ([]model.EconomyTra
 			custom_tokens_delta_json,
 			vouchers_delta_json
 		FROM economy_transactions
+		WHERE `+accountScopeVia(ctx, "snapshot_id", "economy_snapshots")+`
 		ORDER BY COALESCE(observed_at, created_at) ASC, id ASC
 	`)
 	if err != nil {
@@ -236,6 +238,7 @@ func (s *Store) ListEventRunEconomies(ctx context.Context) ([]model.EventRunEcon
 			wins,
 			losses
 		FROM event_runs
+		WHERE `+accountScope(ctx, "persona_id")+`
 		ORDER BY CASE WHEN COALESCE(started_at, '') = '' THEN 1 ELSE 0 END, started_at DESC, id DESC
 	`)
 	if err != nil {

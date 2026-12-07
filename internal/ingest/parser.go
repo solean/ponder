@@ -414,6 +414,13 @@ func (s *parseState) clearPendingResponse() {
 	s.pendingResponseObservedAt = ""
 }
 
+// PersonaID returns the Arena account the parser last saw log in, or "".
+func (p *Parser) PersonaID() string {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	return p.personaID
+}
+
 func (p *Parser) rememberPersonaID(personaID string) {
 	personaID = strings.TrimSpace(personaID)
 	if personaID == "" {

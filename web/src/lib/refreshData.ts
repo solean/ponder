@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 export async function refreshDataQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["runtime-status"] }),
+    queryClient.invalidateQueries({ queryKey: ["arena-accounts"] }),
     queryClient.invalidateQueries({ queryKey: ["overview"] }),
     queryClient.invalidateQueries({ queryKey: ["rank-history"] }),
     queryClient.invalidateQueries({ queryKey: ["matches"] }),

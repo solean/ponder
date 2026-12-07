@@ -326,6 +326,15 @@ func (s *Store) Overview(ctx context.Context, recentLimit int64) (model.Overview
 	if err != nil {
 		return out, err
 	}
+	if personaID := ArenaAccountFromContext(ctx); personaID != "" {
+		accountName, err := s.ArenaAccountPlayerName(ctx, personaID)
+		if err != nil {
+			return out, err
+		}
+		if accountName != "" {
+			playerName = accountName
+		}
+	}
 	out.PlayerName = playerName
 
 	err = s.db.QueryRowContext(ctx, `
@@ -334,7 +343,7 @@ func (s *Store) Overview(ctx context.Context, recentLimit int64) (model.Overview
 			COALESCE(SUM(CASE WHEN result = 'win' THEN 1 ELSE 0 END), 0) AS wins,
 			COALESCE(SUM(CASE WHEN result = 'loss' THEN 1 ELSE 0 END), 0) AS losses
 		FROM matches
-	`).Scan(&out.TotalMatches, &out.Wins, &out.Losses)
+		WHERE `+accountScope(ctx, "persona_id")).Scan(&out.TotalMatches, &out.Wins, &out.Losses)
 	if err != nil {
 		return out, fmt.Errorf("overview aggregate: %w", err)
 	}
@@ -420,9 +429,10 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 		FROM matches m
 		WHERE (? = '' OR m.event_name = ?)
 		  AND (? = '' OR m.result = ?)
+		  AND %s
 		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
 		LIMIT ?
-	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL)
+	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL, accountScope(ctx, "m.persona_id"))
 	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list matches: %w", err)
@@ -483,7 +493,7 @@ func (s *Store) CountMatches(ctx context.Context, eventName, result string) (int
 		FROM matches m
 		WHERE (? = '' OR m.event_name = ?)
 		  AND (? = '' OR m.result = ?)
-	`, eventName, eventName, result, result).Scan(&total)
+		  AND `+accountScope(ctx, "m.persona_id"), eventName, eventName, result, result).Scan(&total)
 	if err != nil {
 		return 0, fmt.Errorf("count matches: %w", err)
 	}

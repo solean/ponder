@@ -22,7 +22,7 @@ type DraftAnalyticsScope struct {
 // empty format means every format; otherwise it is a model.EventCategory name.
 func (s *Store) LoadDraftAnalyticsScope(ctx context.Context, set *string, format string) (DraftAnalyticsScope, error) {
 	out := DraftAnalyticsScope{Sets: []string{}, clause: "0=1"}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT COALESCE(event_name, '') FROM matches`)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT COALESCE(event_name, '') FROM matches WHERE `+accountScope(ctx, "persona_id"))
 	if err != nil {
 		return out, fmt.Errorf("list draft analytics events: %w", err)
 	}
@@ -53,6 +53,7 @@ func (s *Store) LoadDraftAnalyticsScope(ctx context.Context, set *string, format
 		// match_decks can contain several decks per match. Pick one link only,
 		// preferring a captured version for coverage, without requiring a link.
 		out.clause = "m.event_name IN (" + strings.TrimSuffix(strings.Repeat("?,", len(out.args)), ",") + `)
+			AND ` + accountScope(ctx, "m.persona_id") + `
 			AND (md.deck_id IS NULL OR md.deck_id = (
 				SELECT deck_id FROM match_decks WHERE match_id = m.id
 				ORDER BY deck_version_id IS NULL, deck_id LIMIT 1

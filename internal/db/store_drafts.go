@@ -448,6 +448,7 @@ func (s *Store) ListDraftSessions(ctx context.Context) ([]model.DraftSessionRow,
 		LEFT JOIN event_runs er ON er.draft_session_id = ds.id
 		LEFT JOIN event_courses ec ON ec.course_id = er.pay_source_id
 		LEFT JOIN decks d ON d.arena_deck_id = ec.deck_id AND COALESCE(ec.deck_id, '') <> ''
+		WHERE `+accountScope(ctx, "ds.persona_id")+`
 		GROUP BY ds.id, ds.event_name, ds.draft_id, ds.is_bot_draft, ds.started_at, ds.completed_at, er.id
 		ORDER BY CASE WHEN COALESCE(ds.started_at, '') = '' THEN 1 ELSE 0 END, ds.started_at DESC, ds.id DESC
 	`)
@@ -722,6 +723,7 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 			LOWER(COALESCE(d.format, '')) = 'draft'
 			OR LOWER(COALESCE(d.event_name, '')) LIKE '%draft%'
 		  )
+		  AND `+accountScope(ctx, "d.persona_id")+`
 		GROUP BY d.id, d.last_updated, d.created_at
 	`, eventName)
 	if err != nil {

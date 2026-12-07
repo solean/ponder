@@ -12865,7 +12865,9 @@ html.overlay-document body::before {
      There is also no backdrop-filter: the game is another window, so there is
      nothing of the overlay's own to blur. */
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.42) inset;
-  animation: overlay-panel-in 180ms ease-out both;
+  /* No fade-in either: a stale, half-faded copy of a full pack has shown
+     through the shorter "waiting" panel, and the fade-in was the only thing
+     that ever drew the whole panel translucent. */
 }
 
 /* Card hover previews share the app's popover style; over the transparent
@@ -12880,7 +12882,6 @@ html.overlay-document .card-preview-popover {
   --overlay-accent: #83c8e8;
   --overlay-accent-soft: rgba(94, 177, 216, 0.14);
   border-radius: 0 0 0 10px;
-  animation-delay: 45ms;
 }
 
 .overlay-panel-head {
@@ -13174,18 +13175,6 @@ html.overlay-document .card-preview-popover {
   font-size: 0.6875rem;
 }
 
-@keyframes overlay-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (max-width: 840px) {
   .overlay-hud {
     gap: 0.65rem;
@@ -13193,12 +13182,6 @@ html.overlay-document .card-preview-popover {
 
   .overlay-panel {
     width: min(var(--overlay-panel-width, 18rem), calc(50vw - 0.325rem));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .overlay-panel {
-    animation: none;
   }
 }
 
@@ -13267,7 +13250,6 @@ html.overlay-document .card-preview-popover {
   pointer-events: auto;
   color: #f5f7fa;
   font-family: var(--font-sans);
-  animation: none;
 }
 
 .overlay-submenu-flyout .overlay-card-list {

@@ -22,12 +22,30 @@ export type PaletteItem = {
   /** Route to open; items without one run `action`. */
   to?: string;
   action?: PaletteActionId;
+  /** Card rows show this card's art. */
+  cardId?: number;
+  /** Deck rows show these mana colors, in WUBRG order; empty means colorless. */
+  colors?: string[];
+  /** Draft rows show this set's symbol. */
+  setIcon?: { uri: string; name: string };
 };
+
+/** "all" or one group the results are narrowed to. */
+export type PaletteScope = "all" | PaletteGroupId;
 
 export type PaletteSection = {
   id: PaletteGroupId;
   label: string;
+  /** The rows to show, best first. */
   items: PaletteItem[];
+  /** Every item in the group that matched, shown or not. */
+  total: number;
+};
+
+export type PaletteSearch = {
+  sections: PaletteSection[];
+  /** Matches per group, whatever the scope, for the scope chips. */
+  counts: Record<PaletteGroupId, number>;
 };
 
 const GROUP_LABELS: Record<PaletteGroupId, string> = {
@@ -39,20 +57,37 @@ const GROUP_LABELS: Record<PaletteGroupId, string> = {
   actions: "Actions",
 };
 
+/** Chip labels, where the section heading is longer. */
+const SCOPE_LABELS: Record<PaletteGroupId, string> = { ...GROUP_LABELS, matches: "Matches" };
+
 // Pages and actions are a short fixed list, so ahead of records they never
 // crowd results out, and "dark" reaches the theme action before an opponent
 // named Darkblade.
-const GROUP_ORDER: PaletteGroupId[] = ["pages", "actions", "decks", "cards", "drafts", "matches"];
+export const GROUP_ORDER: PaletteGroupId[] = ["pages", "actions", "decks", "cards", "drafts", "matches"];
 
-/** Records are capped per group so one long list can't bury the others. */
-const GROUP_LIMITS: Record<PaletteGroupId, number> = {
+/** Scopes in chip and Tab order. */
+export const PALETTE_SCOPES: { id: PaletteScope; label: string }[] = [
+  { id: "all", label: "All" },
+  ...GROUP_ORDER.map((id) => ({ id, label: SCOPE_LABELS[id] })),
+];
+
+/**
+ * Under "all", records are capped per group so one long list can't bury the
+ * others; the rest are a "show more" away in the group's own scope.
+ */
+const ALL_SCOPE_LIMITS: Record<PaletteGroupId, number> = {
   pages: 8,
-  decks: 6,
-  cards: 6,
-  drafts: 6,
-  matches: 8,
   actions: 8,
+  decks: 3,
+  cards: 3,
+  drafts: 3,
+  matches: 4,
 };
+
+/** Rows rendered in a single group's scope; more than this is a cue to type. */
+export const SCOPED_LIMIT = 50;
+
+const COLOR_ORDER = ["W", "U", "B", "R", "G"];
 
 export const PAGE_ITEMS: PaletteItem[] = [
   { id: "page:/", group: "pages", label: "Overview", to: "/", keywords: ["home", "dashboard", "summary"] },
@@ -81,9 +116,15 @@ export function deckItems(decks: DeckSummary[]): PaletteItem[] {
         deck.lastPlayedAt ? `played ${formatRelativeTime(deck.lastPlayedAt)}` : null,
       ].filter(Boolean).join(" · ") || undefined,
       hint: deck.matches > 0 ? record(deck.wins, deck.losses) : undefined,
+      colors: deck.colorsKnown ? deckColors(deck.colors) : undefined,
       keywords: [deck.format, deck.eventName, ...(deck.colors ?? [])].filter(Boolean) as string[],
       to: `/decks/${deck.deckId}`,
     }));
+}
+
+function deckColors(colors?: string[] | null): string[] {
+  const seen = new Set((colors ?? []).map((color) => color.trim().toUpperCase()));
+  return COLOR_ORDER.filter((color) => seen.has(color));
 }
 
 function count(value: number, noun: string): string {
@@ -102,6 +143,7 @@ export function cardItems(cards: CardIndexEntry[]): PaletteItem[] {
       id: `card:${card.cardId}`,
       group: "cards",
       label: card.cardName,
+      cardId: card.cardId,
       detail: [
         card.constructedDecks > 0 ? count(card.constructedDecks, "deck") : null,
         card.draftDecks > 0 ? count(card.draftDecks, "draft") : null,
@@ -116,10 +158,12 @@ export function draftItems(drafts: DraftSession[], lookup: SetLookup): PaletteIt
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .map((draft) => {
       const parsed = parseEventName(draft.eventName);
+      const set = lookup(parsed.setCode);
       return {
         id: `draft:${draft.id}`,
         group: "drafts",
-        label: eventDisplayName(parsed, lookup(parsed.setCode)),
+        label: eventDisplayName(parsed, set),
+        setIcon: set?.iconSvgUri ? { uri: set.iconSvgUri, name: set.name } : undefined,
         detail: draft.startedAt ? formatShortDateTime(draft.startedAt) : undefined,
         hint: record(draft.wins, draft.losses),
         keywords: [parsed.setCode, draft.eventName, draft.isBotDraft ? "bot" : null].filter(Boolean) as string[],
@@ -230,29 +274,96 @@ export function scorePaletteItem(item: PaletteItem, query: string): number | nul
 }
 
 /**
- * Filters and orders items into display sections. An empty query lists pages
- * and actions only; records appear once there's something to search for.
+ * Filters and orders items into display sections. Under "all", an empty query
+ * lists pages and actions only, and records appear once there's something to
+ * search for; a single group's scope lists that group even before typing.
  * Within a group, higher scores come first and ties keep the input order
  * (newest first for records).
  */
-export function rankPaletteItems(items: PaletteItem[], query: string): PaletteSection[] {
+export function searchPalette(items: PaletteItem[], query: string, scope: PaletteScope = "all"): PaletteSearch {
   const empty = query.trim() === "";
+  const counts = Object.fromEntries(GROUP_ORDER.map((group) => [group, 0])) as Record<PaletteGroupId, number>;
   const byGroup = new Map<PaletteGroupId, { item: PaletteItem; score: number; index: number }[]>();
   items.forEach((item, index) => {
-    if (empty && item.group !== "pages" && item.group !== "actions") return;
     const score = empty ? 0 : scorePaletteItem(item, query);
     if (score == null) return;
+    counts[item.group] += 1;
+    if (scope !== "all" && item.group !== scope) return;
+    if (scope === "all" && empty && item.group !== "pages" && item.group !== "actions") return;
     const list = byGroup.get(item.group) ?? [];
     list.push({ item, score, index });
     byGroup.set(item.group, list);
   });
 
-  return GROUP_ORDER.flatMap((group) => {
+  const sections = GROUP_ORDER.flatMap((group) => {
     const list = byGroup.get(group);
     if (!list?.length) return [];
     list.sort((a, b) => b.score - a.score || a.index - b.index);
-    return [{ id: group, label: GROUP_LABELS[group], items: list.slice(0, GROUP_LIMITS[group]).map((entry) => entry.item) }];
+    const limit = scope === "all" ? ALL_SCOPE_LIMITS[group] : SCOPED_LIMIT;
+    return [{ id: group, label: GROUP_LABELS[group], items: list.slice(0, limit).map((entry) => entry.item), total: list.length }];
   });
+  return { sections, counts };
+}
+
+export function rankPaletteItems(items: PaletteItem[], query: string, scope: PaletteScope = "all"): PaletteSection[] {
+  return searchPalette(items, query, scope).sections;
+}
+
+/** The scope `step` places away from `current`, skipping scopes with nothing to show. */
+export function nextPaletteScope(
+  current: PaletteScope,
+  step: 1 | -1,
+  available: (scope: PaletteScope) => boolean,
+): PaletteScope {
+  const order = PALETTE_SCOPES.map((scope) => scope.id);
+  let index = order.indexOf(current);
+  for (let tries = 0; tries < order.length; tries += 1) {
+    index = (index + step + order.length) % order.length;
+    if (order[index] === "all" || available(order[index])) return order[index];
+  }
+  return current;
+}
+
+/**
+ * Where the query's tokens appear in `text`, as merged [start, end) ranges
+ * into the original string, for highlighting. Each token marks its best
+ * occurrence: the start of the text, then a word start, then anywhere.
+ */
+export function matchRanges(text: string, query: string): [number, number][] {
+  const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  // Normalize per character so normalized offsets map back to the original.
+  let normalized = "";
+  const origin: number[] = [];
+  let offset = 0;
+  for (const char of text) {
+    const folded = normalizeSearchText(char);
+    for (let i = 0; i < folded.length; i += 1) origin.push(offset);
+    normalized += folded;
+    offset += char.length;
+  }
+  origin.push(text.length);
+
+  const ranges: [number, number][] = [];
+  for (const token of tokens) {
+    let at = normalized.startsWith(token) ? 0 : -1;
+    if (at < 0) {
+      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const wordStart = new RegExp(`(^|[^a-z0-9])${escaped}`).exec(normalized);
+      if (wordStart) at = wordStart.index + wordStart[1].length;
+    }
+    if (at < 0) at = normalized.indexOf(token);
+    if (at < 0) continue;
+    ranges.push([origin[at], origin[at + token.length]]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([range[0], range[1]]);
+  }
+  return merged;
 }
 
 /** True for ⌘K on macOS and Ctrl+K elsewhere, without other modifiers. */

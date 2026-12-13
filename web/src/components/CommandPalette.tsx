@@ -1,25 +1,33 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../lib/api";
+import { fetchCardPreview } from "../lib/cardPreviews";
 import {
   PAGE_ITEMS,
+  PALETTE_SCOPES,
   actionItems,
   cardItems,
   deckItems,
   draftItems,
   isPaletteShortcut,
   matchItems,
-  rankPaletteItems,
+  matchRanges,
+  nextPaletteScope,
+  searchPalette,
   type PaletteActionId,
+  type PaletteGroupId,
   type PaletteItem,
+  type PaletteScope,
 } from "../lib/commandPalette";
 import { refreshDataQueries } from "../lib/refreshData";
 import { useThemeControls } from "../lib/theme";
 import { useEventSets } from "../lib/useEventSets";
 import { rejectionReason } from "./ErrorState";
+import { ManaSymbol } from "./ManaSymbol";
+import { SetSymbol } from "./SetSymbol";
 
 const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 const SHORTCUT_LABEL = isMac ? "⌘K" : "Ctrl+K";
@@ -27,6 +35,15 @@ const SHORTCUT_LABEL = isMac ? "⌘K" : "Ctrl+K";
 const RECENT_MATCH_LIMIT = 500;
 // Reopening the palette shouldn't refetch every list each time.
 const LIST_STALE_MS = 60_000;
+// Same cache entries as card hovers elsewhere, so art seen once stays put.
+const CARD_PREVIEW_STALE_MS = 1000 * 60 * 60 * 24;
+
+const SCOPE_LABELS = new Map(PALETTE_SCOPES.map((scope) => [scope.id, scope.label]));
+
+/** A result, or the "show more" row that opens a group's own scope. */
+type PaletteRow =
+  | { kind: "item"; id: string; item: PaletteItem }
+  | { kind: "more"; id: string; group: PaletteGroupId; count: number };
 
 const ACTION_FAILURES: Record<PaletteActionId, string> = {
   "live-start": "Couldn’t start live tracking",
@@ -90,6 +107,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   const listID = useId();
   const optionPrefix = useId();
   const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<PaletteScope>("all");
   const [activeIndex, setActiveIndex] = useState(0);
   const [pending, setPending] = useState<PaletteActionId | null>(null);
   const [failure, setFailure] = useState<{ title: string; reason?: string } | null>(null);
@@ -125,11 +143,25 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     ],
     [decksQuery.data, cardsQuery.data, drafts, matches, lookup, statusQuery.data, arenaQuery.data, mode],
   );
-  const sections = useMemo(() => rankPaletteItems(items, query), [items, query]);
-  const flat = useMemo(() => sections.flatMap((section) => section.items), [sections]);
-  const loading = query.trim() !== "" && (decksQuery.isLoading || cardsQuery.isLoading || draftsQuery.isLoading || matchesQuery.isLoading);
-  const active = flat[Math.min(activeIndex, flat.length - 1)] as PaletteItem | undefined;
-  const optionID = (item: PaletteItem) => `${optionPrefix}-${item.id}`;
+  const { sections, counts } = useMemo(() => searchPalette(items, query, scope), [items, query, scope]);
+  const rowsBySection = useMemo(
+    () =>
+      sections.map((section): PaletteRow[] => {
+        const rows: PaletteRow[] = section.items.map((item) => ({ kind: "item", id: item.id, item }));
+        const hidden = section.total - section.items.length;
+        if (scope === "all" && hidden > 0) rows.push({ kind: "more", id: `more:${section.id}`, group: section.id, count: hidden });
+        return rows;
+      }),
+    [sections, scope],
+  );
+  const flat = useMemo(() => rowsBySection.flat(), [rowsBySection]);
+  const hasQuery = query.trim() !== "";
+  const totalMatches = Object.values(counts).reduce((sum, value) => sum + value, 0);
+  const scopeMatches = scope === "all" ? totalMatches : counts[scope];
+  const scopeAvailable = (candidate: PaletteScope) => candidate === "all" || !hasQuery || counts[candidate] > 0;
+  const loading = (hasQuery || scope !== "all") && (decksQuery.isLoading || cardsQuery.isLoading || draftsQuery.isLoading || matchesQuery.isLoading);
+  const active = flat[Math.min(activeIndex, flat.length - 1)] as PaletteRow | undefined;
+  const optionID = (row: PaletteRow) => `${optionPrefix}-${row.id}`;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -145,7 +177,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     setActiveIndex(0);
     setFailure(null);
-  }, [query]);
+  }, [query, scope]);
 
   useEffect(() => {
     if (!active) return;
@@ -175,8 +207,13 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  function choose(item: PaletteItem) {
+  function choose(row: PaletteRow) {
     if (pending) return;
+    if (row.kind === "more") {
+      setScope(row.group);
+      return;
+    }
+    const { item } = row;
     if (item.to) {
       onClose();
       navigate(item.to);
@@ -196,6 +233,10 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (active) choose(active);
+    } else if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      // The input is the only stop in the dialog, so Tab steps through scopes.
+      event.preventDefault();
+      setScope((current) => nextPaletteScope(current, event.shiftKey ? -1 : 1, scopeAvailable));
     }
   }
 
@@ -245,33 +286,75 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onInputKeyDown}
         />
+        {hasQuery ? (
+          <span className="command-palette-count">
+            {scopeMatches.toLocaleString()} {scopeMatches === 1 ? "result" : "results"}
+          </span>
+        ) : null}
+      </div>
+      <div className="command-palette-scopes" role="toolbar" aria-label="Narrow results">
+        {PALETTE_SCOPES.map((option) => {
+          const pressed = option.id === scope;
+          const count = option.id === "all" ? totalMatches : counts[option.id];
+          return (
+            <button
+              key={option.id}
+              type="button"
+              className="command-palette-scope"
+              aria-pressed={pressed}
+              disabled={!pressed && !scopeAvailable(option.id)}
+              // Tab already moves between scopes; keep focus in the input.
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setScope(option.id)}
+            >
+              {option.label}
+              {hasQuery ? <span className="command-palette-scope-count">{count.toLocaleString()}</span> : null}
+            </button>
+          );
+        })}
       </div>
       <div id={listID} className="command-palette-list" role="listbox" aria-label="Results">
-        {sections.map((section) => (
+        {sections.map((section, sectionIndex) => (
           <div key={section.id} role="group" aria-labelledby={`${listID}-${section.id}`} className="command-palette-group">
             <div id={`${listID}-${section.id}`} className="command-palette-group-label" role="presentation">
-              {section.label}
+              <span>{section.label}</span>
+              {hasQuery || scope !== "all" ? <span className="command-palette-group-count">{section.total.toLocaleString()}</span> : null}
             </div>
-            {section.items.map((item) => {
+            {rowsBySection[sectionIndex].map((row) => {
               optionIndex += 1;
               const index = optionIndex;
-              const selected = item === active;
+              const selected = row === active;
+              const shared = {
+                id: optionID(row),
+                role: "option",
+                "aria-selected": selected,
+                // mousemove, not mouseenter, so scrolling the list under a
+                // resting pointer doesn't steal the keyboard selection.
+                onMouseMove: () => { if (activeIndex !== index) setActiveIndex(index); },
+                onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault(),
+                onClick: () => choose(row),
+              } as const;
+              if (row.kind === "more") {
+                return (
+                  <div key={row.id} {...shared} className={`command-palette-more${selected ? " is-active" : ""}`}>
+                    Show {row.count.toLocaleString()} more {(SCOPE_LABELS.get(row.group) ?? "").toLowerCase()} →
+                  </div>
+                );
+              }
+              const { item } = row;
               return (
                 <div
-                  key={item.id}
-                  id={optionID(item)}
-                  role="option"
-                  aria-selected={selected}
+                  key={row.id}
+                  {...shared}
                   aria-disabled={pending !== null && pending !== item.action ? true : undefined}
                   className={`command-palette-option${selected ? " is-active" : ""}`}
-                  // mousemove, not mouseenter, so scrolling the list under a
-                  // resting pointer doesn't steal the keyboard selection.
-                  onMouseMove={() => { if (activeIndex !== index) setActiveIndex(index); }}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(item)}
                 >
+                  <PaletteThumb item={item} />
                   <span className="command-palette-option-text">
-                    <span className="command-palette-option-label">{item.label}</span>
+                    <span className="command-palette-option-label">
+                      <Highlighted text={item.label} query={query} />
+                    </span>
                     {item.detail ? <span className="command-palette-option-detail">{item.detail}</span> : null}
                   </span>
                   {pending && pending === item.action ? (
@@ -279,13 +362,22 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
                   ) : item.hint ? (
                     <span className={`command-palette-option-hint${item.tone ? ` is-${item.tone}` : ""}`}>{item.hint}</span>
                   ) : null}
+                  {selected ? <kbd className="command-palette-option-enter" aria-hidden="true">↵</kbd> : null}
                 </div>
               );
             })}
           </div>
         ))}
         {flat.length === 0 ? (
-          <p className="command-palette-empty">{loading ? "Loading…" : `No results for “${query.trim()}”`}</p>
+          <p className="command-palette-empty">
+            {loading
+              ? "Loading…"
+              : scope === "all"
+                ? `No results for “${query.trim()}”`
+                : hasQuery
+                  ? `No ${(SCOPE_LABELS.get(scope) ?? "").toLowerCase()} match “${query.trim()}”`
+                  : `No ${(SCOPE_LABELS.get(scope) ?? "").toLowerCase()} yet`}
+          </p>
         ) : null}
       </div>
       <div className="command-palette-footer" aria-live="polite">
@@ -300,12 +392,112 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
           <>
             <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
             <span><kbd>↵</kbd> Open</span>
-            <span><kbd>Esc</kbd> Close</span>
+            <span><kbd>Tab</kbd> Scope</span>
+            <span className="command-palette-footer-end"><kbd>Esc</kbd> Close</span>
           </>
         )}
       </div>
     </dialog>,
     document.body,
+  );
+}
+
+/** The label with the query's matches marked. */
+function Highlighted({ text, query }: { text: string; query: string }) {
+  const ranges = matchRanges(text, query);
+  if (ranges.length === 0) return <>{text}</>;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([start, end]) => {
+    if (start > at) parts.push(<Fragment key={`t${at}`}>{text.slice(at, start)}</Fragment>);
+    parts.push(<mark key={`m${start}`}>{text.slice(start, end)}</mark>);
+    at = end;
+  });
+  if (at < text.length) parts.push(<Fragment key={`t${at}`}>{text.slice(at)}</Fragment>);
+  return <>{parts}</>;
+}
+
+/**
+ * Leading slot: card art for cards, mana colors for decks, the set symbol for
+ * drafts, an icon for the rest.
+ */
+function PaletteThumb({ item }: { item: PaletteItem }) {
+  if (item.group === "cards" && item.cardId != null) {
+    return <CardArtThumb cardId={item.cardId} cardName={item.label} />;
+  }
+  if (item.group === "decks" && item.colors) {
+    const colors = item.colors.length > 0 ? item.colors : ["C"];
+    return (
+      <span className="command-palette-thumb is-mana" aria-hidden="true">
+        {colors.map((color) => <ManaSymbol key={color} token={color} />)}
+      </span>
+    );
+  }
+  if (item.group === "drafts" && item.setIcon) {
+    return (
+      <span className="command-palette-thumb is-set" aria-hidden="true">
+        <SetSymbol iconSvgUri={item.setIcon.uri} name={item.setIcon.name} />
+      </span>
+    );
+  }
+  return (
+    <span className="command-palette-thumb" aria-hidden="true">
+      <GroupIcon group={item.group} />
+    </span>
+  );
+}
+
+/**
+ * Art crop for a card row. The group icon holds the slot while the preview and
+ * image load (and stays if either fails or the machine is offline), so rows
+ * never shift.
+ */
+function CardArtThumb({ cardId, cardName }: { cardId: number; cardName: string }) {
+  const previewQuery = useQuery({
+    queryKey: ["card-preview", cardId, cardName.trim() || `Card ${cardId}`],
+    queryFn: () => fetchCardPreview(cardId, cardName),
+    staleTime: CARD_PREVIEW_STALE_MS,
+    gcTime: CARD_PREVIEW_STALE_MS,
+    retry: 1,
+  });
+  const artURL = previewQuery.data?.artCropUrl;
+  const [loadedURL, setLoadedURL] = useState<string | null>(null);
+  const [failedURL, setFailedURL] = useState<string | null>(null);
+  const showArt = Boolean(artURL) && failedURL !== artURL;
+  const loaded = showArt && loadedURL === artURL;
+  const loading = previewQuery.isPending || (showArt && !loaded);
+  return (
+    <span className={`command-palette-thumb is-art${loading ? " is-loading" : ""}`} aria-hidden="true">
+      {loaded ? null : <GroupIcon group="cards" />}
+      {showArt && artURL ? (
+        <img
+          src={artURL}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className={loaded ? "is-loaded" : undefined}
+          onLoad={() => setLoadedURL(artURL)}
+          onError={() => setFailedURL(artURL)}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+const GROUP_ICON_PATHS: Record<PaletteGroupId, ReactNode> = {
+  pages: <><rect x="4" y="4.5" width="16" height="15" rx="2" /><path d="M4 9.5h16M9.5 9.5v10" /></>,
+  actions: <path d="M13.5 3 5.5 13.5h6l-1 7.5 8-10.5h-6z" />,
+  decks: <><rect x="4.5" y="7" width="12" height="14" rx="1.5" /><path d="M8 4h10.5A1.5 1.5 0 0 1 20 5.5V17" /></>,
+  cards: <><rect x="6" y="3" width="12" height="18" rx="1.5" /><path d="M9 7.5h6M9 15h6" /></>,
+  drafts: <><rect x="5" y="3.5" width="14" height="17" rx="1.5" /><path d="M5 8h14M5 16h14M9.5 11.5h5" /></>,
+  matches: <path d="M5 19 19 5M14.5 5H19v4.5M19 19 5 5M5 9.5V5h4.5" />,
+};
+
+function GroupIcon({ group }: { group: PaletteGroupId }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="command-palette-icon">
+      {GROUP_ICON_PATHS[group]}
+    </svg>
   );
 }
 

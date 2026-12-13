@@ -8,8 +8,11 @@ import {
   draftItems,
   isPaletteShortcut,
   matchItems,
+  matchRanges,
+  nextPaletteScope,
   rankPaletteItems,
   scorePaletteItem,
+  searchPalette,
   type PaletteItem,
 } from "../src/lib/commandPalette";
 import type { CardIndexEntry, DeckSummary, DraftSession, Match, RuntimeStatus } from "../src/lib/types";
@@ -83,7 +86,7 @@ test("label prefix outranks word start, substring and detail matches", () => {
     { id: "word", group: "decks", label: "Big Gary" },
     { id: "prefix", group: "decks", label: "Garruk Ramp" },
   ];
-  expect(ids(rankPaletteItems(items, "gar"))).toEqual([["decks", ["prefix", "word", "substring", "detail"]]]);
+  expect(ids(rankPaletteItems(items, "gar", "decks"))).toEqual([["decks", ["prefix", "word", "substring", "detail"]]]);
 });
 
 test("acronyms match label word initials, not scattered letters", () => {
@@ -99,14 +102,48 @@ test("matching ignores case and accents", () => {
   expect(scorePaletteItem(item, "JACE")).not.toBeNull();
 });
 
-test("records are capped per group and ties stay newest first", () => {
+test("records are capped per group under all and ties stay newest first", () => {
   const matches = Array.from({ length: 20 }, (_, index) =>
     match({ id: index + 1, opponent: `Player${index + 1}`, startedAt: `2026-11-${String(index + 1).padStart(2, "0")}T10:00:00Z` }),
   );
   const [section] = rankPaletteItems(matchItems(matches, noSets), "player");
   expect(section.id).toBe("matches");
-  expect(section.items).toHaveLength(8);
+  expect(section.items).toHaveLength(4);
+  expect(section.total).toBe(20);
   expect(section.items[0].id).toBe("match:20");
+});
+
+test("a group's own scope lists all its matches and only that group", () => {
+  const matches = Array.from({ length: 20 }, (_, index) => match({ id: index + 1, opponent: `Player${index + 1}` }));
+  const items = [...deckItems([deck({ deckName: "Player Deck" })]), ...matchItems(matches, noSets)];
+  const { sections, counts } = searchPalette(items, "player", "matches");
+  expect(sections.map((section) => section.id)).toEqual(["matches"]);
+  expect(sections[0].items).toHaveLength(20);
+  expect(counts).toMatchObject({ decks: 1, matches: 20, cards: 0 });
+});
+
+test("a scope lists its group before anything is typed", () => {
+  const items = [...PAGE_ITEMS, ...deckItems([deck({ deckId: 1 }), deck({ deckId: 2, deckName: "Izzet" })])];
+  expect(ids(rankPaletteItems(items, "", "decks"))).toEqual([["decks", ["deck:1", "deck:2"]]]);
+});
+
+test("Tab skips scopes with no matches and wraps around", () => {
+  const available = (scope: string) => scope === "decks" || scope === "matches";
+  expect(nextPaletteScope("all", 1, available)).toBe("decks");
+  expect(nextPaletteScope("decks", 1, available)).toBe("matches");
+  expect(nextPaletteScope("matches", 1, available)).toBe("all");
+  expect(nextPaletteScope("all", -1, available)).toBe("matches");
+  expect(nextPaletteScope("all", 1, () => false)).toBe("all");
+});
+
+test("match ranges mark each token's best occurrence in the original text", () => {
+  expect(matchRanges("Esper Midrange", "esper")).toEqual([[0, 5]]);
+  expect(matchRanges("Raffine, Scheming Seer", "seer")).toEqual([[18, 22]]);
+  expect(matchRanges("Mono Red Aggro", "agg red")).toEqual([[5, 8], [9, 12]]);
+  expect(matchRanges("vs Jacé", "jace")).toEqual([[3, 7]]);
+  expect(matchRanges("Golgari", "gar")).toEqual([[3, 6]]);
+  expect(matchRanges("Azorius", "xyz")).toEqual([]);
+  expect(matchRanges("Azorius", "  ")).toEqual([]);
 });
 
 test("match items search opponent, deck and tags", () => {
@@ -117,9 +154,23 @@ test("match items search opponent, deck and tags", () => {
 });
 
 test("draft items name the event and set and link to the draft", () => {
-  const [item] = draftItems([draft({})], (code) => (code ? { code, name: "Edge of Eternities" } as never : undefined));
-  expect(item).toMatchObject({ label: "Premier Draft · Edge of Eternities", hint: "6–3", to: "/drafts/1" });
+  const [item] = draftItems([draft({})], (code) =>
+    code ? ({ code, name: "Edge of Eternities", iconSvgUri: "https://svgs.example/eoe.svg" } as never) : undefined,
+  );
+  expect(item).toMatchObject({
+    label: "Premier Draft · Edge of Eternities",
+    hint: "6–3",
+    to: "/drafts/1",
+    setIcon: { uri: "https://svgs.example/eoe.svg", name: "Edge of Eternities" },
+  });
+  expect(draftItems([draft({})], noSets)[0].setIcon).toBeUndefined();
   expect(scorePaletteItem(item, "eoe")).not.toBeNull();
+});
+
+test("deck items carry their known colors in WUBRG order", () => {
+  expect(deckItems([deck({ colors: ["b", "W", "U"], colorsKnown: true })])[0].colors).toEqual(["W", "U", "B"]);
+  expect(deckItems([deck({ colors: [], colorsKnown: true })])[0].colors).toEqual([]);
+  expect(deckItems([deck({ colors: ["R"], colorsKnown: false })])[0].colors).toBeUndefined();
 });
 
 test("decks with no matches show no record", () => {
@@ -174,7 +225,7 @@ function card(overrides: Partial<CardIndexEntry>): CardIndexEntry {
 
 test("card items link to the card page and say where the card is run", () => {
   const [item] = cardItems([card({ constructedDecks: 2, draftDecks: 1, sideboardDecks: 1 })]);
-  expect(item).toMatchObject({ group: "cards", label: "Llanowar Elves", detail: "2 decks · 1 draft · 1 sideboard only", to: "/cards/100" });
+  expect(item).toMatchObject({ group: "cards", label: "Llanowar Elves", cardId: 100, detail: "2 decks · 1 draft · 1 sideboard only", to: "/cards/100" });
   expect(cardItems([card({ sideboardDecks: 3 })])[0].detail).toBe("3 sideboards only");
 });
 

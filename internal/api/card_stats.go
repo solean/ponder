@@ -203,13 +203,13 @@ func (s *Server) resolveCardStats(ctx context.Context, expansion, eventType, use
 	s.cardStats[key] = &cardStatsEntry{snapshot: fetched}
 	// The write can queue behind log ingest on the store's single writer
 	// slot; the in-memory entry already serves later requests.
-	go func() {
+	s.cardStatsWrites.Go(func() {
 		writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if err := s.store.UpsertCardStatSnapshot(writeCtx, expansion, eventType, userGroup, fetched.Cards, fetched.FetchedAt); err != nil {
 			log.Printf("cache 17Lands card stats %s %s %q: %v", expansion, eventType, userGroup, err)
 		}
-	}()
+	})
 	return fetched, false, nil
 }
 

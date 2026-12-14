@@ -43,6 +43,7 @@ type Server struct {
 	aiGenBusy             sync.Mutex
 	cardStatsMu           sync.Mutex
 	cardStats             map[string]*cardStatsEntry
+	cardStatsWrites       sync.WaitGroup // background snapshot writes
 	cardPreviewMissMu     sync.Mutex
 	cardPreviewMisses     map[string]time.Time
 	cardPrintingsMu       sync.Mutex

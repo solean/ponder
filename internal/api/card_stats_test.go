@@ -53,6 +53,9 @@ func TestCardStatsCachesAndFallsBack(t *testing.T) {
 	}
 	store := db.NewStore(database)
 	server := NewServer(store, "", nil)
+	// Cleanups run last-in first-out: let background snapshot writes finish
+	// before the database closes and its temp dir is removed.
+	t.Cleanup(server.cardStatsWrites.Wait)
 
 	requests := 0
 	upstreamStatus := http.StatusOK
@@ -150,6 +153,7 @@ func TestCardStatsFollowsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(store, "", service)
+	t.Cleanup(server.cardStatsWrites.Wait)
 
 	var requested []string
 	server.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {

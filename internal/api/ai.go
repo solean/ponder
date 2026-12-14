@@ -42,6 +42,9 @@ type aiStatusResponse struct {
 }
 
 func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAI(w) {
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return

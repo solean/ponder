@@ -890,6 +890,11 @@ export type AiUsageSummary = AiUsageTotals & {
   lastRun?: AiUsageEvent;
 };
 
+/** Build-time features of the running app; see internal/features. */
+export type Features = {
+  ai: boolean;
+};
+
 export type AiStatus = {
   available: boolean;
   provider: AiProvider;

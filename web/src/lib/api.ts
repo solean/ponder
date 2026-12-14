@@ -3,6 +3,7 @@ import type { OverlaySettings } from "./overlaySettings";
 import { waitForBackend } from "./startup";
 import type {
   AiStatus,
+  Features,
   ActivityDayBoundary,
   ArenaAccounts,
   ArenaStatus,
@@ -206,6 +207,7 @@ export const api = {
   /** A plain download link, for browsers without the desktop app's save dialog. */
   exportDataURL: (dataset: DataExportDataset, format: DataExportFormat) =>
     `${API_BASE}/api/runtime/data/export?${new URLSearchParams({ dataset, format })}`,
+  features: () => getJSON<Features>("/api/features"),
   aiStatus: () => getJSON<AiStatus>("/api/ai/status"),
   deckPrimer: (deckId: number) => getJSONOrNull<DeckPrimer>(`/api/decks/${deckId}/primer`),
 };

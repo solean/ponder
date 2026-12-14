@@ -23,6 +23,7 @@ import (
 	"github.com/solean/ponder/internal/ai"
 	"github.com/solean/ponder/internal/appstate"
 	"github.com/solean/ponder/internal/db"
+	"github.com/solean/ponder/internal/features"
 	"github.com/solean/ponder/internal/model"
 	"github.com/solean/ponder/internal/version"
 )
@@ -39,6 +40,7 @@ type Server struct {
 	scryfallRequestMu     sync.Mutex
 	scryfallNextRequest   time.Time
 	scryfallCooldownUntil time.Time
+	aiEnabled             bool // features.AI; tests turn it off
 	aiProvider            *ai.Service
 	aiGenBusy             sync.Mutex
 	cardStatsMu           sync.Mutex
@@ -61,6 +63,7 @@ func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *S
 		httpClient: &http.Client{
 			Timeout: 8 * time.Second,
 		},
+		aiEnabled:  features.AI,
 		aiProvider: ai.NewService(),
 	}
 }
@@ -119,6 +122,7 @@ func (s *Server) routes() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/features", s.handleFeatures)
 	mux.HandleFunc("/api/overview", s.handleOverview)
 	mux.HandleFunc("/api/activity", s.handleActivity)
 	mux.HandleFunc("/api/rank-history", s.handleRankHistory)
@@ -327,6 +331,29 @@ func decodeJSONBody(r *http.Request, dst any) error {
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// featuresResponse tells the web app which build-time features this binary
+// includes, so it can hide what isn't there.
+type featuresResponse struct {
+	AI bool `json:"ai"`
+}
+
+func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, featuresResponse{AI: s.aiEnabled})
+}
+
+// requireAI answers 404, like any unknown route, when AI is not built in.
+func (s *Server) requireAI(w http.ResponseWriter) bool {
+	if !s.aiEnabled {
+		writeError(w, http.StatusNotFound, "not found")
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleRuntimeStatus(w http.ResponseWriter, r *http.Request) {
@@ -766,6 +793,9 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, rows)
 			return
 		case "review":
+			if !s.requireAI(w) {
+				return
+			}
 			s.handleGameReview(w, r, id)
 			return
 		case "replay-status":
@@ -863,6 +893,9 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "primer" {
+		if !s.requireAI(w) {
+			return
+		}
 		s.handleDeckPrimer(w, r, id)
 		return
 	}

@@ -13,6 +13,7 @@ const accountIndependentKeys = new Set([
   "card-preview",
   "card-printings",
   "card-stats",
+  "features",
   "overlay-settings",
   "runtime-status",
   "sets",

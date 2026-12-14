@@ -15,6 +15,7 @@ import { api } from "../lib/api";
 import { refreshDataQueries } from "../lib/refreshData";
 import { arenaAccountsKey, useArenaAccounts } from "../lib/useArenaAccounts";
 import { useQueryError } from "../lib/useQueryError";
+import { useFeatures } from "../lib/useFeatures";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { buildDiagnostics } from "../lib/diagnostics";
@@ -433,9 +434,12 @@ export function SettingsPage() {
   });
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
+  const { ai: aiEnabled } = useFeatures();
+  const visibleSections = aiEnabled ? sections : sections.filter((section) => section.id !== "settings-ai");
   const aiStatusQuery = useQuery({
     queryKey: aiStatusKey,
     queryFn: api.aiStatus,
+    enabled: aiEnabled,
     staleTime: 30_000,
     // Opening Settings re-checks for the CLIs, so an install made while the
     // app is open shows up without a restart.
@@ -477,11 +481,11 @@ export function SettingsPage() {
   const settingsReady = Boolean(data);
   useEffect(() => {
     const id = hash.slice(1);
-    if (!settingsReady || !sections.some((section) => section.id === id)) return;
+    if (!settingsReady || !visibleSections.some((section) => section.id === id)) return;
     const frame = window.requestAnimationFrame(() => chooseSection(id));
     return () => window.cancelAnimationFrame(frame);
     // chooseSection is recreated every render; only arriving should scroll.
-  }, [settingsReady, hash]);
+  }, [settingsReady, hash, aiEnabled]);
 
   useEffect(() => {
     if (!data || saveQueue.running || Object.keys(saveQueue.pending).length) return;
@@ -719,7 +723,7 @@ export function SettingsPage() {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {sections.map((section) => (
+          {visibleSections.map((section) => (
             <button
               key={section.id}
               type="button"
@@ -1030,71 +1034,72 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section id="settings-ai" className="settings-section" aria-labelledby="settings-ai-title">
-            <div className="settings-section-head">
-              <h3 id="settings-ai-title">AI</h3>
-              <p>
-                Deck primers and game reviews, run through a CLI you are already signed in to. {APP_NAME} stores no
-                credentials.
-              </p>
-            </div>
-            <div className="panel settings-card">
-              <div className="settings-block">
-                <div className="settings-block-head">
-                  <span className="settings-row-label" id="settings-ai-provider-label">
-                    Provider
-                  </span>
-                  <button
-                    type="button"
-                    className="settings-text-button"
-                    onClick={() => void aiStatusQuery.refetch()}
-                    disabled={aiStatusQuery.isFetching}
-                  >
-                    {aiStatusQuery.isFetching ? "Checking…" : "Recheck"}
-                  </button>
-                </div>
-                <div className="settings-choice-grid" role="radiogroup" aria-labelledby="settings-ai-provider-label">
-                  {aiProviders.map((provider) => {
-                    const selected = provider.id === form.aiProvider;
-                    const state = aiStatusQuery.data ? providerState(provider) : { label: "Checking…", tone: "neutral" as const };
-                    const facts = [provider.authMethod, provider.version].filter(Boolean).join(" · ");
-                    return (
-                      <button
-                        key={provider.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`settings-choice${selected ? " is-active" : ""}`}
-                        title={provider.cliPath ? `CLI: ${provider.cliPath}` : undefined}
-                        onClick={() => {
-                          if (selected) return;
-                          savePatch({
-                            aiProvider: provider.id,
-                            aiModel: provider.models[0]?.id ?? (provider.id === "openai" ? "default" : "opus"),
-                          });
-                        }}
-                      >
-                        <span className="settings-choice-mark" aria-hidden="true" />
-                        <span className="settings-choice-text">
-                          <span className="settings-choice-title">
-                            {provider.name}
-                            <span className={`settings-tag is-${state.tone}`}>{state.label}</span>
+          {aiEnabled ? (
+            <section id="settings-ai" className="settings-section" aria-labelledby="settings-ai-title">
+              <div className="settings-section-head">
+                <h3 id="settings-ai-title">AI</h3>
+                <p>
+                  Deck primers and game reviews, run through a CLI you are already signed in to. {APP_NAME} stores no
+                  credentials.
+                </p>
+              </div>
+              <div className="panel settings-card">
+                <div className="settings-block">
+                  <div className="settings-block-head">
+                    <span className="settings-row-label" id="settings-ai-provider-label">
+                      Provider
+                    </span>
+                    <button
+                      type="button"
+                      className="settings-text-button"
+                      onClick={() => void aiStatusQuery.refetch()}
+                      disabled={aiStatusQuery.isFetching}
+                    >
+                      {aiStatusQuery.isFetching ? "Checking…" : "Recheck"}
+                    </button>
+                  </div>
+                  <div className="settings-choice-grid" role="radiogroup" aria-labelledby="settings-ai-provider-label">
+                    {aiProviders.map((provider) => {
+                      const selected = provider.id === form.aiProvider;
+                      const state = aiStatusQuery.data ? providerState(provider) : { label: "Checking…", tone: "neutral" as const };
+                      const facts = [provider.authMethod, provider.version].filter(Boolean).join(" · ");
+                      return (
+                        <button
+                          key={provider.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`settings-choice${selected ? " is-active" : ""}`}
+                          title={provider.cliPath ? `CLI: ${provider.cliPath}` : undefined}
+                          onClick={() => {
+                            if (selected) return;
+                            savePatch({
+                              aiProvider: provider.id,
+                              aiModel: provider.models[0]?.id ?? (provider.id === "openai" ? "default" : "opus"),
+                            });
+                          }}
+                        >
+                          <span className="settings-choice-mark" aria-hidden="true" />
+                          <span className="settings-choice-text">
+                            <span className="settings-choice-title">
+                              {provider.name}
+                              <span className={`settings-tag is-${state.tone}`}>{state.label}</span>
+                            </span>
+                            <span className="settings-row-help">
+                              {provider.available ? facts || provider.detail : provider.detail || facts || "Checking installation and sign-in…"}
+                            </span>
                           </span>
-                          <span className="settings-row-help">
-                            {provider.available ? facts || provider.detail : provider.detail || facts || "Checking installation and sign-in…"}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {aiStatusQuery.data && !selectedAIProvider.available ? (
-                  <p className="settings-row-help">
-                    {form.aiProvider === "openai"
-                      ? "Install the Codex CLI, run `codex login` and choose Sign in with ChatGPT."
-                      : "Install the Claude Code CLI and sign in with your Claude subscription."}{" "}
-                    AI generation stays off until the selected provider is ready.
-                  </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {aiStatusQuery.data && !selectedAIProvider.available ? (
+                    <p className="settings-row-help">
+                      {form.aiProvider === "openai"
+                        ? "Install the Codex CLI, run `codex login` and choose Sign in with ChatGPT."
+                        : "Install the Claude Code CLI and sign in with your Claude subscription."}{" "}
+                      AI generation stays off until the selected provider is ready.
+                    </p>
                 ) : null}
                 {aiStatusError.error ? (
                   <QueryErrorState view={aiStatusError} size="inline" title="Couldn't check the AI provider." />
@@ -1191,6 +1196,7 @@ export function SettingsPage() {
               </details>
             </div>
           </section>
+          ) : null}
 
           <section id="settings-appearance" className="settings-section" aria-labelledby="settings-appearance-title">
             <div className="settings-section-head">

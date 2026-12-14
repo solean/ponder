@@ -21,6 +21,7 @@ import { SectionTabs, sectionPanelID, sectionTabID } from "../components/Section
 import { StatusMessage } from "../components/StatusMessage";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
+import { useFeatures } from "../lib/useFeatures";
 import { formatArenaDeck } from "../lib/arenaDeck";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { deckVersionChangeTotals, deckVersionChanges, type DeckVersionChange } from "../lib/deckVersionChanges";
@@ -1140,18 +1141,21 @@ export function DeckDetailPage() {
   });
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
+  const features = useFeatures();
   const guideStatusQuery = useQuery({
     queryKey: ["ai-status"],
     queryFn: api.aiStatus,
     staleTime: 1000 * 60 * 10,
+    enabled: features.ai,
   });
   const guidePrimerQuery = useQuery({
     queryKey: ["deck-primer", deckId],
     queryFn: () => api.deckPrimer(deckId),
-    enabled: Number.isFinite(deckId),
+    enabled: features.ai && Number.isFinite(deckId),
   });
-  const isGuideVisible = Boolean(guideStatusQuery.data?.available || guidePrimerQuery.data);
-  const isGuideVisibilityLoading = guideStatusQuery.isLoading || guidePrimerQuery.isLoading;
+  const isGuideVisible = features.ai && Boolean(guideStatusQuery.data?.available || guidePrimerQuery.data);
+  // A ?tab=guide link waits for the build's features before falling back.
+  const isGuideVisibilityLoading = features.isLoading || guideStatusQuery.isLoading || guidePrimerQuery.isLoading;
   const visibleSections = DECK_SECTIONS.filter(
     (section) => section.id !== "guide" || isGuideVisible || (activeSection === "guide" && isGuideVisibilityLoading),
   );

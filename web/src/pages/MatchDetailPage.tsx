@@ -14,6 +14,7 @@ import {
 import { StatusMessage } from "../components/StatusMessage";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
+import { useFeatures } from "../lib/useFeatures";
 import { useMatchReplay } from "../lib/replay/useMatchReplay";
 import { useEventSets } from "../lib/useEventSets";
 
@@ -47,6 +48,8 @@ function MatchDetailContent() {
   const matchId = Number(params.matchId);
   const isValidMatchID = Number.isFinite(matchId);
   const [activeSection, setActiveSection] = useState<MatchSection>("replay");
+  const { ai: aiEnabled } = useFeatures();
+  const visibleSections = aiEnabled ? MATCH_SECTIONS : MATCH_SECTIONS.filter((section) => section.id !== "review");
   const [selectedTimelineGameNumber, setSelectedTimelineGameNumber] = useState<
     number | null
   >(() => readReplayGame(matchId));
@@ -186,7 +189,7 @@ function MatchDetailContent() {
     <div className="stack-lg match-detail-page">
       <MatchOverviewPanel match={match} setLookup={setLookup}>
         <SectionTabs
-          sections={MATCH_SECTIONS}
+          sections={visibleSections}
           activeSection={activeSection}
           baseId={sectionTabBaseId}
           label="Match detail sections"
@@ -194,7 +197,7 @@ function MatchDetailContent() {
         />
       </MatchOverviewPanel>
 
-      {activeSection === "review" ? (
+      {aiEnabled && activeSection === "review" ? (
         <div
           id={sectionPanelID(sectionTabBaseId, "review")}
           role="tabpanel"

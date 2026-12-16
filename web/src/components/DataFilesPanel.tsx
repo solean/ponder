@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
+import { useFeatures } from "../lib/useFeatures";
 import { APP_NAME } from "../lib/branding";
 import { shortenHomePath } from "../lib/format";
 import type { DataExportDataset, DataExportFormat, DataFileResult, RuntimeStatus } from "../lib/types";
@@ -52,6 +53,7 @@ function plural(count: number, noun: string): string {
  * a download.
  */
 export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
+  const { ai } = useFeatures();
   const queryClient = useQueryClient();
   const native = Boolean(status.capabilities?.pickFile);
   const canReveal = Boolean(status.capabilities?.reveal);
@@ -249,7 +251,7 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         <div className="settings-confirm is-danger" role="group" aria-labelledby="settings-delete-confirm-title">
           <p>
             <strong id="settings-delete-confirm-title">Delete all tracked data?</strong> Matches, games, replays, decks,
-            drafts, events, economy and rank history, and AI reviews are removed. Games already read from Arena's logs
+            drafts, events, economy and rank history{ai ? ", and AI reviews" : ""} are removed. Games already read from Arena's logs
             aren't imported again; tracking picks up with your next game. A copy of the current data is saved in the
             backups folder first.
           </p>

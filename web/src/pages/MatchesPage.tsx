@@ -556,7 +556,7 @@ export function MatchesPage() {
           <>
           <button
             type="button"
-            className={`control-button match-filter-toggle${groupByEvent ? " is-active" : ""}`}
+            className={`btn${groupByEvent ? " is-active" : ""}`}
             aria-pressed={groupByEvent}
             onClick={() => setGroupByEvent((current) => !current)}
           >
@@ -564,7 +564,7 @@ export function MatchesPage() {
           </button>
           <button
             type="button"
-            className="control-button"
+            className="btn btn--ghost"
             onClick={() => setFilters(EMPTY_FILTERS)}
             disabled={!filtersActive}
           >

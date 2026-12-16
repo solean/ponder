@@ -44,6 +44,20 @@
   --track-md: 0.08em;
   --track-lg: 0.12em;
 
+  /* Control kit (IXN-167): every boxed control — button, select, input,
+     segmented group — shares these. Two heights only: --control-h for page
+     toolbars, filters and settings; --control-h-sm inside a panel head. */
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --control-radius: 3px;
+  --control-border: var(--line-strong);
+  --control-border-hover: var(--tab-active-border);
+  --control-bg: var(--surface-strong);
+  --control-hover-bg: var(--accent-soft);
+  --control-selected-bg: color-mix(in srgb, var(--accent) 16%, transparent);
+  --control-selected-fg: var(--accent);
+  --control-selected-border: var(--tab-active-border);
+
   --bg: #020101;
   --bg-mid: #050303;
   --bg-end: #0a0503;
@@ -1014,12 +1028,12 @@ body.has-wide-deck-curve .app-shell {
   touch-action: manipulation;
   display: inline-grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--control-h);
+  height: var(--control-h);
   padding: 0;
   color: var(--muted);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   background: var(--tabs-bg);
   transition:
     color 160ms ease,
@@ -1574,34 +1588,6 @@ body.has-wide-deck-curve .app-shell {
   gap: 0.55rem;
 }
 
-.app-error-button {
-  padding: 0.46rem 0.95rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: var(--track-md);
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease;
-}
-
-.app-error-button:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.app-error-button.is-primary {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .app-error-hint {
   margin: 0.85rem 0 0;
   font-size: var(--text-sm);
@@ -1609,21 +1595,150 @@ body.has-wide-deck-curve .app-shell {
 }
 
 /* ══════════════════════════════════════════
-   TABS — SEGMENTED TACTICAL SELECTOR
+   CONTROL KIT — BUTTONS (IXN-167)
+   ══════════════════════════════════════════
+   One box for every command: --control-h tall, mono caps, flat fill.
+   `.btn` is the class for new code; .control-button, .settings-button and
+   .app-error-button are older names for the same button. Choices (segmented
+   `.tabs`, selects) use the same box with Space Grotesk 600 labels. */
+
+.btn,
+.control-button,
+.settings-button,
+.app-error-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--control-h);
+  padding: 0 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: var(--track-md);
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+:is(.btn, .control-button, .settings-button, .app-error-button):hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+  background: var(--control-hover-bg);
+}
+
+:is(.btn, .control-button, .settings-button, .app-error-button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:is(.btn, .control-button, .settings-button, .app-error-button):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Primary: one per view. */
+:is(.btn--primary, .control-button--primary, .settings-button--primary, .app-error-button.is-primary):not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+:is(.btn--primary, .control-button--primary, .settings-button--primary, .app-error-button.is-primary):hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+/* Quiet: a secondary action that steps back from the one beside it. */
+.control-button--quiet {
+  color: var(--muted-strong);
+}
+
+/* Ghost: no box until hover. The form an action takes in a row of controls
+   (a bare link there reads as text and sits off the controls' line). */
+.btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-strong);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--text);
+}
+
+.btn--danger:not(:disabled),
+.settings-button--danger:not(:disabled) {
+  border-color: var(--pill-loss-border);
+  color: var(--pill-loss-text);
+}
+
+.btn--danger:hover:not(:disabled),
+.settings-button--danger:hover:not(:disabled) {
+  border-color: var(--loss);
+  background: var(--pill-loss-bg);
+}
+
+.btn--sm {
+  min-height: var(--control-h-sm);
+  padding: 0 0.6rem;
+  font-size: var(--text-xs);
+}
+
+.btn--icon {
+  width: var(--control-h);
+  padding: 0;
+}
+
+.btn--icon.btn--sm {
+  width: var(--control-h-sm);
+}
+
+/* Toggle buttons share the segmented control's selected state. */
+:is(.btn, .control-button).is-active,
+:is(.btn, .control-button)[aria-pressed="true"] {
+  border-color: var(--control-selected-border);
+  background: var(--control-selected-bg);
+  color: var(--control-selected-fg);
+}
+
+.btn-chevron {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ══════════════════════════════════════════
+   TABS — SEGMENTED CONTROL
    ══════════════════════════════════════════ */
 
 .tabs {
   display: flex;
   gap: 0;
   flex-wrap: wrap;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--tabs-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   overflow: hidden;
 }
 
 .tabs:focus-within {
-  border-color: var(--line-strong);
+  border-color: var(--control-border-hover);
 }
 
 .tab {
@@ -1635,10 +1750,11 @@ body.has-wide-deck-curve .app-shell {
   border: 0;
   background: transparent;
   border-radius: 0;
-  min-height: 2rem;
+  /* The group's 1px border makes up the rest of --control-h. */
+  min-height: calc(var(--control-h) - 2px);
   display: inline-flex;
   align-items: center;
-  padding: 0.44rem 0.92rem;
+  padding: 0 0.75rem;
   font-family: var(--font-display);
   font-size: var(--text-base);
   font-weight: 600;
@@ -1650,12 +1766,12 @@ body.has-wide-deck-curve .app-shell {
 
 .tab:hover {
   color: var(--text);
-  background: var(--accent-soft);
+  background: var(--control-hover-bg);
 }
 
 .tab.is-active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--control-selected-fg);
+  background: var(--control-selected-bg);
 }
 
 .tab:focus-visible {
@@ -1733,20 +1849,16 @@ body.has-wide-deck-curve .app-shell {
   gap: 0.5rem 1.5rem;
 }
 
-/* Panel-scoped switcher: segmented shell demoted to control weight so it
-   never competes with the section tabs above it. */
+/* Panel-scoped switcher: the small control size, so it never competes with
+   the section tabs above it. Same voice as the page-level segmented control. */
 .tabs--sm {
   gap: 0;
 }
 
 .tabs--sm .tab {
-  min-height: 1.72rem;
-  padding: 0.2rem 0.62rem;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: var(--track-md);
-  text-transform: uppercase;
+  min-height: calc(var(--control-h-sm) - 2px);
+  padding: 0 0.6rem;
+  font-size: var(--text-sm);
 }
 
 /* ══════════════════════════════════════════
@@ -2209,11 +2321,6 @@ body.has-wide-deck-curve .app-shell {
   gap: 0.5rem;
 }
 
-.rank-toggle {
-  align-self: start;
-}
-
-
 .rank-season-select {
   position: relative;
   display: flex;
@@ -2233,22 +2340,7 @@ body.has-wide-deck-curve .app-shell {
 }
 
 .rank-season-select select {
-  min-height: 2.5rem;
   max-width: 14rem;
-  padding: 0.44rem 2.15rem 0.44rem 0.82rem;
-  box-shadow: inset 0 1px 0 var(--card-inner-border);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: 700;
-  letter-spacing: var(--track-display);
-  text-overflow: ellipsis;
-  touch-action: manipulation;
-}
-
-.rank-season-select select:hover {
-  border-color: var(--line-strong);
-  background-color: var(--accent-soft);
 }
 
 .rank-summary {
@@ -2377,11 +2469,6 @@ body.has-wide-deck-curve .app-shell {
   justify-items: end;
   gap: 0.55rem;
 }
-.deck-arena-export-button {
-  min-height: 2.25rem;
-  padding: 0.5rem 0.8rem;
-}
-
 .deck-arena-export-button.is-copied {
   border-color: var(--pill-win-border);
   color: var(--pill-win-text);
@@ -2478,7 +2565,12 @@ body.has-wide-deck-curve .app-shell {
   flex: 0 0 auto;
 }
 
+/* Opens a version menu, so it takes the kit's field box like a select. */
 .deck-version-trigger {
+  min-height: var(--control-h);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   cursor: pointer;
   list-style: none;
   white-space: nowrap;
@@ -2489,9 +2581,9 @@ body.has-wide-deck-curve .app-shell {
 }
 
 .deck-version-disclosure[open] .deck-version-trigger {
-  color: var(--accent);
-  border-color: var(--tab-active-border);
-  background: var(--accent-soft);
+  color: var(--control-selected-fg);
+  border-color: var(--control-selected-border);
+  background: var(--control-selected-bg);
 }
 
 .deck-version-popover {
@@ -2525,79 +2617,22 @@ body.has-wide-deck-curve .app-shell {
 
 .settings-input {
   width: 100%;
-  min-height: 2.75rem;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  padding: 0.72rem 0.84rem;
-  background: linear-gradient(
-    155deg,
-    var(--panel-inner-a) 0%,
-    var(--panel-inner-b) 100%
-  );
+  min-height: var(--control-h);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  padding: 0 0.7rem;
+  background: var(--control-bg);
   color: var(--text);
   font: inherit;
-  box-shadow: inset 0 1px 0 var(--card-inner-border);
+  font-size: var(--text-base);
+}
+
+.settings-input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
 }
 
 .settings-input::placeholder {
   color: var(--muted);
-}
-
-.control-button {
-  appearance: none;
-  min-height: 2.6rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  padding: 0.72rem 0.96rem;
-  background: linear-gradient(
-    155deg,
-    var(--tab-active-bg-a) 0%,
-    var(--tab-active-bg-b) 100%
-  );
-  color: var(--text-soft);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  letter-spacing: var(--track-md);
-  text-transform: uppercase;
-  box-shadow: inset 0 1px 0 var(--card-inner-border);
-  transition:
-    border-color 160ms ease,
-    transform 160ms ease,
-    background-color 160ms ease;
-}
-
-.control-button:hover:not(:disabled) {
-  border-color: var(--tab-active-border);
-  transform: translateY(-1px);
-}
-
-.control-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  transform: none;
-}
-
-.control-button--primary:not(:disabled) {
-  border-color: var(--tab-active-border);
-  background: linear-gradient(155deg, var(--accent) 0%, var(--accent-strong) 100%);
-  color: var(--accent-contrast);
-  box-shadow: 0 0 12px var(--accent-glow);
-}
-
-.control-button--primary:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  filter: brightness(1.08);
-}
-
-.control-button--quiet {
-  border-color: var(--line);
-  background: linear-gradient(
-    155deg,
-    var(--panel-inner-a) 0%,
-    var(--panel-inner-b) 100%
-  );
-  color: var(--muted-strong);
 }
 
 .settings-path {
@@ -2612,8 +2647,9 @@ body.has-wide-deck-curve .app-shell {
   display: inline-flex;
   flex-wrap: wrap;
   max-width: 100%;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   overflow: hidden;
 }
 
@@ -2622,7 +2658,7 @@ body.has-wide-deck-curve .app-shell {
   display: inline-flex;
   align-items: center;
   gap: 0.42rem;
-  min-height: 2.25rem;
+  min-height: calc(var(--control-h) - 2px);
   border: 0;
   padding: 0 0.85rem;
   background: none;
@@ -2645,11 +2681,12 @@ body.has-wide-deck-curve .app-shell {
 
 .settings-segment:hover {
   color: var(--text);
+  background: var(--control-hover-bg);
 }
 
 .settings-segment.is-active {
-  background: var(--accent-soft);
-  color: var(--link);
+  background: var(--control-selected-bg);
+  color: var(--control-selected-fg);
 }
 
 .settings-segment:focus-visible {
@@ -8481,9 +8518,9 @@ button.match-replay-zonechip.is-button {
   gap: 0.65rem;
   min-height: 2.75rem;
   padding: 0.5rem 0.8rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   color: var(--text);
   font-size: var(--text-sm);
   cursor: pointer;
@@ -8927,16 +8964,17 @@ button.match-replay-zonechip.is-button {
   color: var(--error);
 }
 
+/* A select is a choice: the control kit's field (IXN-167), its value set in
+   Space Grotesk 600 like a segmented control's labels. */
 select {
   appearance: none;
   -webkit-appearance: none;
-  background-color: var(--surface-faint);
+  min-height: var(--control-h);
+  background-color: var(--control-bg);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  padding-right: 2.15rem;
-  font-family: var(--font-mono);
-  box-shadow: inset 0 1px 0 var(--card-inner-border);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  padding: 0 2.15rem 0 0.7rem;
   cursor: pointer;
   text-overflow: ellipsis;
   touch-action: manipulation;
@@ -8949,23 +8987,19 @@ select {
 select,
 select.settings-input {
   padding-right: 2.15rem;
-  background-image:
-    var(--select-chevron),
-    linear-gradient(155deg, var(--panel-inner-a) 0%, var(--panel-inner-b) 100%);
+  background-image: var(--select-chevron);
   background-repeat: no-repeat;
-  background-position:
-    right 0.72rem center,
-    0 0;
-  background-size:
-    10px 6px,
-    auto;
+  background-position: right 0.72rem center;
+  background-size: 10px 6px;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: var(--track-display);
 }
 
 select:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  box-shadow:
-    inset 0 1px 0 var(--card-inner-border),
-    0 0 0 1px var(--accent-soft);
+  border-color: var(--control-border-hover);
+  background-color: var(--control-hover-bg);
 }
 
 select:disabled {
@@ -9283,13 +9317,10 @@ select option {
     justify-content: center;
   }
 
-  .tab {
-    min-height: 2.75rem;
-    padding: 0.52rem 0.82rem;
-  }
-
-  .tabs--sm .tab {
-    min-height: 2.25rem;
+  /* Touch-sized controls on narrow screens: every kit control grows together. */
+  :root {
+    --control-h: 2.75rem;
+    --control-h-sm: 2.25rem;
   }
 
   .match-timeline-toolbar .tabs {
@@ -9490,8 +9521,6 @@ select option {
   .rank-season-select select {
     width: 100%;
     max-width: none;
-    min-height: 2.75rem;
-    font-size: 1rem;
   }
 
   .rank-chip {
@@ -9627,15 +9656,7 @@ select option {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234a5246' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-.match-filter-field .settings-input {
-  height: 2.4rem;
-  min-height: 2.4rem;
-  padding: 0 0.6rem;
-  font-size: var(--text-base);
-}
-
 .match-filter-field select.settings-input {
-  padding-right: 2.1rem;
   cursor: pointer;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9672,33 +9693,33 @@ select option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  min-height: 2.4rem;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: linear-gradient(
-    155deg,
-    var(--panel-inner-a) 0%,
-    var(--panel-inner-b) 100%
-  );
-  box-shadow: inset 0 1px 0 var(--card-inner-border);
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   cursor: pointer;
-  opacity: 0.45;
   transition:
     opacity 160ms ease,
     border-color 160ms ease,
-    transform 160ms ease;
+    background-color 160ms ease;
+}
+
+/* Unselected symbols dim, but stay legible: the selected state is carried by
+   the shared selected fill, not by fading the rest out. */
+.match-filter-color-chip:not(.is-active) .mana-symbol-icon,
+.match-filter-color-chip:not(.is-active) svg {
+  opacity: 0.6;
 }
 
 .match-filter-color-chip:hover {
-  opacity: 0.8;
-  transform: translateY(-1px);
+  border-color: var(--control-border-hover);
+  background: var(--control-hover-bg);
 }
 
 .match-filter-color-chip.is-active {
-  opacity: 1;
-  border-color: var(--tab-active-border);
+  border-color: var(--control-selected-border);
+  background: var(--control-selected-bg);
 }
 
 .match-filter-color-chip .mana-symbol-icon {
@@ -9710,32 +9731,6 @@ select option {
   display: flex;
   gap: 0.7rem;
   margin-left: auto;
-}
-
-.match-filter-actions .control-button {
-  min-height: 2.4rem;
-  padding: 0.45rem 0.8rem;
-  font-size: var(--text-sm);
-}
-
-.match-filter-toggle {
-  border-color: var(--line);
-  background: linear-gradient(
-    155deg,
-    var(--panel-inner-a) 0%,
-    var(--panel-inner-b) 100%
-  );
-  color: var(--muted-strong);
-}
-
-.match-filter-toggle.is-active {
-  border-color: var(--tab-active-border);
-  background: linear-gradient(
-    155deg,
-    var(--tab-active-bg-a) 0%,
-    var(--tab-active-bg-b) 100%
-  );
-  color: var(--text);
 }
 
 .match-filter-empty {
@@ -9995,13 +9990,6 @@ select option {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.match-tag-input.settings-input {
-  height: 2.2rem;
-  min-height: 2.2rem;
-  padding: 0 0.55rem;
-  font-size: var(--text-base);
 }
 
 .match-tag-suggestions {
@@ -11645,13 +11633,9 @@ select option {
 }
 
 .deck-analytics-version-select select {
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  padding: 0.32rem 2rem 0.32rem 0.5rem;
-  color: var(--text-soft);
-  background-color: var(--surface-faint);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  min-height: var(--control-h-sm);
+  padding-left: 0.55rem;
+  font-size: var(--text-sm);
 }
 
 .deck-analytics-version-note {
@@ -12420,13 +12404,9 @@ select option {
 }
 
 .matchup-archetype-select {
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  padding: 0.28rem 2rem 0.28rem 0.4rem;
-  color: var(--text-soft);
-  background-color: var(--surface-faint);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
+  min-height: var(--control-h-sm);
+  padding-left: 0.55rem;
+  font-size: var(--text-sm);
 }
 
 .matchup-tiles {
@@ -14394,8 +14374,6 @@ html.overlay-document .card-preview-popover {
 .settings-row--editor .settings-input {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 2.25rem;
-  padding: 0.4rem 0.7rem;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
@@ -14530,39 +14508,7 @@ h4.settings-group-label.has-rule {
 }
 
 .settings-button {
-  appearance: none;
   flex: none;
-  min-height: 2.25rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  padding: 0 0.8rem;
-  background: none;
-  color: var(--text-soft);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  letter-spacing: var(--track-md);
-  text-transform: uppercase;
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    color 160ms ease;
-}
-
-.settings-button:hover:not(:disabled) {
-  border-color: var(--tab-active-border);
-}
-
-.settings-button:disabled {
-  border-color: var(--line);
-  color: var(--muted);
-  cursor: not-allowed;
-}
-
-.settings-button--primary:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast);
 }
 
 .settings-button.is-done {
@@ -14575,24 +14521,9 @@ h4.settings-group-label.has-rule {
   color: var(--pill-loss-text);
 }
 
-a.settings-button {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.settings-button--danger:not(:disabled) {
-  border-color: var(--pill-loss-border);
-  color: var(--pill-loss-text);
-}
-
 .settings-button--danger.is-armed:not(:disabled) {
   border-color: var(--loss);
   background: var(--pill-loss-bg);
-}
-
-.settings-button--danger:hover:not(:disabled) {
-  border-color: var(--loss);
 }
 
 /* An inline "are you sure" step under the row whose action it confirms. */
@@ -14647,14 +14578,6 @@ a.settings-button {
 select.settings-select {
   width: auto;
   max-width: 100%;
-  min-height: 2.25rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  padding-block: 0.3rem;
-  padding-left: 0.7rem;
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
 }
 
 .settings-tag {

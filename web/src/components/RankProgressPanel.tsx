@@ -433,8 +433,11 @@ export function RankProgressPanel() {
               ) : null}
             </select>
           </label>
-          <Link className="text-link" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
+          <Link className="btn btn--ghost" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
             Season details
+            <svg className="btn-chevron" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M4.5 2.5 8 6l-3.5 3.5" />
+            </svg>
           </Link>
         </div>
       </div>

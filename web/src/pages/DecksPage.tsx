@@ -411,7 +411,7 @@ export function DecksPage() {
           <div className="match-filter-actions">
             <button
               type="button"
-              className={`control-button match-filter-toggle${filters.hideUnplayed ? " is-active" : ""}`}
+              className={`btn${filters.hideUnplayed ? " is-active" : ""}`}
               aria-pressed={filters.hideUnplayed}
               onClick={() => updateFilters({ hideUnplayed: !filters.hideUnplayed })}
             >
@@ -419,7 +419,7 @@ export function DecksPage() {
             </button>
             <button
               type="button"
-              className="control-button"
+              className="btn btn--ghost"
               onClick={() => updateFilters(EMPTY_DECK_FILTERS)}
               disabled={!filtersActive}
             >

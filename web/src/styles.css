@@ -10259,6 +10259,7 @@ select option {
 
 .match-group-pip.is-loss {
   border-color: var(--loss);
+  background: var(--loss);
 }
 
 .draft-result-pips {

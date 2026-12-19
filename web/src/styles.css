@@ -5450,6 +5450,10 @@ button.match-replay-zonechip.is-button {
   filter: drop-shadow(0 0 10px var(--spell-target-connection-glow));
 }
 
+.match-replay-connection-marker.is-damage {
+  fill: var(--loss);
+}
+
 @keyframes match-replay-damage-pulse {
   0% { opacity: 0.25; stroke-width: 2; }
   35% { opacity: 1; stroke-width: 6; }

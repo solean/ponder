@@ -23,6 +23,7 @@ export function MatchReplayConnectionOverlay({
 }) {
   const combatMarkerId = useId();
   const spellTargetMarkerId = useId();
+  const damageMarkerId = useId();
   const [snapshot, setSnapshot] = useState<{
     width: number;
     height: number;
@@ -188,6 +189,22 @@ export function MatchReplayConnectionOverlay({
             fill="var(--spell-target-connection-line)"
           />
         </marker>
+        {/* Damage lines pulse their stroke width, so size this arrowhead in
+            user space rather than strokeWidth to keep it steady. */}
+        <marker
+          id={damageMarkerId}
+          markerWidth="16"
+          markerHeight="16"
+          refX="14"
+          refY="8"
+          orient="auto"
+          markerUnits="userSpaceOnUse"
+        >
+          <path
+            className="match-replay-connection-marker is-damage"
+            d="M 0 1 L 16 8 L 0 15 z"
+          />
+        </marker>
       </defs>
       {snapshot.paths.map((path) => (
         <path
@@ -199,7 +216,9 @@ export function MatchReplayConnectionOverlay({
               ? `url(#${spellTargetMarkerId})`
               : path.kind === "combat" || path.kind === "attackTarget"
                 ? `url(#${combatMarkerId})`
-                : undefined
+                : path.kind === "damage"
+                  ? `url(#${damageMarkerId})`
+                  : undefined
           }
         />
       ))}

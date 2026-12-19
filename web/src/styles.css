@@ -2016,6 +2016,7 @@ body.has-wide-deck-curve .app-shell {
   box-sizing: border-box;
   border-radius: 2px;
   border: 1.5px solid var(--loss);
+  background: var(--loss);
 }
 
 .form-pip.is-win {

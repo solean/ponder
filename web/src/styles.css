@@ -920,7 +920,10 @@ h1 {
 .app-shell {
   --app-shell-margin-top: 1.5rem;
   --app-shell-margin-bottom: clamp(1.75rem, 3vw, 3rem);
-  width: min(1280px, 94vw);
+  /* Fluid with fixed gutters: dashboards use the window's width, capped so
+     charts and sparse tables don't stretch on large external displays. */
+  --app-shell-gutter: clamp(1.5rem, 3vw, 3rem);
+  width: min(1680px, 100vw - 2 * var(--app-shell-gutter));
   margin: var(--app-shell-margin-top) auto var(--app-shell-margin-bottom);
   position: relative;
   z-index: 1;
@@ -930,10 +933,6 @@ h1 {
   display: flex;
   flex-direction: column;
   height: calc(100% - var(--app-shell-margin-top) - var(--app-shell-margin-bottom));
-}
-
-body.has-wide-deck-curve .app-shell {
-  width: min(var(--deck-curve-shell-width, 1520px), calc(100vw - 1rem));
 }
 
 /* ══════════════════════════════════════════
@@ -9116,10 +9115,6 @@ select option {
 }
 
 @media (max-width: 1120px) {
-  body.has-wide-deck-curve .app-shell {
-    width: min(1280px, 96vw);
-  }
-
   .draft-pack-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -9205,14 +9200,6 @@ select option {
 }
 
 @media (max-width: 720px) {
-  .app-shell {
-    width: min(1280px, 95.5vw);
-  }
-
-  body.has-wide-deck-curve .app-shell {
-    width: min(1280px, 95.5vw);
-  }
-
   .draft-pool-panel .panel-head {
     flex-direction: column;
     align-items: stretch;

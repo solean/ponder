@@ -87,10 +87,18 @@ export function Layout() {
     };
   }, [location.key]);
 
+  // Query-only changes (filters, sorts, tabs) update the page in place, so
+  // they keep the scroll position; a new pathname starts at the top.
+  const previousPathnameRef = useRef(location.pathname);
   useEffect(() => {
-    const top = navigationType === "POP" ? (scrollPositions.get(location.key) ?? 0) : 0;
-    scrollRef.current?.scrollTo({ top, left: 0, behavior: "auto" });
-  }, [location.key, navigationType]);
+    const samePage = previousPathnameRef.current === location.pathname;
+    previousPathnameRef.current = location.pathname;
+    if (navigationType === "POP") {
+      scrollRef.current?.scrollTo({ top: scrollPositions.get(location.key) ?? 0, left: 0, behavior: "auto" });
+    } else if (!samePage) {
+      scrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+  }, [location.key, location.pathname, navigationType]);
 
   return (
     <ThemeContext.Provider value={themeContextValue}>

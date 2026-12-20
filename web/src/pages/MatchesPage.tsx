@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type Row } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -58,6 +58,15 @@ const EMPTY_FILTERS: MatchFilters = {
   savedOnly: false,
   tags: [],
 };
+
+// The date range lives in the URL (?from=YYYY-MM-DD&to=YYYY-MM-DD) so other
+// pages, such as the Overview activity graph, can link to a filtered list.
+const DATE_PARAM_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateParam(params: URLSearchParams, key: string): string {
+  const value = params.get(key) ?? "";
+  return DATE_PARAM_PATTERN.test(value) ? value : "";
+}
 
 function formatBestOf(value?: Match["bestOf"]): string {
   if (value === "bo3") return "Bo3";
@@ -233,7 +242,14 @@ export function MatchesPage() {
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
 
-  const [filters, setFilters] = useState<MatchFilters>(EMPTY_FILTERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [localFilters, setFilters] = useState<MatchFilters>(EMPTY_FILTERS);
+  const dateFrom = dateParam(searchParams, "from");
+  const dateTo = dateParam(searchParams, "to");
+  const filters = useMemo(
+    () => ({ ...localFilters, dateFrom, dateTo }),
+    [localFilters, dateFrom, dateTo],
+  );
   const [groupByEvent, setGroupByEvent] = useState(true);
 
   const matches = useMemo(() => data?.matches ?? [], [data]);
@@ -257,8 +273,30 @@ export function MatchesPage() {
   const filtered = useMemo(() => applyFilters(matches, filters), [matches, filters]);
   const filteredRecord = useMemo(() => tallyRecord(filtered), [filtered]);
 
+  function setDateRange(range: { dateFrom?: string; dateTo?: string }) {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of [["from", range.dateFrom], ["to", range.dateTo]] as const) {
+          if (value === undefined) continue;
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
   function updateFilters(patch: Partial<MatchFilters>) {
-    setFilters((current) => ({ ...current, ...patch }));
+    const { dateFrom: nextFrom, dateTo: nextTo, ...rest } = patch;
+    if (nextFrom !== undefined || nextTo !== undefined) setDateRange({ dateFrom: nextFrom, dateTo: nextTo });
+    setFilters((current) => ({ ...current, ...rest }));
+  }
+
+  function clearFilters() {
+    setFilters(EMPTY_FILTERS);
+    setDateRange({ dateFrom: "", dateTo: "" });
   }
 
   function addTagFilter(tag: string) {
@@ -565,7 +603,7 @@ export function MatchesPage() {
           <button
             type="button"
             className="btn btn--ghost"
-            onClick={() => setFilters(EMPTY_FILTERS)}
+            onClick={clearFilters}
             disabled={!filtersActive}
           >
             Clear Filters

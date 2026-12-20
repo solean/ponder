@@ -10618,6 +10618,10 @@ select option {
   border-color: var(--muted);
 }
 
+.activity-grid .activity-cell.is-linked {
+  cursor: pointer;
+}
+
 .activity-grid .activity-cell:hover,
 .activity-grid .activity-cell:focus-visible {
   position: relative;

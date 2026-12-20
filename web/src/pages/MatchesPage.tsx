@@ -6,6 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { LoadingMessage } from "../components/LoadingMessage";
 import { ContextualLink } from "../components/Breadcrumbs";
+import { DateRangePicker } from "../components/DateRangePicker";
 import { EventLabel } from "../components/EventLabel";
 import { DeckColorIdentity, MatchDeckColors } from "../components/MatchDeckColors";
 import { ManaSymbol } from "../components/ManaSymbol";
@@ -16,6 +17,7 @@ import { SaveMatchButton, StarIcon } from "../components/SaveMatchButton";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { api } from "../lib/api";
+import { countByDay } from "../lib/dateRange";
 import { useQueryError } from "../lib/useQueryError";
 import { eventCategory, parseEventName } from "../lib/events";
 import { formatCompactDateTime, formatDuration, formatGameFormat } from "../lib/format";
@@ -279,6 +281,15 @@ export function MatchesPage() {
   );
 
   const filtered = useMemo(() => applyFilters(matches, filters), [matches, filters]);
+  // What each day holds under the other filters, for the date picker's dots
+  // and counts.
+  const matchesByDay = useMemo(
+    () =>
+      countByDay(
+        applyFilters(matches, { ...localFilters, dateFrom: "", dateTo: "" }).map((match) => match.startedAt),
+      ),
+    [matches, localFilters],
+  );
   const filteredRecord = useMemo(() => tallyRecord(filtered), [filtered]);
 
   function setDateRange(range: { dateFrom?: string; dateTo?: string }) {
@@ -724,25 +735,15 @@ export function MatchesPage() {
           </div>
         </div>
 
-        <label className="match-filter-field">
-          <span>From</span>
-          <input
-            className={`settings-input${filters.dateFrom ? "" : " is-empty"}`}
-            type="date"
-            value={filters.dateFrom}
-            onChange={(event) => updateFilters({ dateFrom: event.target.value })}
+        <div className="match-filter-field">
+          <span id="match-filter-date-label">Date</span>
+          <DateRangePicker
+            labelledBy="match-filter-date-label"
+            value={{ from: filters.dateFrom, to: filters.dateTo }}
+            dayCounts={matchesByDay}
+            onChange={({ from, to }) => updateFilters({ dateFrom: from, dateTo: to })}
           />
-        </label>
-
-        <label className="match-filter-field">
-          <span>To</span>
-          <input
-            className={`settings-input${filters.dateTo ? "" : " is-empty"}`}
-            type="date"
-            value={filters.dateTo}
-            onChange={(event) => updateFilters({ dateTo: event.target.value })}
-          />
-        </label>
+        </div>
 
       </div>
 

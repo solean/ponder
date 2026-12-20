@@ -16,6 +16,7 @@ import { formatDateTime, pct } from "../lib/format";
 import { sortSetCodesByRelease, useEventSets, useSetCodes } from "../lib/useEventSets";
 import { useQueryError } from "../lib/useQueryError";
 import type { MatchupRow, RecordAgg } from "../lib/types";
+import { Select, labelOptions } from "./Select";
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   aggro: "Aggro",
@@ -240,26 +241,25 @@ function MatchupRowDetail({
                   </td>
                   <td>{pct(ref.pctObserved)}</td>
                   <td>
-                    <select
-                      className="matchup-archetype-select"
+                    <Select
+                      size="sm"
                       value={ref.archetypeSource === "manual" ? ref.archetype : "auto"}
                       disabled={overrideMutation.isPending}
-                      onChange={(event) => {
-                        const value = event.target.value;
+                      options={[
+                        { value: "auto", label: `Auto: ${archetypeLabel(ref.archetype)}` },
+                        ...labelOptions(ARCHETYPE_LABELS).map((option, index) => ({
+                          ...option,
+                          dividerBefore: index === 0,
+                        })),
+                      ]}
+                      onChange={(value) => {
                         overrideMutation.mutate({
                           matchId: ref.matchId,
                           archetype: value === "auto" ? "" : value,
                         });
                       }}
-                      aria-label={`Opponent archetype for match against ${ref.opponent || "unknown opponent"}`}
-                    >
-                      <option value="auto">Auto: {archetypeLabel(ref.archetype)}</option>
-                      {Object.entries(ARCHETYPE_LABELS).map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel={`Opponent archetype for match against ${ref.opponent || "unknown opponent"}`}
+                    />
                   </td>
                   <td>
                     {preserveBreadcrumbContext ? (

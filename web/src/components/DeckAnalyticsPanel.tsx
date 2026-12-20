@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LoadingMessage } from "./LoadingMessage";
 import { ContextualLink } from "./Breadcrumbs";
 import { CardPreviewName } from "./CardPreviewName";
+import { Select } from "./Select";
 import { EventLabel } from "./EventLabel";
 import { ResultPill } from "./ResultPill";
 import { StatusMessage } from "./StatusMessage";
@@ -766,21 +767,22 @@ export function PerformanceAnalyticsPanel({
               {versions.length > 1 ? (
                 <label className="deck-analytics-version-select">
                   <span>Version</span>
-                  <select
-                    value={versionId}
-                    onChange={(event) => {
-                      onVersionChange?.(Number(event.target.value));
+                  <Select
+                    size="sm"
+                    value={String(versionId)}
+                    options={[
+                      { value: "0", label: "All versions" },
+                      ...versions.map((version, index) => ({
+                        value: String(version.id),
+                        label: `Version ${version.versionNumber}${index === 0 ? " (current)" : ""}`,
+                        dividerBefore: index === 0,
+                      })),
+                    ]}
+                    onChange={(value) => {
+                      onVersionChange?.(Number(value));
                       setDrillDown(null);
                     }}
-                  >
-                    <option value={0}>All versions</option>
-                    {versions.map((version, index) => (
-                      <option key={version.id} value={version.id}>
-                        Version {version.versionNumber}
-                        {index === 0 ? " (current)" : ""}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
               ) : null}
               {coveragePresentation.versionNote ? (

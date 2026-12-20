@@ -18,6 +18,26 @@ export interface SelectOption<T extends string = string> {
   dividerBefore?: boolean;
 }
 
+/** Options from a value → label map, in the map's order. */
+export function labelOptions<T extends string>(labels: Record<T, string>): SelectOption<T>[] {
+  return (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
+}
+
+/**
+ * A filter's options: "All …" (the empty value), a rule, then each value.
+ * `labelOf` names a value when it isn't its own label.
+ */
+export function withAllOption(
+  allLabel: string,
+  values: string[],
+  labelOf: (value: string) => string = (value) => value,
+): SelectOption[] {
+  return [
+    { value: "", label: allLabel },
+    ...values.map((value, index) => ({ value, label: labelOf(value), dividerBefore: index === 0 })),
+  ];
+}
+
 const VIEWPORT_MARGIN_PX = 8;
 const MENU_MAX_HEIGHT_PX = 320;
 const PAGE_STEP = 10;
@@ -65,6 +85,7 @@ export function Select<T extends string>({
   labelledBy,
   ariaLabel,
   disabled = false,
+  size = "md",
   className = "",
   id,
 }: {
@@ -75,7 +96,10 @@ export function Select<T extends string>({
   labelledBy?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  /** "sm" is the kit's --control-h-sm, for panel heads and table cells. */
+  size?: "md" | "sm";
   className?: string;
+  /** The trigger's id, for a `<label htmlFor>`. */
   id?: string;
 }) {
   const generatedId = useId();
@@ -147,8 +171,8 @@ export function Select<T extends string>({
   }, []);
 
   useLayoutEffect(() => {
-    if (open) place();
-  }, [open, place, options.length]);
+    if (open && !place()) closeMenu();
+  }, [open, place, closeMenu, options.length]);
 
   // Keep the highlighted option in view as the keyboard moves it.
   const placed = position !== null;
@@ -162,6 +186,10 @@ export function Select<T extends string>({
     function handlePointerDown(event: PointerEvent) {
       const target = event.target as Node;
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      // A press on the trigger's <label> clicks the trigger, which toggles the
+      // menu itself; closing here too would reopen it.
+      const label = (target as Partial<Element>).closest?.("label");
+      if (label && label.control === triggerRef.current) return;
       closeMenu();
     }
     function handleReflow(event: Event) {
@@ -286,7 +314,7 @@ export function Select<T extends string>({
         id={baseId}
         type="button"
         role="combobox"
-        className={`select-trigger${open ? " is-open" : ""}${
+        className={`select-trigger${size === "sm" ? " select-trigger--sm" : ""}${open ? " is-open" : ""}${
           open && position?.placement === "above" ? " is-above" : ""
         }${className ? ` ${className}` : ""}`}
         aria-haspopup="listbox"
@@ -300,7 +328,18 @@ export function Select<T extends string>({
         onKeyDown={handleKeyDown}
         onBlur={closeMenu}
       >
-        <span className="select-value">{selected?.label ?? ""}</span>
+        <span className="select-value">
+          <span className="select-value-current">{selected?.label ?? ""}</span>
+          {/* Like a native select, the trigger is as wide as its widest
+              option, so it doesn't change width with the value. */}
+          <span className="select-value-sizers" aria-hidden="true">
+            {options.map((option) => (
+              <span key={option.value} className="select-value-sizer">
+                {option.label}
+              </span>
+            ))}
+          </span>
+        </span>
         <span className="select-chevron" aria-hidden="true" />
       </button>
       {open
@@ -311,7 +350,7 @@ export function Select<T extends string>({
               role="listbox"
               aria-labelledby={labelledBy}
               aria-label={labelledBy ? undefined : ariaLabel}
-              className={`select-menu is-${position?.placement ?? "below"}`}
+              className={`select-menu is-${position?.placement ?? "below"}${size === "sm" ? " select-menu--sm" : ""}`}
               style={{
                 top: position?.top ?? 0,
                 left: position?.left ?? 0,

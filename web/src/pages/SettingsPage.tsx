@@ -5,6 +5,7 @@ import { useLocation } from "react-router-dom";
 import { LoadingLabel, LoadingMessage } from "../components/LoadingMessage";
 import { AboutSection } from "../components/AboutSection";
 import { SettingRow, ToggleRow } from "../components/SettingRow";
+import { Select, labelOptions } from "../components/Select";
 import { ErrorState, QueryErrorState, rejectionReason } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { StatusMessage } from "../components/StatusMessage";
@@ -33,7 +34,6 @@ import type {
   RuntimeOperation,
   RuntimeStatus,
   SeventeenLandsFormat,
-  SeventeenLandsUserGroup,
   UpdateCheck,
 } from "../lib/types";
 
@@ -806,20 +806,20 @@ export function SettingsPage() {
                   }
                   htmlFor="settings-arena-account"
                 >
-                  <select
+                  <Select
                     id="settings-arena-account"
-                    className="settings-select"
                     value={selectedAccountMissing ? "" : form.arenaAccount}
-                    onChange={(event) => savePatch({ arenaAccount: event.target.value })}
-                  >
-                    <option value="">Current account</option>
-                    <option value="all">All accounts</option>
-                    {arenaAccounts.accounts.map((account) => (
-                      <option key={account.personaId} value={account.personaId}>
-                        {arenaAccountLabel(account)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: "Current account" },
+                      { value: "all", label: "All accounts" },
+                      ...arenaAccounts.accounts.map((account, index) => ({
+                        value: account.personaId,
+                        label: arenaAccountLabel(account),
+                        dividerBefore: index === 0,
+                      })),
+                    ]}
+                    onChange={(arenaAccount) => savePatch({ arenaAccount })}
+                  />
                 </SettingRow>
               ) : null}
 
@@ -918,20 +918,15 @@ export function SettingsPage() {
                     help="A safety net. Log changes are normally picked up straight away."
                     htmlFor="settings-poll"
                   >
-                    <select
+                    <Select
                       id="settings-poll"
-                      className="settings-select"
                       value={String(form.pollIntervalSeconds)}
-                      onChange={(event) => {
-                        savePatch({ pollIntervalSeconds: normalizePollInterval(event.target.value) });
-                      }}
-                    >
-                      {pollOptions.map((seconds) => (
-                        <option key={seconds} value={String(seconds)}>
-                          {seconds === 1 ? "1 second" : `${seconds} seconds`}
-                        </option>
-                      ))}
-                    </select>
+                      options={pollOptions.map((seconds) => ({
+                        value: String(seconds),
+                        label: seconds === 1 ? "1 second" : `${seconds} seconds`,
+                      }))}
+                      onChange={(value) => savePatch({ pollIntervalSeconds: normalizePollInterval(value) })}
+                    />
                   </SettingRow>
 
                   <SettingRow
@@ -995,41 +990,30 @@ export function SettingsPage() {
                 help="Narrower groups have fewer games, so more cards show no rating. Quick Draft always covers all players."
                 htmlFor="settings-17l-group"
               >
-                <select
+                <Select
                   id="settings-17l-group"
-                  className="settings-select"
                   value={form.seventeenLandsUserGroup}
-                  onChange={(event) => {
-                    savePatch({ seventeenLandsUserGroup: event.target.value as SeventeenLandsUserGroup });
-                  }}
-                >
-                  {Object.entries(SEVENTEEN_LANDS_USER_GROUP_LABELS).map(([group, label]) => (
-                    <option key={group} value={group}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  options={labelOptions(SEVENTEEN_LANDS_USER_GROUP_LABELS)}
+                  onChange={(seventeenLandsUserGroup) => savePatch({ seventeenLandsUserGroup })}
+                />
               </SettingRow>
               <SettingRow
                 label="Event type"
                 help="Applies to Premier, Traditional, Quick and Pick Two drafts. Other events have no ratings."
                 htmlFor="settings-17l-format"
               >
-                <select
+                <Select<SeventeenLandsFormat>
                   id="settings-17l-format"
-                  className="settings-select"
                   value={form.seventeenLandsFormat}
-                  onChange={(event) => {
-                    savePatch({ seventeenLandsFormat: event.target.value as SeventeenLandsFormat });
-                  }}
-                >
-                  <option value="">Match each draft</option>
-                  {Object.entries(SEVENTEEN_LANDS_FORMAT_LABELS).map(([format, label]) => (
-                    <option key={format} value={format}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Match each draft" },
+                    ...labelOptions(SEVENTEEN_LANDS_FORMAT_LABELS).map((option, index) => ({
+                      ...option,
+                      dividerBefore: index === 0,
+                    })),
+                  ]}
+                  onChange={(seventeenLandsFormat) => savePatch({ seventeenLandsFormat })}
+                />
               </SettingRow>
             </div>
           </section>
@@ -1111,20 +1095,12 @@ export function SettingsPage() {
                 help={selectedAIModel?.description ?? "Model passed to the selected CLI."}
                 htmlFor="settings-ai-model"
               >
-                <select
+                <Select
                   id="settings-ai-model"
-                  className="settings-select"
                   value={form.aiModel}
-                  onChange={(event) => {
-                    savePatch({ aiModel: event.target.value });
-                  }}
-                >
-                  {aiModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                    </option>
-                  ))}
-                </select>
+                  options={aiModels.map((model) => ({ value: model.id, label: model.name }))}
+                  onChange={(aiModel) => savePatch({ aiModel })}
+                />
               </SettingRow>
 
               <details className="settings-expander settings-expander--row">

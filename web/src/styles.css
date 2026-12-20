@@ -9016,6 +9016,144 @@ select option {
   color: var(--text);
 }
 
+/* Select (IXN-171): the same field box, with a menu drawn in the kit instead
+   of the native popup. The menu opens flush against the trigger so the two
+   read as one box. */
+.select-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-height: var(--control-h);
+  padding: 0 0.72rem 0 0.7rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: var(--track-display);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.select-trigger:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+  background-color: var(--control-hover-bg);
+}
+
+.select-trigger.is-open,
+.select-trigger.is-open:hover {
+  border-color: var(--control-selected-border);
+  background-color: var(--popover-bg);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.select-trigger.is-open.is-above {
+  border-radius: 0 0 var(--control-radius) var(--control-radius);
+}
+
+.select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  background: var(--select-chevron) center / 10px 6px no-repeat;
+  transition: transform 140ms ease;
+}
+
+.select-trigger.is-open .select-chevron {
+  transform: rotate(180deg);
+}
+
+.select-menu {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  max-width: min(24rem, calc(100vw - 16px));
+  padding: 0.25rem 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-selected-border);
+  border-radius: 0 0 var(--control-radius) var(--control-radius);
+  background: var(--popover-bg);
+  box-shadow: var(--shadow-md);
+}
+
+.select-menu.is-below {
+  border-top-color: var(--line);
+}
+
+.select-menu.is-above {
+  border-bottom-color: var(--line);
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: var(--control-h);
+  padding: 0 0.75rem;
+  color: var(--muted-strong);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.select-option.is-active {
+  background: var(--control-hover-bg);
+  color: var(--text);
+}
+
+.select-option[aria-selected="true"] {
+  color: var(--control-selected-fg);
+}
+
+.select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-check {
+  flex: none;
+}
+
+.select-divider {
+  height: 1px;
+  margin: 0.25rem 0;
+  background: var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .select-trigger,
+  .select-chevron {
+    transition: none;
+  }
+}
+
 /* ══════════════════════════════════════════
    ANIMATIONS
    ══════════════════════════════════════════ */
@@ -9609,7 +9747,8 @@ select option {
   min-width: 0;
 }
 
-.match-filter-field select.settings-input {
+.match-filter-field select.settings-input,
+.match-filter-field .select-trigger {
   width: 9.5rem;
 }
 

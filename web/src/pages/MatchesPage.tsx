@@ -11,6 +11,7 @@ import { DeckColorIdentity, MatchDeckColors } from "../components/MatchDeckColor
 import { ManaSymbol } from "../components/ManaSymbol";
 import { MatchTagsControl } from "../components/MatchTags";
 import { ResultPill } from "../components/ResultPill";
+import { Select, type SelectOption } from "../components/Select";
 import { SaveMatchButton, StarIcon } from "../components/SaveMatchButton";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
@@ -46,6 +47,21 @@ type MatchFilters = {
   savedOnly: boolean;
   tags: string[];
 };
+
+const RESULT_OPTIONS: SelectOption[] = [
+  { value: "", label: "All results" },
+  { value: "win", label: "Win", dividerBefore: true },
+  { value: "loss", label: "Loss" },
+  { value: "unknown", label: "Unknown" },
+];
+
+/** A filter's options: "All …" (the empty value), a rule, then each value. */
+function withAllOption(allLabel: string, values: string[]): SelectOption[] {
+  return [
+    { value: "", label: allLabel },
+    ...values.map((value, index) => ({ value, label: value, dividerBefore: index === 0 })),
+  ];
+}
 
 const EMPTY_FILTERS: MatchFilters = {
   opponent: "",
@@ -625,51 +641,35 @@ export function MatchesPage() {
           />
         </label>
 
-        <label className="match-filter-field">
-          <span>Event</span>
-          <select
-            className="settings-input"
+        <div className="match-filter-field">
+          <span id="match-filter-event-label">Event</span>
+          <Select
+            labelledBy="match-filter-event-label"
             value={filters.event}
-            onChange={(event) => updateFilters({ event: event.target.value })}
-          >
-            <option value="">All events</option>
-            {eventOptions.map((eventName) => (
-              <option key={eventName} value={eventName}>
-                {eventName}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={withAllOption("All events", eventOptions)}
+            onChange={(event) => updateFilters({ event })}
+          />
+        </div>
 
-        <label className="match-filter-field">
-          <span>Deck</span>
-          <select
-            className="settings-input"
+        <div className="match-filter-field">
+          <span id="match-filter-deck-label">Deck</span>
+          <Select
+            labelledBy="match-filter-deck-label"
             value={filters.deck}
-            onChange={(event) => updateFilters({ deck: event.target.value })}
-          >
-            <option value="">All decks</option>
-            {deckOptions.map((deck) => (
-              <option key={deck} value={deck}>
-                {deck}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={withAllOption("All decks", deckOptions)}
+            onChange={(deck) => updateFilters({ deck })}
+          />
+        </div>
 
-        <label className="match-filter-field">
-          <span>Result</span>
-          <select
-            className="settings-input"
+        <div className="match-filter-field">
+          <span id="match-filter-result-label">Result</span>
+          <Select
+            labelledBy="match-filter-result-label"
             value={filters.result}
-            onChange={(event) => updateFilters({ result: event.target.value })}
-          >
-            <option value="">All results</option>
-            <option value="win">Win</option>
-            <option value="loss">Loss</option>
-            <option value="unknown">Unknown</option>
-          </select>
-        </label>
+            options={RESULT_OPTIONS}
+            onChange={(result) => updateFilters({ result })}
+          />
+        </div>
 
         <div className="match-filter-field">
           <span>Your Colors</span>
@@ -705,22 +705,18 @@ export function MatchesPage() {
         <div className="match-filter-field">
           <span>Tags</span>
           <div className="match-filter-tags">
-            <select
-              className="settings-input"
+            <Select
+              ariaLabel="Filter by tag"
               value=""
-              aria-label="Filter by tag"
               disabled={tagOptions.length === filters.tags.length}
-              onChange={(event) => addTagFilter(event.target.value)}
-            >
-              <option value="">{tagOptions.length === 0 ? "No tags yet" : "Any tags"}</option>
-              {tagOptions
-                .filter((tag) => !filters.tags.includes(tag))
-                .map((tag) => (
-                  <option key={tag} value={tag}>
-                    {tag}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: "", label: tagOptions.length === 0 ? "No tags yet" : "Any tags" },
+                ...tagOptions
+                  .filter((tag) => !filters.tags.includes(tag))
+                  .map((tag, index) => ({ value: tag, label: tag, dividerBefore: index === 0 })),
+              ]}
+              onChange={addTagFilter}
+            />
             {filters.tags.map((tag) => (
               <button
                 key={tag}

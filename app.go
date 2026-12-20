@@ -38,6 +38,10 @@ const (
 	// Cursor polling drives previews only; the native window never captures input.
 	overlayPointerPollInterval = time.Second / 30
 
+	// A still cursor's position is resent this often anyway, so hover catches
+	// up when rows move under it (a refetched deck list, a resized panel).
+	overlayPointerRefreshInterval = 500 * time.Millisecond
+
 	// mtgaBundleID identifies the MTG Arena client the overlay belongs to. The
 	// overlay is bound to that application: it is only ever on screen while
 	// Arena is frontmost, and never floats above other apps.
@@ -436,6 +440,28 @@ func overlayDraftScript(draft *model.LiveDraft) string {
 	return "window.dispatchEvent(new CustomEvent('ponder:draft-changed',{detail:" + string(detail) + "}))"
 }
 
+// overlayPointerFeed drops pointer events that repeat the last one sent, so a
+// still cursor doesn't make the page hit-test every row 30 times a second.
+// Comparing scripts also folds every off-overlay position into one null event.
+type overlayPointerFeed struct {
+	last   string
+	sentAt time.Time
+}
+
+func (f *overlayPointerFeed) shouldSend(script string, now time.Time) bool {
+	if script == f.last && now.Sub(f.sentAt) < overlayPointerRefreshInterval {
+		return false
+	}
+	f.last, f.sentAt = script, now
+	return true
+}
+
+// reset makes the next position go out even if it is unchanged, for when the
+// page's content or the page itself changed under the cursor.
+func (f *overlayPointerFeed) reset() {
+	f.last = ""
+}
+
 func overlayPointerScript(x, y float64, supported bool) string {
 	detail := "null"
 	if supported && x >= 0 && x < 1 && y >= 0 && y < 1 {
@@ -549,11 +575,15 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 		hadReadError := false
 		var previousDraft *model.LiveDraft
 
+		var pointerFeed overlayPointerFeed
+
 		setVisible := func(next bool) {
 			if next == visible {
 				return
 			}
 			visible = next
+			// Attaching reloads the page, which starts with no pointer.
+			pointerFeed.reset()
 			if next {
 				a.overlayWindow.ExecJS(overlayShownScript)
 			}
@@ -588,6 +618,8 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			if !reflect.DeepEqual(previousDraft, draft) {
 				a.overlayWindow.ExecJS(overlayDraftScript(draft))
 				previousDraft = draft
+				// A new pack renders under a still cursor; hit-test it now.
+				pointerFeed.reset()
 			}
 			isLive = isLive || draft != nil
 			a.mu.RLock()
@@ -624,7 +656,10 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 				return
 			}
 			x, y, supported := overlayPointerPosition(a.overlayWindow)
-			a.overlayWindow.ExecJS(overlayPointerScript(x, y, supported))
+			script := overlayPointerScript(x, y, supported)
+			if pointerFeed.shouldSend(script, time.Now()) {
+				a.overlayWindow.ExecJS(script)
+			}
 		}
 
 		updateState()

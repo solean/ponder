@@ -36,6 +36,39 @@ func TestDesktopDatabasePath(t *testing.T) {
 	})
 }
 
+func TestOverlayPointerFeed(t *testing.T) {
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) time.Time { return start.Add(d) }
+	over := overlayPointerScript(0.25, 0.5, true)
+	moved := overlayPointerScript(0.3, 0.5, true)
+
+	var feed overlayPointerFeed
+	steps := []struct {
+		name   string
+		script string
+		at     time.Duration
+		reset  bool
+		want   bool
+	}{
+		{name: "first position", script: over, want: true},
+		{name: "still cursor", script: over, at: 33 * time.Millisecond, want: false},
+		{name: "moved", script: moved, at: 66 * time.Millisecond, want: true},
+		{name: "still again", script: moved, at: 400 * time.Millisecond, want: false},
+		{name: "refresh after interval", script: moved, at: 566 * time.Millisecond, want: true},
+		{name: "reset forces a resend", script: moved, at: 600 * time.Millisecond, reset: true, want: true},
+		{name: "left the overlay", script: overlayPointerScript(1.5, 0.5, true), at: 633 * time.Millisecond, want: true},
+		{name: "unsupported matches off-overlay", script: overlayPointerScript(0, 0, false), at: 666 * time.Millisecond, want: false},
+	}
+	for _, step := range steps {
+		if step.reset {
+			feed.reset()
+		}
+		if got := feed.shouldSend(step.script, at(step.at)); got != step.want {
+			t.Fatalf("%s: shouldSend() = %v, want %v", step.name, got, step.want)
+		}
+	}
+}
+
 func TestShutdownWaitsForLiveLoopBeforeClosingDatabase(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()

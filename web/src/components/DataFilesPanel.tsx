@@ -8,6 +8,7 @@ import { shortenHomePath } from "../lib/format";
 import type { DataExportDataset, DataExportFormat, DataFileResult, RuntimeStatus } from "../lib/types";
 import { ErrorState, rejectionReason } from "./ErrorState";
 import { SettingRow } from "./SettingRow";
+import { Select, labelOptions } from "./Select";
 
 const runtimeStatusKey = ["runtime-status"] as const;
 
@@ -188,30 +189,13 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
           </>
         }
       >
-        <select
+        <Select
           id="settings-export-dataset"
-          className="settings-select"
           value={dataset}
-          onChange={(event) => setDataset(event.target.value as DataExportDataset)}
-        >
-          {Object.entries(datasetLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
-          className="settings-select"
-          aria-label="Export format"
-          value={format}
-          onChange={(event) => setFormat(event.target.value as DataExportFormat)}
-        >
-          {Object.entries(formatLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={labelOptions(datasetLabels)}
+          onChange={setDataset}
+        />
+        <Select ariaLabel="Export format" value={format} options={labelOptions(formatLabels)} onChange={setFormat} />
         {native ? (
           <button type="button" className="settings-button" onClick={() => exportData.mutate()} disabled={exportData.isPending}>
             {exportData.isPending ? "Exporting…" : "Export…"}

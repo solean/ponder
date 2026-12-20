@@ -11,7 +11,7 @@ import { DeckColorIdentity, MatchDeckColors } from "../components/MatchDeckColor
 import { ManaSymbol } from "../components/ManaSymbol";
 import { MatchTagsControl } from "../components/MatchTags";
 import { ResultPill } from "../components/ResultPill";
-import { Select, type SelectOption } from "../components/Select";
+import { Select, withAllOption, type SelectOption } from "../components/Select";
 import { SaveMatchButton, StarIcon } from "../components/SaveMatchButton";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
@@ -54,14 +54,6 @@ const RESULT_OPTIONS: SelectOption[] = [
   { value: "loss", label: "Loss" },
   { value: "unknown", label: "Unknown" },
 ];
-
-/** A filter's options: "All …" (the empty value), a rule, then each value. */
-function withAllOption(allLabel: string, values: string[]): SelectOption[] {
-  return [
-    { value: "", label: allLabel },
-    ...values.map((value, index) => ({ value, label: value, dividerBefore: index === 0 })),
-  ];
-}
 
 const EMPTY_FILTERS: MatchFilters = {
   opponent: "",

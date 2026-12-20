@@ -11,6 +11,7 @@ import { LimitedMatchupsPanel } from "../components/MatchupPanels";
 import { SetSymbol } from "../components/SetSymbol";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { Select, withAllOption } from "../components/Select";
 import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
@@ -195,25 +196,19 @@ function DraftFilterControls({
     <div className="rank-controls" role="group" aria-label="Draft filters">
       <label className="rank-season-select">
         <span>Set</span>
-        <select value={filter.setCode ?? ""} onChange={(event) => onChange({ ...filter, setCode: event.target.value || null })}>
-          <option value="">All sets</option>
-          {sets.map((code) => (
-            <option key={code} value={code}>
-              {lookup(code)?.name ?? code}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={filter.setCode ?? ""}
+          options={withAllOption("All sets", sets, (code) => lookup(code)?.name ?? code)}
+          onChange={(setCode) => onChange({ ...filter, setCode: setCode || null })}
+        />
       </label>
       <label className="rank-season-select">
         <span>Format</span>
-        <select value={filter.format ?? ""} onChange={(event) => onChange({ ...filter, format: event.target.value || null })}>
-          <option value="">All formats</option>
-          {formats.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={filter.format ?? ""}
+          options={withAllOption("All formats", formats)}
+          onChange={(format) => onChange({ ...filter, format: format || null })}
+        />
       </label>
     </div>
   );

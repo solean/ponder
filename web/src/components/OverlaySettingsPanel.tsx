@@ -8,6 +8,7 @@ import { DEFAULT_OVERLAY_SETTINGS, overlayPanelWidth, overlayShortcutLabel, type
 import { ErrorState, QueryErrorState, rejectionReason } from "./ErrorState";
 import { useQueryError } from "../lib/useQueryError";
 import { CardPreviewName } from "./CardPreviewName";
+import { Select } from "./Select";
 import { ManaSymbol } from "./ManaSymbol";
 import { SettingRow, ToggleRow } from "./SettingRow";
 import "./OverlaySettingsPanel.css";
@@ -174,11 +175,15 @@ export function OverlaySettingsPanel({ id, onStatusChange }: { id?: string; onSt
                 <span className="settings-range-value">{Math.round(settings.opacity * 100)}%</span>
               </SettingRow>
               <SettingRow label="Card preview on hover" htmlFor="overlay-preview">
-                <select id="overlay-preview" className="settings-select" value={settings.cardPreviews ? String(settings.hoverDelayMs) : "off"}
-                  onChange={(event) => patch(event.target.value === "off" ? { cardPreviews: false } : { cardPreviews: true, hoverDelayMs: Number(event.target.value) })}>
-                  {delayOptions.map((ms) => <option key={ms} value={String(ms)}>{ms === 0 ? "Instantly" : `After ${ms} ms`}</option>)}
-                  <option value="off">Off</option>
-                </select>
+                <Select
+                  id="overlay-preview"
+                  value={settings.cardPreviews ? String(settings.hoverDelayMs) : "off"}
+                  options={[
+                    ...delayOptions.map((ms) => ({ value: String(ms), label: ms === 0 ? "Instantly" : `After ${ms} ms` })),
+                    { value: "off", label: "Off", dividerBefore: true },
+                  ]}
+                  onChange={(value) => patch(value === "off" ? { cardPreviews: false } : { cardPreviews: true, hoverDelayMs: Number(value) })}
+                />
               </SettingRow>
               <SettingRow label="Show or hide shortcut" help="Click the keys, then press a modifier with a letter or digit.">
                 <ShortcutField value={shortcut} disabled={status === "saving"} onChange={saveShortcut} />

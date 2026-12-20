@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { Select, typeaheadIndex, type SelectOption } from "../src/components/Select";
+import { Select, labelOptions, typeaheadIndex, withAllOption, type SelectOption } from "../src/components/Select";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -78,6 +78,9 @@ function render(initial?: string) {
 function trigger() {
   return container.querySelector<HTMLButtonElement>('[role="combobox"]')!;
 }
+function shown() {
+  return trigger().querySelector(".select-value-current")?.textContent;
+}
 function listbox() {
   return document.querySelector<HTMLElement>('[role="listbox"]');
 }
@@ -96,7 +99,7 @@ function key(name: string, init: KeyboardEventInit = {}) {
 
 test("shows the selected label and opens on click", () => {
   render("play");
-  expect(trigger().textContent).toBe("Play");
+  expect(shown()).toBe("Play");
   expect(trigger().getAttribute("aria-expanded")).toBe("false");
   expect(listbox()).toBeNull();
 
@@ -114,7 +117,7 @@ test("clicking an option selects it and closes", () => {
   act(() => options()[3].click());
   expect(changes).toEqual(["premier"]);
   expect(listbox()).toBeNull();
-  expect(trigger().textContent).toBe("Premier Draft");
+  expect(shown()).toBe("Premier Draft");
 });
 
 test("re-picking the current option doesn't fire onChange", () => {
@@ -154,7 +157,7 @@ test("Escape closes without changing the value", () => {
   key("Escape");
   expect(listbox()).toBeNull();
   expect(changes).toEqual([]);
-  expect(trigger().textContent).toBe("Play");
+  expect(shown()).toBe("Play");
 });
 
 test("typing jumps to a matching option", () => {
@@ -193,4 +196,47 @@ test("typeaheadIndex cycles a repeated letter and matches prefixes", () => {
   expect(typeaheadIndex(labels, "pr", 1)).toBe(3);
   expect(typeaheadIndex(labels, "pi", 1)).toBe(1);
   expect(typeaheadIndex(labels, "z", 0)).toBe(-1);
+});
+
+test("sizes the trigger to every option and hides the copies from assistive tech", () => {
+  render();
+  const sizers = [...trigger().querySelectorAll(".select-value-sizer")];
+  expect(sizers.map((sizer) => sizer.textContent)).toEqual(OPTIONS.map((option) => option.label));
+  expect(trigger().querySelector(".select-value-sizers")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("a press on a wrapping label toggles the menu once", () => {
+  changes = [];
+  act(() =>
+    root.render(
+      <label>
+        <span id="wrap-text">Season</span>
+        <Select size="sm" value="" options={OPTIONS} onChange={(next) => changes.push(next)} />
+      </label>,
+    ),
+  );
+  expect(trigger().className).toContain("select-trigger--sm");
+  act(() => trigger().click());
+  expect(listbox()).not.toBeNull();
+  expect(listbox()!.className).toContain("select-menu--sm");
+  const text = document.getElementById("wrap-text")!;
+  act(() => {
+    text.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
+  });
+  // The press alone must not close it: the click that follows toggles it.
+  expect(listbox()).not.toBeNull();
+  act(() => trigger().click());
+  expect(listbox()).toBeNull();
+});
+
+test("option helpers keep order and set the All divider", () => {
+  expect(labelOptions({ "": "All players", top: "Top players" })).toEqual([
+    { value: "", label: "All players" },
+    { value: "top", label: "Top players" },
+  ]);
+  expect(withAllOption("All sets", ["FRA", "HOB"], (code) => `Set ${code}`)).toEqual([
+    { value: "", label: "All sets" },
+    { value: "FRA", label: "Set FRA", dividerBefore: true },
+    { value: "HOB", label: "Set HOB", dividerBefore: false },
+  ]);
 });

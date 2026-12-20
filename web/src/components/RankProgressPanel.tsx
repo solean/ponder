@@ -12,6 +12,7 @@ import { formatDateTime } from "../lib/format";
 import { rankBadgeUrl } from "../lib/rankBadgeAssets";
 import { useEventSets } from "../lib/useEventSets";
 import { RankSymbol } from "./RankSymbol";
+import { Select } from "./Select";
 import {
   buildGraphPoints,
   fillMissingRankClasses,
@@ -23,6 +24,7 @@ import {
   tierLabelAt,
   type Ladder,
   type RankProgressSeries,
+  seasonViewOptions,
   type SeasonView,
 } from "../lib/rankProgress";
 import { CHART_THEME_TOKENS } from "../lib/chartTheme";
@@ -418,20 +420,11 @@ export function RankProgressPanel() {
           </div>
           <label className="rank-season-select">
             <span>Season</span>
-            <select
+            <Select<SeasonView>
               value={seasonView}
-              onChange={(event) => updateSelection(ladder, event.target.value as SeasonView)}
-            >
-              <option value="all">All seasons</option>
-              <option value="current">
-                {currentSeasonOrdinal == null
-                  ? "Current season"
-                  : `Season ${currentSeasonOrdinal}`}
-              </option>
-              {hasPreviousSeason ? (
-                <option value="previous">Season {previousSeasonOrdinal}</option>
-              ) : null}
-            </select>
+              options={seasonViewOptions(currentSeasonOrdinal, hasPreviousSeason ? previousSeasonOrdinal : null)}
+              onChange={(view) => updateSelection(ladder, view)}
+            />
           </label>
           <Link className="btn btn--ghost" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
             Season details

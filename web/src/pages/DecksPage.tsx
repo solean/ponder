@@ -7,6 +7,7 @@ import { ManaSymbol } from "../components/ManaSymbol";
 import { DeckColorIdentity } from "../components/MatchDeckColors";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { Select, withAllOption } from "../components/Select";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
 import {
@@ -345,50 +346,36 @@ export function DecksPage() {
 
           <label className="match-filter-field">
             <span>Format</span>
-            <select
-              className="settings-input"
+            <Select
               value={filters.format}
-              onChange={(event) => updateFilters({ format: event.target.value })}
-            >
-              <option value="">All formats</option>
-              {formatOptions.map((format) => (
-                <option key={format} value={format}>
-                  {format}
-                </option>
-              ))}
-            </select>
+              options={withAllOption("All formats", formatOptions)}
+              onChange={(format) => updateFilters({ format })}
+            />
           </label>
 
           <label className="match-filter-field">
             <span>Event</span>
-            <select
-              className="settings-input"
+            <Select
               value={filters.event}
-              onChange={(event) => updateFilters({ event: event.target.value })}
-            >
-              <option value="">All events</option>
-              {eventOptions.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
+              options={withAllOption("All events", eventOptions)}
+              onChange={(event) => updateFilters({ event })}
+            />
           </label>
 
           <label className="match-filter-field">
             <span>Played</span>
-            <select
-              className="settings-input"
+            <Select<DeckListFilters["period"]>
               value={filters.period}
-              onChange={(event) => updateFilters({ period: event.target.value as DeckListFilters["period"] })}
-            >
-              <option value="">All time</option>
-              {DECK_PERIODS.map((period) => (
-                <option key={period.value} value={period.value}>
-                  {period.label}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All time" },
+                ...DECK_PERIODS.map((period, index) => ({
+                  value: period.value,
+                  label: period.label,
+                  dividerBefore: index === 0,
+                })),
+              ]}
+              onChange={(period) => updateFilters({ period })}
+            />
           </label>
 
           <div className="match-filter-field">

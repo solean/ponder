@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
 import { pct, winRateTone } from "../lib/format";
@@ -17,6 +18,7 @@ import {
   rankStateFor,
   rankStepIndex,
   type Ladder,
+  seasonViewOptions,
   type SeasonView,
 } from "../lib/rankProgress";
 import type { RankHistoryPoint, RankState } from "../lib/types";
@@ -296,18 +298,11 @@ export function SeasonDetailsPage() {
           </div>
           <label className="rank-season-select">
             <span>Season</span>
-            <select
+            <Select<SeasonView>
               value={seasonView}
-              onChange={(event) => setSeasonView(event.target.value as SeasonView)}
-            >
-              <option value="all">All seasons</option>
-              <option value="current">
-                {currentSeasonOrdinal == null ? "Current season" : `Season ${currentSeasonOrdinal}`}
-              </option>
-              {hasPreviousSeason ? (
-                <option value="previous">Season {previousSeasonOrdinal}</option>
-              ) : null}
-            </select>
+              options={seasonViewOptions(currentSeasonOrdinal, hasPreviousSeason ? previousSeasonOrdinal : null)}
+              onChange={(view) => setSeasonView(view)}
+            />
           </label>
         </div>
         }

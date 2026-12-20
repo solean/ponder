@@ -2,6 +2,7 @@ import { scrubberTurnLabel, selectScrubberLabels } from "../../lib/replay/scrubb
 import { ReplayEventDetails, replayExpandableDetails } from "./ReplayEventDetails";
 import { replayTapFolds } from "../../lib/replay/tapFolds";
 import { replayFrameMatches, type ReplayCategory } from "../../lib/replay/navigation";
+import { Select, type SelectOption } from "../Select";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   buildReplayBeat,
@@ -18,6 +19,13 @@ import {
 } from "../../lib/replay";
 import { REPLAY_SPEED_OPTIONS } from "../../lib/replay/useReplayPlayer";
 import type { MatchReplayFrame } from "../../lib/types";
+
+const REPLAY_CATEGORY_OPTIONS: SelectOption<ReplayCategory>[] = [
+  { value: "all", label: "All events" },
+  { value: "spells", label: "Spells", dividerBefore: true },
+  { value: "combat", label: "Combat" },
+  { value: "removal", label: "Removal" },
+];
 
 const SCRUBBER_VIEW_W = 1000;
 
@@ -574,9 +582,12 @@ export function MatchReplayMoveList({
       <div className="match-replay-movelist-bar">
         <div className="match-replay-filters" hidden={collapsed}>
           <input type="search" aria-label="Search replay cards" placeholder="Search cards…" value={query} onChange={event => setQuery(event.target.value)} />
-          <select aria-label="Replay category" value={category} onChange={event => setCategory(event.target.value as ReplayCategory)}>
-            <option value="all">All events</option><option value="spells">Spells</option><option value="combat">Combat</option><option value="removal">Removal</option>
-          </select>
+          <Select<ReplayCategory>
+            ariaLabel="Replay category"
+            value={category}
+            options={REPLAY_CATEGORY_OPTIONS}
+            onChange={setCategory}
+          />
         </div>
         <button
           type="button"

@@ -2339,7 +2339,7 @@ h1 {
   border: 0;
 }
 
-.rank-season-select select {
+.rank-season-select .select-trigger {
   max-width: 14rem;
 }
 
@@ -8968,60 +8968,13 @@ button.match-replay-zonechip.is-button {
   color: var(--error);
 }
 
-/* A select is a choice: the control kit's field (IXN-167), its value set in
-   Space Grotesk 600 like a segmented control's labels. */
-select {
-  appearance: none;
-  -webkit-appearance: none;
-  min-height: var(--control-h);
-  background-color: var(--control-bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  padding: 0 2.15rem 0 0.7rem;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  touch-action: manipulation;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease,
-    opacity 140ms ease;
-}
-
-select,
-select.settings-input {
-  padding-right: 2.15rem;
-  background-image: var(--select-chevron);
-  background-repeat: no-repeat;
-  background-position: right 0.72rem center;
-  background-size: 10px 6px;
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: 600;
-  letter-spacing: var(--track-display);
-}
-
-select:hover:not(:disabled) {
-  border-color: var(--control-border-hover);
-  background-color: var(--control-hover-bg);
-}
-
-select:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-select option {
-  background: var(--surface-strong);
-  color: var(--text);
-}
-
 /* Select (IXN-171): the same field box, with a menu drawn in the kit instead
    of the native popup. The menu opens flush against the trigger so the two
    read as one box. */
 .select-trigger {
   appearance: none;
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
@@ -9065,11 +9018,38 @@ select option {
   opacity: 0.55;
 }
 
+/* Under the current label sits a zero-height copy of every option, so the
+   trigger is as wide as its widest option, and a table column can't squeeze
+   it narrower. Given a narrower width, the label clips to an ellipsis. */
 .select-value {
+  display: block;
   min-width: 0;
+}
+
+.select-value-current {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.select-value-sizers {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.select-value-sizer {
+  display: block;
+  white-space: nowrap;
+}
+
+.select-trigger--sm {
+  min-height: var(--control-h-sm);
+  padding-left: 0.55rem;
+  padding-right: 0.6rem;
+  font-size: var(--text-sm);
 }
 
 .select-chevron {
@@ -9111,9 +9091,11 @@ select option {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  /* Same insets as the trigger, with the check in the chevron's place, so a
+     menu is no wider than its trigger unless a label needs it. */
+  gap: 0.6rem;
   min-height: var(--control-h);
-  padding: 0 0.75rem;
+  padding: 0 0.72rem 0 0.7rem;
   color: var(--muted-strong);
   font-family: var(--font-display);
   font-size: var(--text-base);
@@ -9132,6 +9114,12 @@ select option {
   color: var(--control-selected-fg);
 }
 
+.select-menu--sm .select-option {
+  min-height: var(--control-h-sm);
+  padding: 0 0.6rem 0 0.55rem;
+  font-size: var(--text-sm);
+}
+
 .select-option-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9139,6 +9127,8 @@ select option {
 
 .select-check {
   flex: none;
+  width: 10px;
+  height: auto;
 }
 
 .select-divider {
@@ -9648,7 +9638,7 @@ select option {
     flex: 1 1 8rem;
   }
 
-  .rank-season-select select {
+  .rank-season-select .select-trigger {
     width: 100%;
     max-width: none;
   }
@@ -9747,7 +9737,6 @@ select option {
   min-width: 0;
 }
 
-.match-filter-field select.settings-input,
 .match-filter-field .select-trigger {
   width: 9.5rem;
 }
@@ -9785,13 +9774,6 @@ select option {
 
 :root[data-theme="light"][data-scheme="bamboo"] {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234a5246' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-.match-filter-field select.settings-input {
-  cursor: pointer;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
 }
 
 .match-filter-field input[type="date"].settings-input {
@@ -11768,12 +11750,6 @@ select option {
   text-transform: uppercase;
 }
 
-.deck-analytics-version-select select {
-  min-height: var(--control-h-sm);
-  padding-left: 0.55rem;
-  font-size: var(--text-sm);
-}
-
 .deck-analytics-version-note {
   max-width: 24rem;
   color: var(--muted);
@@ -12537,12 +12513,6 @@ select option {
 
 .matchup-matches-table {
   margin: 0;
-}
-
-.matchup-archetype-select {
-  min-height: var(--control-h-sm);
-  padding-left: 0.55rem;
-  font-size: var(--text-sm);
 }
 
 .matchup-tiles {
@@ -13666,8 +13636,8 @@ html.overlay-document .card-preview-popover {
 .match-replay-filters { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
 .match-replay-filters[hidden] { display: none; }
 .match-replay-filters input { width: 100%; min-width: 0; }
-.match-replay-filters input, .match-replay-filters select, .match-replay-filters button { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 6px; font-family: var(--font-sans); font-size: var(--text-sm); }
-.match-replay-filters span, .match-replay-movelist-beat small { opacity: .65; font-size: 11px; }
+.match-replay-filters input, .match-replay-filters button:not(.select-trigger) { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 6px; font-family: var(--font-sans); font-size: var(--text-sm); }
+.match-replay-filters > span, .match-replay-movelist-beat small { opacity: .65; font-size: 11px; }
 /* Sits in the playbar beside the speed buttons, so it borrows their look. */
 .match-replay-decision-mode {
   display: inline-flex;
@@ -14709,11 +14679,6 @@ h4.settings-group-label.has-rule {
   color: var(--muted);
   cursor: not-allowed;
   text-decoration: none;
-}
-
-select.settings-select {
-  width: auto;
-  max-width: 100%;
 }
 
 .settings-tag {

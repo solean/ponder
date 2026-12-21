@@ -1565,11 +1565,7 @@ export function DeckDetailPage() {
     arenaCopyStatus === "copied" ? "Copied for Arena" : arenaCopyStatus === "failed" ? "Copy failed" : "Copy to Arena";
 
   return (
-    <div
-      className={`stack-lg deck-detail-stack ${
-        activeSection === "decklist" && deckDisplayMode !== "list" ? "is-curve-layout" : ""
-      }`}
-    >
+    <div className="stack-lg deck-detail-stack">
       <section className="panel deck-detail-summary-panel">
         <div className="deck-detail-summary-row">
           <div className="deck-detail-identity">

@@ -2464,10 +2464,53 @@ h1 {
   font-size: var(--text-base);
 }
 
-.deck-detail-actions {
-  display: grid;
-  justify-items: end;
-  gap: 0.55rem;
+/* Decklist panel toolbar: display mode and card counts on the left, the
+   version line and Arena export on the right, one row on wide screens. The
+   panel has no heading of its own; the active section tab labels it. */
+.deck-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.92rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.deck-list-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.1rem;
+  min-width: 0;
+}
+
+/* Stays at the right edge when the row wraps. */
+.deck-list-toolbar-group--end {
+  margin-left: auto;
+  gap: 0.5rem 0.9rem;
+}
+
+.deck-list-toolbar .deck-rarity-summary {
+  margin-top: 0;
+  padding-left: 1.1rem;
+  border-left: 1px solid var(--line);
+}
+
+.deck-view-toggle .tab {
+  gap: 0.4rem;
+}
+
+.deck-view-toggle .tab svg,
+.deck-arena-export-button svg {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.deck-arena-export-button {
+  min-height: var(--control-h-sm);
 }
 .deck-arena-export-button.is-copied {
   border-color: var(--pill-win-border);
@@ -3900,7 +3943,19 @@ h1 {
 }
 
 .deck-version-viewing-note {
-  margin-top: 0.18rem !important;
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+.deck-version-viewing-current {
+  color: var(--muted-strong);
+}
+
+.deck-version-viewing-note .text-link {
+  min-height: 0;
+  font-size: var(--text-sm);
 }
 
 .deck-version-changes {
@@ -8753,6 +8808,14 @@ button.match-replay-zonechip.is-button {
   gap: 0.6rem;
 }
 
+.deck-rarity-total {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text);
+}
+
 .deck-rarity-group-label {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -9699,10 +9762,6 @@ button.match-replay-zonechip.is-button {
     flex: 0 1 auto;
     width: auto;
   }
-  .decklist-panel > .panel-head {
-    flex-wrap: wrap;
-    align-items: stretch;
-  }
 
   .deck-detail-identity,
   .deck-detail-record {
@@ -9741,12 +9800,22 @@ button.match-replay-zonechip.is-button {
   }
 
 
-  .deck-detail-actions {
+  .deck-list-toolbar-group {
     width: 100%;
-    justify-items: stretch;
   }
 
+  .deck-list-toolbar-group--end {
+    justify-content: space-between;
+  }
+
+  .deck-list-toolbar .deck-rarity-summary {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  /* First in the toolbar, above the counts: undo the topbar's .tabs order. */
   .deck-view-toggle {
+    order: 0;
     width: 100%;
   }
 

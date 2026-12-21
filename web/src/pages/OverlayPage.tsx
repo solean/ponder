@@ -403,11 +403,12 @@ export function OverlayPage() {
         const y = point.y * window.innerHeight;
         // The native overlay remains click-through. Hit-test whole visible rows
         // so names, counts, and row padding all reveal the same card preview.
-        for (const row of document.querySelectorAll<HTMLElement>(".overlay-hud [data-overlay-card], .overlay-submenu-flyout [data-overlay-card]")) {
-          const list = row.parentElement;
-          if (!list) continue;
-          const rect = row.getBoundingClientRect();
-          const clip = list.getBoundingClientRect();
+        // Rows share their list's clip, so walk each list's ancestors once.
+        const clips = new Map<HTMLElement, DOMRect>();
+        const clipFor = (list: HTMLElement) => {
+          let clip = clips.get(list);
+          if (clip) return clip;
+          clip = list.getBoundingClientRect();
           // Nested menus can be clipped by the scrolling deck section or panel.
           for (let ancestor = list.parentElement; ancestor && ancestor !== hudRef.current && ancestor !== document.body; ancestor = ancestor.parentElement) {
             const bounds = ancestor.getBoundingClientRect();
@@ -415,6 +416,14 @@ export function OverlayPage() {
             clip.y = Math.max(clip.top, bounds.top);
             clip.height = Math.max(0, bottom - clip.top);
           }
+          clips.set(list, clip);
+          return clip;
+        };
+        for (const row of document.querySelectorAll<HTMLElement>(".overlay-hud [data-overlay-card], .overlay-submenu-flyout [data-overlay-card]")) {
+          const list = row.parentElement;
+          if (!list) continue;
+          const rect = row.getBoundingClientRect();
+          const clip = clipFor(list);
           if (x >= Math.max(rect.left, clip.left) && x < Math.min(rect.right, clip.right) &&
               y >= Math.max(rect.top, clip.top) && y < Math.min(rect.bottom, clip.bottom)) {
             next = row.dataset.overlayCard ?? null;

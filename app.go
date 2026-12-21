@@ -533,6 +533,35 @@ func (a *App) wakeOverlayMonitor() {
 	}
 }
 
+type overlayWindowStep int
+
+const (
+	// overlayWindowDetach: nothing to show, or the user hid the overlay.
+	overlayWindowDetach overlayWindowStep = iota
+	// overlayWindowKeep: leave the attached window as it is.
+	overlayWindowKeep
+	// overlayWindowCheck: confirm Arena runs, then sync or attach the window.
+	overlayWindowCheck
+)
+
+// overlayWindowStepFor decides how a state refresh treats the native window.
+// Checking Arena and syncing the window costs two main-thread round trips,
+// one of them a WindowServer window-list query. Log activity changes the data,
+// not the game window: NSWorkspace observers already follow app switches and
+// Spaces, and the periodic tick catches window moves and Arena quitting. So
+// only the tick re-checks an attached window, while detaching and the first
+// attach still happen on any wake.
+func overlayWindowStepFor(isLive, hidden, attached, windowTick bool) overlayWindowStep {
+	switch {
+	case !isLive || hidden:
+		return overlayWindowDetach
+	case attached && !windowTick:
+		return overlayWindowKeep
+	default:
+		return overlayWindowCheck
+	}
+}
+
 func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 	if a.overlayWindow == nil || a.wailsApp == nil {
 		return
@@ -567,7 +596,9 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			setVisible(false)
 			log.Printf("overlay window detached")
 		}
-		updateState := func() {
+		// windowTick marks the periodic check, as opposed to a wake from log
+		// activity (up to 10/s in a game) or show/hide; see overlayWindowStepFor.
+		updateState := func(windowTick bool) {
 			now := time.Now()
 			_, isLive, err := store.GetLiveMatchIDActiveSince(ctx, now.Add(-liveMatchActivityWindow))
 			// Check drafts even if an old match is still marked live. Send the
@@ -594,9 +625,16 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			hidden := a.overlayHidden
 			a.mu.RUnlock()
 
+			switch overlayWindowStepFor(isLive, hidden, attached, windowTick) {
+			case overlayWindowDetach:
+				detach()
+				return
+			case overlayWindowKeep:
+				return
+			}
 			// Detaching whenever Arena is gone keeps the accessory activation
 			// policy (and the missing Dock icon) scoped to an actual game.
-			if !isLive || hidden || !overlayTargetRunning(mtgaBundleID) {
+			if !overlayTargetRunning(mtgaBundleID) {
 				detach()
 				return
 			}
@@ -627,15 +665,15 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			a.overlayWindow.ExecJS(overlayPointerScript(x, y, supported))
 		}
 
-		updateState()
+		updateState(true)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-a.overlayWake:
-				updateState()
+				updateState(false)
 			case <-stateTicker.C:
-				updateState()
+				updateState(true)
 			case <-pointerTicker.C:
 				updatePointer()
 			}

@@ -36,6 +36,28 @@ func TestDesktopDatabasePath(t *testing.T) {
 	})
 }
 
+func TestOverlayWindowStepFor(t *testing.T) {
+	tests := []struct {
+		name                                 string
+		isLive, hidden, attached, windowTick bool
+		want                                 overlayWindowStep
+	}{
+		{name: "nothing live", attached: true, windowTick: true, want: overlayWindowDetach},
+		{name: "hidden on wake", isLive: true, hidden: true, attached: true, want: overlayWindowDetach},
+		{name: "attached wake skips window work", isLive: true, attached: true, want: overlayWindowKeep},
+		{name: "attached tick syncs", isLive: true, attached: true, windowTick: true, want: overlayWindowCheck},
+		{name: "detached wake attaches", isLive: true, want: overlayWindowCheck},
+		{name: "detached tick attaches", isLive: true, windowTick: true, want: overlayWindowCheck},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := overlayWindowStepFor(tt.isLive, tt.hidden, tt.attached, tt.windowTick); got != tt.want {
+				t.Fatalf("overlayWindowStepFor() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestShutdownWaitsForLiveLoopBeforeClosingDatabase(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()

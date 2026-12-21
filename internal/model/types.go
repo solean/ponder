@@ -588,6 +588,20 @@ type DeckPrimer struct {
 	Stale     bool   `json:"stale"`
 }
 
+// DeckNote is a note the user wrote about a deck, in markdown. Kind is
+// "primer", "sideboard" or "general". DeckVersion is the deck's newest version
+// number when the note was last edited, 0 when the deck had no versions.
+type DeckNote struct {
+	ID          int64  `json:"id"`
+	DeckID      int64  `json:"deckId"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	Content     string `json:"content"`
+	DeckVersion int64  `json:"deckVersion"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
+}
+
 // GameReview is a cached AI coaching review for one game in a match. Stale is
 // computed at read time from the review prompt's replay and analytics input.
 type GameReview struct {

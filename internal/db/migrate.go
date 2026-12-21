@@ -28,6 +28,7 @@ var migrations = []migrationStep{
 	applyBaselineSchema,         // 0 → 1: the pre-1.0 development migrations, squashed.
 	addCardPreviews,             // 1 → 2
 	addCardPreviewColorIdentity, // 2 → 3
+	addDeckNotes,                // 3 → 4
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -203,6 +204,30 @@ func addCardPreviewColorIdentity(ctx context.Context, tx *sql.Tx) error {
 		DELETE FROM app_metadata WHERE key = 'card_previews_synced_at';
 	`); err != nil {
 		return fmt.Errorf("add card_previews.color_identity: %w", err)
+	}
+	return nil
+}
+
+// addDeckNotes stores the notes a user writes about a deck: primers,
+// sideboard guides and anything else, as markdown. deck_version is the deck's
+// newest version number when the note was last edited (0 when the deck had
+// none), so a note written for an older list can say so.
+func addDeckNotes(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE deck_notes (
+		  id INTEGER PRIMARY KEY AUTOINCREMENT,
+		  deck_id INTEGER NOT NULL,
+		  kind TEXT NOT NULL CHECK(kind IN ('primer', 'sideboard', 'general')),
+		  title TEXT NOT NULL,
+		  content TEXT NOT NULL DEFAULT '',
+		  deck_version INTEGER NOT NULL DEFAULT 0,
+		  created_at TEXT NOT NULL,
+		  updated_at TEXT NOT NULL,
+		  FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
+		);
+		CREATE INDEX idx_deck_notes_deck ON deck_notes(deck_id);
+	`); err != nil {
+		return fmt.Errorf("create deck_notes: %w", err)
 	}
 	return nil
 }

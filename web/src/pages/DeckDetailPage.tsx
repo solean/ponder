@@ -54,6 +54,38 @@ const DECK_SECTIONS: Array<{ id: DeckSection; label: string }> = [
   { id: "guide", label: "Guide" },
   { id: "matches", label: "Matches" },
 ];
+
+const DECK_DISPLAY_MODES: Array<{ id: DeckDisplayMode; label: string; icon: ReactNode }> = [
+  {
+    id: "list",
+    label: "List",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <path d="M1 2.5h10M1 6h10M1 9.5h10" />
+      </svg>
+    ),
+  },
+  {
+    id: "curve",
+    label: "Curve",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <path d="M2 11V7M6 11V2M10 11V5" />
+      </svg>
+    ),
+  },
+  {
+    id: "visual",
+    label: "Visual",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
+        <rect x="1" y="1.5" width="4" height="5.5" rx="0.5" />
+        <rect x="7" y="1.5" width="4" height="5.5" rx="0.5" />
+        <path d="M1 9.5h4M7 9.5h4" />
+      </svg>
+    ),
+  },
+];
 type CurveBucketKey = number | "other" | "lands";
 type VisualCategory =
   | "creatures"
@@ -297,15 +329,19 @@ function RaritySummaryGroup({
   label: string;
   cards: Array<{ quantity: number; rarity?: CardRarity }>;
 }) {
-  const counts = countRarities(cards);
-  const entries = RARITY_ORDER.filter((rarity) => counts[rarity] > 0);
-  if (entries.length === 0) {
+  const total = cards.reduce((sum, card) => sum + card.quantity, 0);
+  if (total === 0) {
     return null;
   }
+  const counts = countRarities(cards);
+  const entries = RARITY_ORDER.filter((rarity) => counts[rarity] > 0);
 
   return (
     <span className="deck-rarity-group">
       <span className="deck-rarity-group-label">{label}</span>
+      <span className="deck-rarity-total" aria-label={`${total} cards`}>
+        {total}
+      </span>
       {entries.map((rarity) => (
         <span
           className="deck-rarity-item"
@@ -1087,9 +1123,9 @@ function DeckDetailSkeleton() {
       </div>
 
       <section className="panel decklist-panel">
-        <div className="panel-head">
-          <span className="skeleton-line skeleton-heading-sm" aria-hidden="true" />
-          <span className="skeleton-line skeleton-link" aria-hidden="true" />
+        <div className="deck-list-toolbar" aria-hidden="true">
+          <span className="skeleton-line skeleton-heading-sm" />
+          <span className="skeleton-line skeleton-link" />
         </div>
         <div className="stack-md">
           <div className="grid-cards deck-mainboard-skeleton-grid">
@@ -1576,28 +1612,44 @@ export function DeckDetailPage() {
           role="tabpanel"
           aria-labelledby={sectionTabID(sectionTabBaseId, "decklist")}
         >
-          <div className="panel-head">
-            <div>
-              <h3>Decklist</h3>
+          <div className="deck-list-toolbar">
+            <div className="deck-list-toolbar-group">
+              <div className="tabs tabs--sm deck-view-toggle" role="group" aria-label="Deck display mode">
+                {DECK_DISPLAY_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className={`tab ${deckDisplayMode === mode.id ? "is-active" : ""}`}
+                    aria-pressed={deckDisplayMode === mode.id}
+                    onClick={() => setDeckDisplayMode(mode.id)}
+                  >
+                    {mode.icon}
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              <div className="deck-rarity-summary">
+                <RaritySummaryGroup label="Main" cards={enrichedMainboardCards} />
+                <RaritySummaryGroup label="Side" cards={enrichedSideboardCards} />
+              </div>
+            </div>
+            <div className="deck-list-toolbar-group deck-list-toolbar-group--end">
               {selectedVersion ? (
                 <p className="deck-version-viewing-note">
-                  Viewing version {selectedVersion.versionNumber.toLocaleString()}
-                  {selectedVersion.id === currentVersion?.id ? " (current)" : ""}
+                  v{selectedVersion.versionNumber.toLocaleString()}
+                  {selectedVersion.id === currentVersion?.id ? (
+                    <span className="deck-version-viewing-current"> (current)</span>
+                  ) : null}
                   {selectedVersion.effectiveAt ? ` · Observed ${formatDateTime(selectedVersion.effectiveAt)}` : ""}
+                  {currentVersion && selectedVersion.id !== currentVersion.id ? (
+                    <>
+                      {" · "}
+                      <button type="button" className="text-link" onClick={() => selectDeckVersion(currentVersion)}>
+                        Return to current
+                      </button>
+                    </>
+                  ) : null}
                 </p>
-              ) : null}
-              {!isCardMetadataLoading ? (
-                <div className="deck-rarity-summary">
-                  <RaritySummaryGroup label="Main" cards={enrichedMainboardCards} />
-                  <RaritySummaryGroup label="Side" cards={enrichedSideboardCards} />
-                </div>
-              ) : null}
-            </div>
-            <div className="deck-detail-actions">
-              {selectedVersion && currentVersion && selectedVersion.id !== currentVersion.id ? (
-                <button type="button" className="text-link" onClick={() => selectDeckVersion(currentVersion)}>
-                  Return to current version
-                </button>
               ) : null}
               <button
                 type="button"
@@ -1609,34 +1661,12 @@ export function DeckDetailPage() {
                 onClick={() => void copyDeckForArena()}
                 title={arenaDeckText ? "Copy this deck in MTG Arena import format" : "Card names are unavailable for export"}
               >
+                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="7" height="7" rx="1" />
+                  <path d="M1.5 8V2.5a1 1 0 0 1 1-1H8" />
+                </svg>
                 <span aria-live="polite">{arenaCopyLabel}</span>
               </button>
-              <div className="tabs tabs--sm deck-view-toggle" role="group" aria-label="Deck display mode">
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "list" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "list"}
-                  onClick={() => setDeckDisplayMode("list")}
-                >
-                  List
-                </button>
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "curve" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "curve"}
-                  onClick={() => setDeckDisplayMode("curve")}
-                >
-                  Curve
-                </button>
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "visual" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "visual"}
-                  onClick={() => setDeckDisplayMode("visual")}
-                >
-                  Visual
-                </button>
-              </div>
             </div>
           </div>
           <DeckVersionChanges version={selectedVersion} previousVersion={previousVersion} />

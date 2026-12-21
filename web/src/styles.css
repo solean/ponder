@@ -1981,10 +1981,6 @@ h1 {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.deck-detail-stack.is-curve-layout {
-  gap: 1.14rem;
-}
-
 .stack-md {
   display: grid;
   gap: 0.8rem;

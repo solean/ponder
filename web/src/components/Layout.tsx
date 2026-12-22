@@ -38,6 +38,12 @@ const tabs = [
 const ENABLE_BACKGROUND_ANIMATION = false;
 const scrollPositions = new Map<string, number>();
 
+/* Matches is locked to the window's height; Drafts fills it but can outgrow it. */
+const SHELL_LAYOUT_CLASS: Record<string, string> = {
+  "/matches": " is-viewport-page",
+  "/drafts": " is-fill-page",
+};
+
 export function Layout() {
   useArenaAccountRefresh();
   const location = useLocation();
@@ -147,7 +153,7 @@ export function Layout() {
             </div>
           </header>
           <div ref={scrollRef} className="app-scroll">
-            <div className={`app-shell${location.pathname === "/matches" ? " is-viewport-page" : ""}`}>
+            <div className={`app-shell${SHELL_LAYOUT_CLASS[location.pathname] ?? ""}`}>
               <main id="main-content" className="content">
                 <div className="page-context-bar">
                   <Breadcrumbs />

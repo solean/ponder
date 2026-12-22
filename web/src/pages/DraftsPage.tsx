@@ -249,7 +249,7 @@ export function DraftsPage() {
   const matchupsEmptyMessage = `No ${filter.format ? `${filter.format} ` : ""}matchups recorded${setName ? ` for ${setName}` : ""} yet.`;
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg drafts-page">
       <PageHeader
         title="Drafts"
         tabs={
@@ -308,12 +308,14 @@ function DraftsOverview({
 
   const filteredDrafts = drafts.filter((draft) => matchesDraftFilter(draft, filter));
   const isFiltered = filter.setCode != null || filter.format != null;
+  // Shorter lists fit within the table's default height, so they keep their natural size.
+  const fillsHeight = filteredDrafts.length >= 10;
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg drafts-overview">
       <DraftPerformancePanel drafts={drafts} setLookup={setLookup} filter={filter} />
 
-      <section className="panel">
+      <section className={`panel${fillsHeight ? " draft-sessions-fill" : ""}`}>
         <div className="panel-head">
           <h3>Draft Sessions</h3>
           <p>

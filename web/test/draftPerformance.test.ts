@@ -24,6 +24,17 @@ function makeSession(overrides: Partial<DraftSession> = {}): DraftSession {
 const ALL = { setCode: null, format: null };
 
 describe("buildDraftPerformance", () => {
+  test("filters Powered Cube sessions separately from other drafts and Traditional Cube", () => {
+    const cube = makeSession({ eventName: "CubeDraft_Powered_20261215" });
+    const traditional = makeSession({ eventName: "CubeDraft_PowerTraditional" });
+    const drafts = [cube, traditional, makeSession({ eventName: "MysteryDraft" })];
+    const perf = buildDraftPerformance(drafts, { setCode: null, format: "Powered Cube Draft" });
+    expect(perf.points.map((point) => point.sessionId)).toEqual([cube.id]);
+    expect(perf.points[0].setCode).toBeNull();
+    const bo3 = buildDraftPerformance(drafts, { setCode: null, format: "Traditional Powered Cube Draft" });
+    expect(bo3.points.map((point) => point.sessionId)).toEqual([traditional.id]);
+  });
+
   test("pools match results rather than averaging event rates", () => {
     const perf = buildDraftPerformance(
       [makeSession({ wins: 7, losses: 1 }), makeSession({ wins: 0, losses: 3 })],

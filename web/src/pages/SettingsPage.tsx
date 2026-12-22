@@ -982,7 +982,7 @@ export function SettingsPage() {
           <section id="settings-ratings" className="settings-section" aria-labelledby="settings-ratings-title">
             <div className="settings-section-head">
               <h3 id="settings-ratings-title">Draft ratings</h3>
-              <p>Which 17Lands ratings appear in pick logs, pack replays and deck lists.</p>
+              <p>Choose which 17Lands ratings appear in the overlay, pick logs, pack replays and deck lists.</p>
             </div>
             <div className="panel settings-card">
               <SettingRow
@@ -999,7 +999,7 @@ export function SettingsPage() {
               </SettingRow>
               <SettingRow
                 label="Event type"
-                help="Applies to Premier, Traditional, Quick and Pick Two drafts. Other events have no ratings."
+                help="Applies to Premier, Traditional, Quick and Pick Two drafts. Powered Cube has Premier and Traditional ratings."
                 htmlFor="settings-17l-format"
               >
                 <Select<SeventeenLandsFormat>

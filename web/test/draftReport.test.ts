@@ -83,6 +83,11 @@ describe("draft session overview", () => {
 
   test("uses parsed event type and falls back to draft source", () => {
     expect(draftSessionType(makeSession())).toBe("Premier Draft");
+    expect(draftSessionType(makeSession({ eventName: "CubeDraft_Powered_20261215" }))).toBe("Powered Cube Draft");
+    expect(draftSessionType(makeSession({ eventName: "CubeDraft_Power" }))).toBe("Powered Cube Draft");
+    expect(draftSessionType(makeSession({ eventName: "CubeDraft_Powered_PickTwo" }))).toBe("Pick Two Powered Cube Draft");
+    expect(draftSessionType(makeSession({ eventName: "CubeDraft_Arena" }))).toBe("Cube Draft");
+    expect(draftSessionType(makeSession({ eventName: "MysteryDraft" }))).toBe("Other Draft");
     expect(draftSessionType(makeSession({ eventName: "", isBotDraft: true }))).toBe("Bot Draft");
     expect(draftSessionType(makeSession({ eventName: "", isBotDraft: false }))).toBe("Player Draft");
   });

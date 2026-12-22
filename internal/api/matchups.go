@@ -642,13 +642,13 @@ func matchRowsInFormat(rows []db.MatchupMatchRow, format string) []db.MatchupMat
 // hasGroup rather than by a blank value.
 func limitedMatchupRefs(
 	resp model.LimitedMatchupsResponse,
-	setCode string,
+	poolKey string,
 	groupKey string,
 	hasGroup bool,
 	colorsKey string,
 ) []model.MatchupMatchRef {
 	for _, set := range resp.Sets {
-		if set.SetCode != setCode {
+		if set.PoolKey != poolKey {
 			continue
 		}
 		rows := set.Rows
@@ -961,7 +961,7 @@ func buildLimitedMatchupsResponse(
 		groups map[string]*colorGroupState
 	}
 
-	setsByCode := make(map[string]*setState)
+	setsByPool := make(map[string]*setState)
 	setOrder := make([]string, 0)
 
 	for _, matchRow := range matchRows {
@@ -969,18 +969,24 @@ func buildLimitedMatchupsResponse(
 			continue
 		}
 		setCode := model.LimitedSetCode(matchRow.EventName)
+		poolKey := setCode
+		if setCode == "" {
+			if category := model.EventCategory(matchRow.EventName); strings.HasSuffix(category, "Cube Draft") {
+				poolKey = category
+			}
+		}
 		classification := classifyMatchupRow(matchRow, observedByMatch, facts, overrides)
 
-		state, ok := setsByCode[setCode]
+		state, ok := setsByPool[poolKey]
 		if !ok {
 			state = &setState{
-				set:    model.LimitedMatchupSet{SetCode: setCode},
+				set:    model.LimitedMatchupSet{PoolKey: poolKey, SetCode: setCode},
 				decks:  make(map[int64]bool),
 				cells:  make(map[string]*matchupCellState),
 				groups: make(map[string]*colorGroupState),
 			}
-			setsByCode[setCode] = state
-			setOrder = append(setOrder, setCode)
+			setsByPool[poolKey] = state
+			setOrder = append(setOrder, poolKey)
 		}
 		addMatchResult(&state.set.Matches, matchRow.Result)
 		if !state.decks[matchRow.DeckID] {
@@ -1036,8 +1042,8 @@ func buildLimitedMatchupsResponse(
 	// Match rows arrive newest first, so first-seen set order is most
 	// recently played first.
 	out := model.LimitedMatchupsResponse{Sets: make([]model.LimitedMatchupSet, 0, len(setOrder))}
-	for _, setCode := range setOrder {
-		state := setsByCode[setCode]
+	for _, poolKey := range setOrder {
+		state := setsByPool[poolKey]
 		for _, colorsKey := range state.order {
 			state.set.Rows = append(state.set.Rows, state.cells[colorsKey].finalize())
 		}

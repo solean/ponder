@@ -935,6 +935,20 @@ h1 {
   height: calc(100% - var(--app-shell-margin-top) - var(--app-shell-margin-bottom));
 }
 
+/* Like is-viewport-page, but a minimum: the page still scrolls when its content
+   is taller than the window. */
+.app-shell.is-fill-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100% - var(--app-shell-margin-top) - var(--app-shell-margin-bottom));
+}
+
+.app-shell.is-fill-page .content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
 /* ══════════════════════════════════════════
    TITLEBAR
    ══════════════════════════════════════════ */
@@ -3307,6 +3321,22 @@ h1 {
 .draft-sessions-scroll,
 .economy-runs-scroll {
   max-height: 30rem;
+}
+
+/* Spare window height passes down to the sessions table, which starts from its
+   default height and grows into whatever is left. */
+.drafts-page,
+.drafts-page > [role="tabpanel"],
+.drafts-overview,
+.draft-sessions-fill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.draft-sessions-fill .draft-sessions-scroll {
+  flex: 1 0 30rem;
+  max-height: none;
 }
 
 .draft-sessions-table thead th,

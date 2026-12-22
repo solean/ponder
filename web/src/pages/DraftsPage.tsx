@@ -280,7 +280,7 @@ export function DraftsPage() {
           <DraftAnalyticsPanel set={filter.setCode} format={filter.format} />
         ) : (
           <LimitedMatchupsPanel
-            setCode={filter.setCode}
+            poolKey={filter.setCode}
             format={filter.format}
             emptyMessage={matchupsEmptyMessage}
           />

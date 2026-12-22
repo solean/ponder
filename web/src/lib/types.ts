@@ -828,6 +828,7 @@ export type LimitedMatchupColorGroup = {
 };
 
 export type LimitedMatchupSet = {
+  poolKey: string;
   setCode: string;
   matches: RecordAgg;
   deckCount: number;

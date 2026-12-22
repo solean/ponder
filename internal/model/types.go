@@ -483,6 +483,9 @@ type LimitedMatchupColorGroup struct {
 // opponent color pair (Archetype is blank on limited rows), and ColorGroups
 // split the same matches by your own deck's color identity.
 type LimitedMatchupSet struct {
+	// PoolKey selects drill-downs by expansion code or by Cube category.
+	// SetCode stays empty for Cube so it never triggers a set lookup.
+	PoolKey     string                     `json:"poolKey"`
 	SetCode     string                     `json:"setCode"`
 	Matches     RecordAgg                  `json:"matches"`
 	DeckCount   int64                      `json:"deckCount"`

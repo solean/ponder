@@ -127,3 +127,9 @@ export function collectSetCodes(eventNames: Array<string | null | undefined>): s
   }
   return [...codes];
 }
+
+/** Mirrors the limited matchup pools returned by the API. Cube has no set code. */
+export function limitedMatchupKey(eventName?: string | null): string {
+  const { setCode, category } = parseEventName(eventName);
+  return setCode ?? (category.endsWith("Cube Draft") ? category : "");
+}

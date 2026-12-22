@@ -25,7 +25,7 @@ import { useFeatures } from "../lib/useFeatures";
 import { formatArenaDeck } from "../lib/arenaDeck";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { deckVersionChangeTotals, deckVersionChanges, type DeckVersionChange } from "../lib/deckVersionChanges";
-import { parseEventName } from "../lib/events";
+import { limitedMatchupKey } from "../lib/events";
 import { formatDateTime, formatDuration, formatGameFormat } from "../lib/format";
 import { fetchCardPreview, type CardPreview, type CardRarity } from "../lib/cardPreviews";
 import type { DeckVersion } from "../lib/types";
@@ -1736,7 +1736,7 @@ export function DeckDetailPage() {
         >
           <DeckAnalyticsPanel deckId={deckId} versions={versions} />
           {/draft|sealed|limited/.test(`${data.format} ${data.eventName}`.toLowerCase()) ? (
-            <LimitedMatchupsPanel setCode={parseEventName(data.eventName).setCode ?? ""} />
+            <LimitedMatchupsPanel poolKey={limitedMatchupKey(data.eventName)} />
           ) : (
             <DeckMatchupsPanel deckId={deckId} />
           )}

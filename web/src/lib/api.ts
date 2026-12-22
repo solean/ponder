@@ -145,8 +145,8 @@ export const api = {
     if (format) search.set("format", format);
     return getJSON<LimitedMatchupsResponse>(`/api/limited/matchups?${search.toString()}`);
   },
-  limitedMatchupRefs: (setCode: string, colorsKey: string, group: string | null, format: string | null = null) => {
-    const search = new URLSearchParams({ set: setCode, colors: colorsKey });
+  limitedMatchupRefs: (poolKey: string, colorsKey: string, group: string | null, format: string | null = null) => {
+    const search = new URLSearchParams({ set: poolKey, colors: colorsKey });
     // Absent group = the set-level rows; an empty group is the unknown-own-colors bucket.
     if (group != null) search.set("group", group);
     if (format) search.set("format", format);

@@ -1,3 +1,4 @@
+import { parseEventName } from "./events";
 import type { EventRunEconomy } from "./types";
 
 const integerFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -69,4 +70,57 @@ export function eventRewardLabel(run: EventRunEconomy): string {
   if (run.rewardCards > 0) parts.push(`${integerFormatter.format(run.rewardCards)} cards`);
   if (parts.length === 0) return run.linkConfidence === "none" ? "not captured" : "—";
   return parts.join(" · ");
+}
+
+type EventValueGroup = {
+  key: string;
+  label: string;
+  runs: number;
+  totalWins: number;
+  totalLosses: number;
+  netGold: number;
+  netGems: number;
+  packs: number;
+  runsWithRewardData: number;
+  runsCoveredEntry: number;
+};
+
+export function groupEventRuns(runs: EventRunEconomy[]): EventValueGroup[] {
+  const groups = new Map<string, EventValueGroup>();
+  for (const run of runs) {
+    const parsed = parseEventName(run.eventName);
+    // Historical Cube runs all have event type "other" and no expansion.
+    // Group by the same category as Drafts, including both Arena aliases.
+    const key = parsed.category.endsWith("Cube Draft")
+      ? `cube:${parsed.category}`
+      : `${run.eventType}:${run.setCode}`;
+    let group = groups.get(key);
+    if (!group) {
+      const kind = parsed.kindLabel === "Unknown event" ? "Event" : parsed.kindLabel;
+      group = {
+        key,
+        label: parsed.setCode ? `${parsed.setCode} ${kind}` : kind,
+        runs: 0,
+        totalWins: 0,
+        totalLosses: 0,
+        netGold: 0,
+        netGems: 0,
+        packs: 0,
+        runsWithRewardData: 0,
+        runsCoveredEntry: 0,
+      };
+      groups.set(key, group);
+    }
+    group.runs += 1;
+    group.totalWins += run.wins;
+    group.totalLosses += run.losses;
+    group.netGold += run.netGold;
+    group.netGems += run.netGems;
+    group.packs += run.rewardBoosters.reduce((sum, booster) => sum + booster.count, 0);
+    if (run.linkConfidence !== "none") {
+      group.runsWithRewardData += 1;
+      if (run.netGold >= 0 && run.netGems >= 0) group.runsCoveredEntry += 1;
+    }
+  }
+  return [...groups.values()].sort((left, right) => right.runs - left.runs);
 }

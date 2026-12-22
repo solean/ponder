@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { eventEntryLabel, eventRewardLabel, netGemsSummary } from "../src/lib/economy";
+import { eventEntryLabel, eventRewardLabel, groupEventRuns, netGemsSummary } from "../src/lib/economy";
 import type { EventRunEconomy } from "../src/lib/types";
 
 function makeRun(overrides: Partial<EventRunEconomy> = {}): EventRunEconomy {
@@ -90,5 +90,40 @@ describe("net gems summary", () => {
     expect(
       netGemsSummary(makeRun({ rewardGems: 0, rewardBoosters: [], netGems: -1500 })).detail,
     ).toBe("1,500 gems entry · no rewards");
+  });
+});
+
+describe("event value groups", () => {
+  test("separates legacy Cube formats and unrelated setless events while combining equivalent names", () => {
+    const run = (eventName: string, overrides: Partial<EventRunEconomy>) =>
+      makeRun({ eventName, eventType: "other", setCode: "", rewardBoosters: [], ...overrides });
+    const groups = groupEventRuns([
+      run("CubeDraft_Powered_20261215", { wins: 3, losses: 2, netGold: -10000, netGems: 0, linkConfidence: "none" }),
+      run("CubeDraft_PowerTraditional", { wins: 3, losses: 0, netGems: 500 }),
+      run("CubeDraft_Powered_PickTwo", { wins: 1, losses: 2, netGems: -250 }),
+      run("MysteryDraft", { wins: 0, losses: 1, netGems: -100 }),
+      run("CubeDraft_Power", { wins: 7, losses: 1, netGems: 300, rewardBoosters: [{ setCode: "FRA", count: 2 }] }),
+    ]);
+    expect(groups).toHaveLength(4);
+    expect(groups[0]).toMatchObject({
+      label: "Powered Cube Draft", runs: 2, totalWins: 10, totalLosses: 3,
+      netGold: -10000, netGems: 300, packs: 2, runsWithRewardData: 1, runsCoveredEntry: 1,
+    });
+    expect(groups.slice(1).map((g) => [g.label, g.runs, g.totalWins, g.totalLosses, g.netGems])).toEqual([
+      ["Traditional Powered Cube Draft", 1, 3, 0, 500],
+      ["Pick Two Powered Cube Draft", 1, 1, 2, -250],
+      ["Other Draft", 1, 0, 1, -100],
+    ]);
+  });
+
+  test("keeps expansion drafts grouped by type and set", () => {
+    const groups = groupEventRuns([
+      makeRun(), makeRun({ eventName: "PremierDraft_HOB_20261215" }),
+      makeRun({ eventName: "PremierDraft_FRA_20260929", setCode: "FRA" }),
+      makeRun({ eventName: "QuickDraft_HOB_20260820", eventType: "quick_draft" }),
+    ]);
+    expect(groups.map((g) => [g.label, g.runs])).toEqual([
+      ["HOB Premier Draft", 2], ["FRA Premier Draft", 1], ["HOB Quick Draft", 1],
+    ]);
   });
 });

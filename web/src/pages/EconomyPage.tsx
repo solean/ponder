@@ -13,9 +13,9 @@ import {
   eventEntryLabel as entryLabel,
   eventRewardLabel as rewardLabel,
   formatEconomyDelta as formatDelta,
+  groupEventRuns,
   humanizeInventoryKey,
 } from "../lib/economy";
-import { parseEventName } from "../lib/events";
 import { formatDateTime, formatRelativeTime } from "../lib/format";
 import { useEventSets } from "../lib/useEventSets";
 import { useTheme } from "../lib/theme";
@@ -123,60 +123,6 @@ const INFERRED_SOURCE_TITLES: Record<string, string> = {
   Unreported:
     "Arena changed this balance without itemizing why, e.g. quest and win gold or store purchases.",
 };
-
-function eventRunLabel(run: EventRunEconomy): string {
-  const parsed = parseEventName(run.eventName);
-  const kind = parsed.kindLabel === "Unknown event" ? "Event" : parsed.kindLabel;
-  return parsed.setCode ? `${parsed.setCode} ${kind}` : kind;
-}
-
-
-type EventValueGroup = {
-  key: string;
-  label: string;
-  runs: number;
-  totalWins: number;
-  totalLosses: number;
-  netGold: number;
-  netGems: number;
-  packs: number;
-  runsWithRewardData: number;
-  runsCoveredEntry: number;
-};
-
-function groupEventRuns(runs: EventRunEconomy[]): EventValueGroup[] {
-  const groups = new Map<string, EventValueGroup>();
-  for (const run of runs) {
-    const key = `${run.eventType}:${run.setCode}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key,
-        label: eventRunLabel(run),
-        runs: 0,
-        totalWins: 0,
-        totalLosses: 0,
-        netGold: 0,
-        netGems: 0,
-        packs: 0,
-        runsWithRewardData: 0,
-        runsCoveredEntry: 0,
-      };
-      groups.set(key, group);
-    }
-    group.runs += 1;
-    group.totalWins += run.wins;
-    group.totalLosses += run.losses;
-    group.netGold += run.netGold;
-    group.netGems += run.netGems;
-    group.packs += run.rewardBoosters.reduce((sum, booster) => sum + booster.count, 0);
-    if (run.linkConfidence !== "none") {
-      group.runsWithRewardData += 1;
-      if (run.netGold >= 0 && run.netGems >= 0) group.runsCoveredEntry += 1;
-    }
-  }
-  return [...groups.values()].sort((left, right) => right.runs - left.runs);
-}
 
 function confidenceBadge(confidence: EventRunEconomy["linkConfidence"]): ReactNode {
   if (confidence === "exact") {

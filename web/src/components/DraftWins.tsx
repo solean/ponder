@@ -1,13 +1,13 @@
-/** Wins that earn a trophy: 7 is the ceiling for both Premier and Quick Draft. */
-export const TROPHY_WINS = 7;
+import { trophyWins } from "../lib/draftPerformance";
 
 /** A draft win count (or a custom label such as "7–1"), badged with a trophy once the run maxes out. */
-export function DraftWins({ wins, label }: { wins?: number | null; label?: string }) {
+export function DraftWins({ format, wins, label }: { format: string; wins?: number | null; label?: string }) {
+  const target = trophyWins(format);
   return (
     <span className="draft-wins">
       {label ?? wins ?? "-"}
-      {wins != null && wins >= TROPHY_WINS ? (
-        <svg className="draft-trophy" viewBox="0 0 16 16" role="img" aria-label={`${TROPHY_WINS}-win draft`}>
+      {wins != null && wins >= target ? (
+        <svg className="draft-trophy" viewBox="0 0 16 16" role="img" aria-label={`${target}-win draft`}>
           <path d="M4.6 1.8h6.8v3.6a3.4 3.4 0 0 1-6.8 0V1.8Z" />
           <path
             d="M4.6 3.1H2.3v1.3a3 3 0 0 0 2.6 2.97M11.4 3.1h2.3v1.3a3 3 0 0 1-2.6 2.97"

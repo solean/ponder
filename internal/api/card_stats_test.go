@@ -27,10 +27,17 @@ func TestSeventeenLandsFormat(t *testing.T) {
 		{"TradDraft_FRA_20260929", "FRA", "TradDraft"},
 		{"FIN_Quick_Draft", "FIN", "QuickDraft"},
 		{"PickTwoDraft_FRA_20261001", "FRA", "PickTwoDraft"},
+		{"CubeDraft_Power", "Cube - Powered", "PremierDraft"},
+		{"CubeDraft_Powered_20261215", "Cube - Powered", "PremierDraft"},
+		{"CubeDraft_PowerTraditional_20261215", "Cube - Powered", "TradDraft"},
+		{"CubeDraft_PoweredTraditional", "Cube - Powered", "TradDraft"},
 		// Formats without comparable draft ratings must not borrow another format's.
 		{"BotDraft_FRA_20260929", "", ""},
 		{"PremierSealed_FRA_20260929", "", ""},
 		{"CubeDraft_20260929", "", ""},
+		{"CubeDraft_Arena_20261215", "", ""},
+		{"CubeDraft_Powered_PickTwo_20261215", "", ""},
+		{"CubeDraft_Power_Qualifier", "", ""},
 		{"Ladder", "", ""},
 	}
 	for _, tc := range cases {
@@ -222,5 +229,21 @@ func TestCardStatsFollowsSettings(t *testing.T) {
 	}
 	if len(requested) != 3 || strings.Contains(requested[2], "user_group") {
 		t.Fatalf("requested %v", requested)
+	}
+
+	// Arena's two names for Powered Cube share a snapshot. The API and
+	// source link both need the full 17Lands expansion, including spaces.
+	requested = nil
+	body = get("CubeDraft_Power")
+	if body.Status != model.CardStatsStatusOK || len(body.Cards) != 1 || body.Cards[0].ArenaID != 101 ||
+		body.SourceURL != "https://www.17lands.com/card_data?expansion=Cube+-+Powered&format=PremierDraft" {
+		t.Fatalf("powered cube ratings: %+v", body)
+	}
+	get("CubeDraft_Powered_20261215")
+	if len(requested) != 1 || requested[0] != "event_type=PremierDraft&expansion=Cube+-+Powered&time_period=ALL_TIME" {
+		t.Fatalf("powered cube requests: %v", requested)
+	}
+	if body := get("CubeDraft_PowerTraditional"); body.Format != "TradDraft" || len(requested) != 2 {
+		t.Fatalf("traditional cube ratings: %+v after %v", body, requested)
 	}
 }

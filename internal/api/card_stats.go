@@ -46,6 +46,18 @@ var seventeenLandsEventTypes = map[string]string{
 func seventeenLandsFormat(eventName string) (expansion, eventType string, ok bool) {
 	expansion = model.LimitedSetCode(eventName)
 	if expansion == "" {
+		// Arena names the cube instead of supplying a set code. Match the
+		// whole name except for an optional date so variants like Pick Two
+		// never inherit Premier ratings.
+		if i := strings.LastIndexByte(eventName, '_'); i >= 0 && eventDateToken(eventName[i+1:]) {
+			eventName = eventName[:i]
+		}
+		switch strings.ToLower(eventName) {
+		case "cubedraft_power", "cubedraft_powered":
+			return "Cube - Powered", "PremierDraft", true
+		case "cubedraft_powertraditional", "cubedraft_poweredtraditional":
+			return "Cube - Powered", "TradDraft", true
+		}
 		return "", "", false
 	}
 	var kind strings.Builder

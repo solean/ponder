@@ -119,8 +119,9 @@ provider.
 
 ## 17Lands draft ratings
 
-Draft reports show 17Lands card ratings for Premier, Traditional, Quick, and
-Pick Two drafts. Under **Settings → Draft Ratings** you can limit ratings to
+The draft overlay and reports show 17Lands card ratings for Premier,
+Traditional, Quick, and Pick Two drafts. Powered Cube supports Premier and
+Traditional ratings. Under **Settings → Draft Ratings** you can limit ratings to
 17Lands' top, middle, or bottom player group, or pin a single event type for
 every draft. Ratings are fetched at most once a day per set and format and
 then cached, so they still show when you're offline.

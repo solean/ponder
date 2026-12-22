@@ -19,6 +19,7 @@ import (
 const (
 	seventeenLandsCardDataURL = "https://www.17lands.com/api/card_data"
 	seventeenLandsCardPageURL = "https://www.17lands.com/card_data"
+	poweredCubeExpansion      = "Cube - Powered"
 	// Ratings move slowly once a format settles; one fetch per set and
 	// format per day keeps load on 17Lands negligible.
 	cardStatsTTL = 24 * time.Hour
@@ -54,9 +55,9 @@ func seventeenLandsFormat(eventName string) (expansion, eventType string, ok boo
 		}
 		switch strings.ToLower(eventName) {
 		case "cubedraft_power", "cubedraft_powered":
-			return "Cube - Powered", "PremierDraft", true
+			return poweredCubeExpansion, "PremierDraft", true
 		case "cubedraft_powertraditional", "cubedraft_poweredtraditional":
-			return "Cube - Powered", "TradDraft", true
+			return poweredCubeExpansion, "TradDraft", true
 		}
 		return "", "", false
 	}
@@ -152,16 +153,21 @@ func (s *Server) handleCardStats(w http.ResponseWriter, r *http.Request) {
 	if cards == nil {
 		cards = []model.CardStat{}
 	}
+	var aliases map[int64]int64
+	if expansion == poweredCubeExpansion {
+		aliases = cubePrintingAliases(r.Context(), cards)
+	}
 	writeJSON(w, http.StatusOK, model.CardStatsResponse{
-		Status:         model.CardStatsStatusOK,
-		Expansion:      expansion,
-		Format:         eventType,
-		UserGroup:      userGroup,
-		FetchedAt:      snapshot.FetchedAt.UTC().Format(time.RFC3339),
-		Stale:          stale,
-		SourceURL:      seventeenLandsPageURL(expansion, eventType, userGroup),
-		MeanGIHWinRate: meanGIHWinRate(cards),
-		Cards:          cards,
+		Status:          model.CardStatsStatusOK,
+		PrintingAliases: aliases,
+		Expansion:       expansion,
+		Format:          eventType,
+		UserGroup:       userGroup,
+		FetchedAt:       snapshot.FetchedAt.UTC().Format(time.RFC3339),
+		Stale:           stale,
+		SourceURL:       seventeenLandsPageURL(expansion, eventType, userGroup),
+		MeanGIHWinRate:  meanGIHWinRate(cards),
+		Cards:           cards,
 	})
 }
 

@@ -1,9 +1,10 @@
-import { scrubberTurnLabel, selectScrubberLabels } from "../../lib/replay/scrubberLabels";
+import { scrubberRoundLabel, selectScrubberLabels } from "../../lib/replay/scrubberLabels";
 import { ReplayEventDetails, replayExpandableDetails } from "./ReplayEventDetails";
 import { replayTapFolds } from "../../lib/replay/tapFolds";
 import { replayFrameMatches, type ReplayCategory } from "../../lib/replay/navigation";
 import { Select, type SelectOption } from "../Select";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { REPLAY_PHASES, replayActiveSide, replayPhaseKey, replayTurnChipLabel } from "../../lib/replay/turnBand";
 import {
   buildReplayBeat,
   replayFrameMomentLabel,
@@ -176,7 +177,7 @@ export function MatchReplayScrubber({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const [labelPositions, setLabelPositions] = useState<Map<number, number>>(new Map());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const track = trackRef.current;
     const labels = labelsRef.current;
     if (!track || !labels) return;
@@ -314,6 +315,23 @@ export function MatchReplayScrubber({
           preserveAspectRatio="none"
           aria-hidden="true"
         >
+          {turnBoundaries.map((boundary, boundaryIndex) => {
+            const next = turnBoundaries[boundaryIndex + 1];
+            const x1 = xOf(boundary.firstIndex);
+            const x2 = next ? xOf(next.firstIndex) : SCRUBBER_VIEW_W;
+            const side = replayActiveSide(boundary.turnKey, playDraw);
+            const parity = boundary.turnKey > 0 && boundary.turnKey % 2 === 0 ? "is-even" : "is-odd";
+            return (
+              <rect
+                key={`band-${boundary.turnKey}-${boundary.firstIndex}`}
+                className={`match-replay-scrubber-band is-${side ?? "neutral"} ${parity} ${index >= boundary.firstIndex && index <= boundary.lastIndex ? "is-current" : ""}`}
+                x={x1}
+                y={0}
+                width={Math.max(0, x2 - x1)}
+                height={SCRUBBER_VIEW_H}
+              />
+            );
+          })}
           {turnBoundaries.map((boundary) => (
             <line
               key={`turn-${boundary.turnKey}-${boundary.firstIndex}`}
@@ -354,15 +372,15 @@ export function MatchReplayScrubber({
           ) : null}
         </svg>
 
-        <div ref={labelsRef} className="match-replay-scrubber-turn-labels" title={!playDraw ? "a/b: first/second player turn in each round; starting player unknown" : undefined} aria-hidden="true">
-          {turnBoundaries.map((boundary) => (
+        <div ref={labelsRef} className="match-replay-scrubber-turn-labels" aria-hidden="true">
+          {turnBoundaries.filter((boundary, i) => i === 0 || Math.ceil(boundary.turnKey / 2) !== Math.ceil((turnBoundaries[i - 1]?.turnKey ?? 0) / 2)).map((boundary) => (
             <span
               key={`turn-label-${boundary.turnKey}-${boundary.firstIndex}`}
               className="match-replay-scrubber-turn-label"
               data-index={boundary.firstIndex}
               style={{ left: labelPositions.get(boundary.firstIndex) ?? 0, visibility: labelPositions.has(boundary.firstIndex) ? "visible" : "hidden" }}
             >
-              {scrubberTurnLabel(boundary.turnKey, playDraw)}
+              {scrubberRoundLabel(boundary.turnKey)}
             </span>
           ))}
         </div>
@@ -406,11 +424,21 @@ export function MatchReplayScrubber({
 
       {lifeSeries ? (
         <div className="match-replay-scrubber-legend" aria-hidden="true">
+          {playDraw ? (
+            <>
+              <span className="match-replay-scrubber-legend-item is-band is-self">
+                <span className="match-replay-scrubber-legend-swatch" /> Your turn
+              </span>
+              <span className="match-replay-scrubber-legend-item is-band is-opponent">
+                <span className="match-replay-scrubber-legend-swatch" /> Opponent's turn
+              </span>
+            </>
+          ) : null}
           <span className="match-replay-scrubber-legend-item is-self">
-            <span className="match-replay-scrubber-legend-swatch" /> You
+            <span className="match-replay-scrubber-legend-swatch" /> Your life
           </span>
           <span className="match-replay-scrubber-legend-item is-opponent">
-            <span className="match-replay-scrubber-legend-swatch" /> Opponent
+            <span className="match-replay-scrubber-legend-swatch" /> Opponent's life
           </span>
           {tickKinds?.includes("spell") ? (
             <span className="match-replay-scrubber-legend-item is-tick is-spell">
@@ -469,21 +497,44 @@ export function MatchReplaySpeedControl({
 
 export function MatchReplayHud({
   currentFrame,
-  stepNumber,
-  stepCount,
   beat,
+  playDraw,
+  aside,
 }: {
   currentFrame: MatchReplayFrame;
-  stepNumber: number;
-  stepCount: number;
   beat: ReplayBeat;
+  playDraw?: "play" | "draw" | "";
+  /** The stack, or the game result on the last step: the band's right end. */
+  aside?: ReactNode;
 }) {
+  const activeSide = replayActiveSide(currentFrame.turnNumber, playDraw);
+  const phase = replayPhaseKey(currentFrame.phase);
+  const hasTurn = typeof currentFrame.turnNumber === "number" && currentFrame.turnNumber > 0;
   return (
     <section className="match-replay-hud" aria-label="Replay status">
-      <span className="match-replay-hud-moment">
-        {replayFrameMomentLabel(currentFrame)}
-      </span>
-      <p className="match-replay-hud-headline">
+      <div className="match-replay-hud-turn">
+        <span
+          className={`match-replay-hud-chip is-${activeSide ?? "neutral"}`}
+          title={replayFrameMomentLabel(currentFrame)}
+        >
+          {replayTurnChipLabel(currentFrame.turnNumber, playDraw)}
+        </span>
+        {hasTurn ? (
+          <ol className="match-replay-phase-track" aria-label="Phase">
+            {REPLAY_PHASES.map((entry) => (
+              <li
+                key={entry.key}
+                className={entry.key === phase ? "is-current" : undefined}
+                aria-current={entry.key === phase ? "step" : undefined}
+                title={entry.name}
+              >
+                {entry.label}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
+      <p className="match-replay-hud-headline" title={beat.note ? `${beat.text} — ${beat.note}` : beat.text}>
         {beat.text}
         {beat.note ? (
           <span className="match-replay-hud-headline-note">
@@ -492,9 +543,7 @@ export function MatchReplayHud({
           </span>
         ) : null}
       </p>
-      <span className="match-replay-hud-step">
-        Step {stepNumber} / {stepCount}
-      </span>
+      <div className="match-replay-hud-aside">{aside}</div>
     </section>
   );
 }
@@ -553,12 +602,12 @@ export function MatchReplayMoveList({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
-  // Deferred a frame: expanding the panel (and the arena reflow that follows a
-  // width change) settles after commit, so measuring immediately would align
-  // against a stale box and leave the current beat out of view.
-  useEffect(() => {
+  // Aligned before paint, so the log never shows its top first, and again a
+  // frame later: expanding the panel (and the arena reflow that follows a
+  // width change) settles after commit and can move the current beat.
+  useLayoutEffect(() => {
     if (collapsed) return;
-    const frame = requestAnimationFrame(() => {
+    const align = () => {
       const scrollElement = scrollRef.current;
       const activeElement = activeRef.current;
       if (!scrollElement || !activeElement) return;
@@ -570,7 +619,9 @@ export function MatchReplayMoveList({
       } else if (activeRect.bottom > scrollRect.bottom) {
         scrollElement.scrollTop += activeRect.bottom - scrollRect.bottom;
       }
-    });
+    };
+    align();
+    const frame = requestAnimationFrame(align);
     return () => cancelAnimationFrame(frame);
   }, [currentIndex, collapsed]);
 
@@ -580,6 +631,22 @@ export function MatchReplayMoveList({
       aria-label="Play-by-play"
     >
       <div className="match-replay-movelist-bar">
+        <div className="match-replay-movelist-head">
+          <h4 className="match-replay-movelist-title-text">Play-by-play</h4>
+          <button
+            type="button"
+            className="match-replay-movelist-title"
+            aria-expanded={!collapsed}
+            aria-controls={scrollId}
+            aria-label="Hide play-by-play"
+            title="Hide play-by-play (L)"
+            onClick={onToggleCollapsed}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M4 2.5 7.5 6 4 9.5" />
+            </svg>
+          </button>
+        </div>
         <div className="match-replay-filters" hidden={collapsed}>
           <input type="search" aria-label="Search replay cards" placeholder="Search cards…" value={query} onChange={event => setQuery(event.target.value)} />
           <Select<ReplayCategory>
@@ -589,19 +656,6 @@ export function MatchReplayMoveList({
             onChange={setCategory}
           />
         </div>
-        <button
-          type="button"
-          className="match-replay-movelist-title"
-          aria-expanded={!collapsed}
-          aria-controls={scrollId}
-          title={collapsed ? "Expand play-by-play" : "Minimize play-by-play"}
-          onClick={onToggleCollapsed}
-        >
-          <span className="match-replay-movelist-title-text">Play-by-play</span>
-          <span className="match-replay-movelist-title-toggle" aria-hidden="true">
-            {collapsed ? "+" : "–"}
-          </span>
-        </button>
       </div>
       {isFiltered && !collapsed ? (
         <p className="match-replay-filter-status">

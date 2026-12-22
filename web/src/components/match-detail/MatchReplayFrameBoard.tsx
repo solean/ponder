@@ -67,11 +67,11 @@ export function MatchReplayFrameBoard({
   frames,
   gameSummary,
   previewByCardID,
-  gameTabs,
   recordingNotice,
+  opponentName,
 }: {
-  /** Game selector, shown at the start of the playback bar. */
-  gameTabs?: ReactNode;
+  /** Opponent's screen name, shown in their player panel. */
+  opponentName?: string;
   /** Recording coverage line, shown at the end of the playback bar. */
   recordingNotice?: ReactNode;
   gameNumber: number;
@@ -113,6 +113,11 @@ export function MatchReplayFrameBoard({
     false,
   );
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  // A game opens still: life changes animate only once you move from the step
+  // it opened on.
+  const [openedAtIndex] = useState(safeSelectedFrameIndex);
+  const [hasStepped, setHasStepped] = useState(false);
+  if (!hasStepped && safeSelectedFrameIndex !== openedAtIndex) setHasStepped(true);
   const replayCardShellsRef = useRef(new Map<number, HTMLElement>());
 
   const currentFrame = frames[safeSelectedFrameIndex] ?? null;
@@ -209,6 +214,10 @@ export function MatchReplayFrameBoard({
     const connections: ReplayBoardConnection[] = [];
     const relationshipLabelsByObjectId = new Map<number, string[]>();
     const targetedPlayerSides = new Set<"self" | "opponent">();
+    // Targeted permanents get a ring and a tag; the arrows themselves only
+    // draw while the spell or one of its targets is hovered, so they never
+    // cross the board on their own.
+    const targetedInstanceIDs = new Set<number>();
     const attackSummaries = new Map<
       "self" | "opponent",
       { attackers: number; power: number }
@@ -225,10 +234,12 @@ export function MatchReplayFrameBoard({
       }
       for (const target of targets) {
         if (target.playerSide) targetedPlayerSides.add(target.playerSide);
+        else targetedInstanceIDs.add(target.connectionId);
         connections.push({
           kind: "spellTarget",
           sourceId,
           targetId: target.connectionId,
+          hiddenUnlessFocused: true,
         });
       }
     }
@@ -241,10 +252,12 @@ export function MatchReplayFrameBoard({
           continue;
         for (const target of event.targets) {
           if (target.playerSide) targetedPlayerSides.add(target.playerSide);
+          else targetedInstanceIDs.add(target.connectionId);
           connections.push({
             kind: "abilityTarget",
             sourceId: event.sourceId,
             targetId: target.connectionId,
+            hiddenUnlessFocused: true,
           });
         }
       }
@@ -334,6 +347,7 @@ export function MatchReplayFrameBoard({
       connections,
       relationshipLabelsByObjectId,
       targetedPlayerSides,
+      targetedInstanceIDs,
       attackSummaries,
     };
   }, [
@@ -512,6 +526,7 @@ export function MatchReplayFrameBoard({
     onTogglePlay: togglePlay,
     onFirst: goToFirstStep,
     onLast: goToLastStep,
+    onToggleLog: () => setMoveListCollapsed((value) => !value),
   });
 
   useEffect(() => {
@@ -556,8 +571,44 @@ export function MatchReplayFrameBoard({
     );
   }
 
+  const isLastStep = safeSelectedFrameIndex === lastFrameIndex;
+  const bandAside = (
+    <>
+      <MatchReplayStack
+        frame={currentFrame}
+        targetsBySourceId={targetsBySourceId}
+        previewByCardID={previewByCardID}
+        highlightedInstanceIDs={changedInstanceIDs}
+        onRegisterCardShell={registerCardShell}
+        connectionHighlightedInstanceIDs={overlayHighlightedInstanceIDs}
+        connectionInteractiveInstanceIDs={overlayInteractiveInstanceIDs}
+        onConnectionFocusChange={setFocusedConnectionInstanceId}
+      />
+      {isLastStep && gameSummary ? (
+        <div className="match-replay-hud-result">
+          <ResultPill result={gameSummary.result} />
+          <span>{gameSummary.detail}</span>
+        </div>
+      ) : null}
+    </>
+  );
+  const battlefieldProps = {
+    objects: currentObjects,
+    previewByCardID,
+    highlightedInstanceIDs: changedInstanceIDs,
+    onRegisterCardShell: registerCardShell,
+    connectionHighlightedInstanceIDs: overlayHighlightedInstanceIDs,
+    connectionInteractiveInstanceIDs: overlayInteractiveInstanceIDs,
+    onConnectionFocusChange: setFocusedConnectionInstanceId,
+    linkedExileObjectsByParentId,
+    relationshipLabelsByObjectId: relationshipPresentation.relationshipLabelsByObjectId,
+    targetedInstanceIDs: relationshipPresentation.targetedInstanceIDs,
+  };
+
   return (
-    <article className="match-replay-game is-board-first">
+    <article
+      className={`match-replay-game is-board-first ${hasStepped ? "" : "is-just-opened"}`}
+    >
       <div
         className={`match-replay-canvas is-arena ${
           moveListCollapsed ? "is-movelist-collapsed" : ""
@@ -571,10 +622,11 @@ export function MatchReplayFrameBoard({
             focusedInstanceId={focusedConnectionInstanceId}
           />
 
-          <div className="match-replay-arena-top">
+          <div className="match-replay-half is-opponent">
             <MatchReplayFrameSideSummary
               previewByCardID={previewByCardID}
               side="opponent"
+              playerName={opponentName}
               objects={currentObjects}
               lifeTotal={currentFrame.opponentLifeTotal}
               lifeDelta={replayLifeDelta(previousFrame, currentFrame, "opponent")}
@@ -590,102 +642,63 @@ export function MatchReplayFrameBoard({
                 "opponent",
               )}
             />
-            <div className="match-replay-arena-stack">
-              <MatchReplayStack
-                frame={currentFrame}
-                targetsBySourceId={targetsBySourceId}
-                previewByCardID={previewByCardID}
-                highlightedInstanceIDs={changedInstanceIDs}
-                onRegisterCardShell={registerCardShell}
-                connectionHighlightedInstanceIDs={overlayHighlightedInstanceIDs}
-                connectionInteractiveInstanceIDs={overlayInteractiveInstanceIDs}
-                onConnectionFocusChange={setFocusedConnectionInstanceId}
-              />
-            </div>
+            <MatchReplayFrameBattlefield side="opponent" {...battlefieldProps} />
           </div>
-
-          <MatchReplayFrameBattlefield
-            side="opponent"
-            objects={currentObjects}
-            previewByCardID={previewByCardID}
-            highlightedInstanceIDs={changedInstanceIDs}
-            onRegisterCardShell={registerCardShell}
-            connectionHighlightedInstanceIDs={overlayHighlightedInstanceIDs}
-            connectionInteractiveInstanceIDs={overlayInteractiveInstanceIDs}
-            onConnectionFocusChange={setFocusedConnectionInstanceId}
-            linkedExileObjectsByParentId={linkedExileObjectsByParentId}
-            relationshipLabelsByObjectId={
-              relationshipPresentation.relationshipLabelsByObjectId
-            }
-          />
 
           <MatchReplayHud
             currentFrame={currentFrame}
-            stepNumber={safeSelectedFrameIndex + 1}
-            stepCount={frames.length}
             beat={currentBeat}
+            playDraw={playDraw}
+            aside={bandAside}
           />
 
-          <MatchReplayFrameBattlefield
-            side="self"
-            objects={currentObjects}
-            previewByCardID={previewByCardID}
-            highlightedInstanceIDs={changedInstanceIDs}
-            onRegisterCardShell={registerCardShell}
-            connectionHighlightedInstanceIDs={overlayHighlightedInstanceIDs}
-            connectionInteractiveInstanceIDs={overlayInteractiveInstanceIDs}
-            onConnectionFocusChange={setFocusedConnectionInstanceId}
-            linkedExileObjectsByParentId={linkedExileObjectsByParentId}
-            relationshipLabelsByObjectId={
-              relationshipPresentation.relationshipLabelsByObjectId
-            }
-          />
-
-          <MatchReplayFrameSideSummary
-            previewByCardID={previewByCardID}
-            side="self"
-            objects={currentObjects}
-            lifeTotal={currentFrame.selfLifeTotal}
-            lifeDelta={replayLifeDelta(previousFrame, currentFrame, "self")}
-            lifeFlashKey={currentFrame.id}
-            variant="rail"
-            onOpenZone={openZone}
-            endpointId={replayPlayerConnectionId("self")}
-            onRegisterEndpoint={registerCardShell}
-            attackSummary={
-              relationshipPresentation.attackSummaries.get("self") ?? null
-            }
-            relationshipTargeted={relationshipPresentation.targetedPlayerSides.has(
-              "self",
-            )}
-          />
-
-          <MatchReplayHand
-            objects={currentObjects}
-            previewByCardID={previewByCardID}
-            highlightedInstanceIDs={changedInstanceIDs}
-          />
+          <div className="match-replay-half is-self">
+            <MatchReplayFrameSideSummary
+              previewByCardID={previewByCardID}
+              side="self"
+              objects={currentObjects}
+              lifeTotal={currentFrame.selfLifeTotal}
+              lifeDelta={replayLifeDelta(previousFrame, currentFrame, "self")}
+              lifeFlashKey={currentFrame.id}
+              variant="rail"
+              onOpenZone={openZone}
+              endpointId={replayPlayerConnectionId("self")}
+              onRegisterEndpoint={registerCardShell}
+              attackSummary={
+                relationshipPresentation.attackSummaries.get("self") ?? null
+              }
+              relationshipTargeted={relationshipPresentation.targetedPlayerSides.has(
+                "self",
+              )}
+            />
+            <MatchReplayFrameBattlefield side="self" {...battlefieldProps} />
+            <MatchReplayHand
+              objects={currentObjects}
+              previewByCardID={previewByCardID}
+              highlightedInstanceIDs={changedInstanceIDs}
+            />
+          </div>
         </div>
 
-        <MatchReplayMoveList
-          frames={frames}
-          playDraw={playDraw}
-          relationships={relationships}
-          turnBoundaries={turnBoundaries}
-          currentIndex={safeSelectedFrameIndex}
-          collapsed={moveListCollapsed}
-          onToggleCollapsed={() => setMoveListCollapsed((value) => !value)}
-          onSeek={(nextIndex) => {
-            setIsPlaying(false);
-            setSelectedFrameIndex(nextIndex);
-          }}
-        />
+        {moveListCollapsed ? null : (
+          <MatchReplayMoveList
+            frames={frames}
+            playDraw={playDraw}
+            relationships={relationships}
+            turnBoundaries={turnBoundaries}
+            currentIndex={safeSelectedFrameIndex}
+            collapsed={false}
+            onToggleCollapsed={() => setMoveListCollapsed(true)}
+            onSeek={(nextIndex) => {
+              setIsPlaying(false);
+              setSelectedFrameIndex(nextIndex);
+            }}
+          />
+        )}
       </div>
-
 
       <div className="match-replay-command-deck">
         <div className="match-replay-playbar">
-          {gameTabs}
           <div
             className="match-replay-button-row"
             role="group"
@@ -722,11 +735,10 @@ export function MatchReplayFrameBoard({
               onClick={togglePlay}
               aria-pressed={isPlaying}
               disabled={!canPlay}
+              title={`${playLabel} (Space)`}
             >
+              <PlayGlyph label={playLabel} />
               <span>{playLabel}</span>
-              <kbd className="match-replay-button-shortcut" aria-hidden="true">
-                Space
-              </kbd>
             </button>
             <button
               type="button"
@@ -756,19 +768,21 @@ export function MatchReplayFrameBoard({
           </div>
 
           <MatchReplaySpeedControl speed={speed} onSelectSpeed={setSpeed} />
-          <label className="match-replay-decision-mode" title="Step and play through key events only, skipping taps, untaps and other routine steps"><input type="checkbox" checked={decisionMode} onChange={event => setDecisionMode(event.target.checked)} /> Key events</label>
-          <div className="match-replay-head">
-            <div className="match-replay-head-copy">
-              <h4>Game {gameNumber}</h4>
-              {gameSummary ? (
-                <div className="match-replay-result">
-                  <ResultPill result={gameSummary.result} />
-                  <p className="match-replay-result-copy">{gameSummary.detail}</p>
-                </div>
-              ) : null}
-            </div>
-          </div>
+          <label className="match-replay-decision-mode" title="Step and play through key events only, skipping taps, untaps and other routine steps"><input type="checkbox" checked={decisionMode} onChange={event => setDecisionMode(event.target.checked)} /> Key events only</label>
+          <span className="match-replay-playbar-spacer" aria-hidden="true" />
           {recordingNotice}
+          <span className="match-replay-step-count" aria-live="off">
+            Step <strong>{safeSelectedFrameIndex + 1}</strong> / {frames.length}
+          </span>
+          <button
+            type="button"
+            className={`match-replay-log-toggle ${moveListCollapsed ? "" : "is-active"}`}
+            aria-pressed={!moveListCollapsed}
+            title={`${moveListCollapsed ? "Show" : "Hide"} play-by-play (L)`}
+            onClick={() => setMoveListCollapsed((value) => !value)}
+          >
+            Log
+          </button>
         </div>
 
         <div className="match-replay-track-panel">
@@ -796,5 +810,30 @@ export function MatchReplayFrameBoard({
         onClose={closeZone}
       />
     </article>
+  );
+}
+
+/** Play, pause and replay icons for the primary transport button. */
+function PlayGlyph({ label }: { label: string }) {
+  if (label === "Pause") {
+    return (
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <rect x="3" y="2" width="2.6" height="10" />
+        <rect x="8.4" y="2" width="2.6" height="10" />
+      </svg>
+    );
+  }
+  if (label === "Replay") {
+    return (
+      <svg viewBox="0 0 14 14" aria-hidden="true" className="is-stroke">
+        <path d="M2.6 7a4.4 4.4 0 1 0 1.3-3.1" />
+        <path d="M3.4 1.6v2.6H6" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M3.5 1.8 12 7l-8.5 5.2Z" />
+    </svg>
   );
 }

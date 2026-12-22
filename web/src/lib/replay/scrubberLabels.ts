@@ -18,3 +18,7 @@ export function scrubberTurnLabel(turn: number, playDraw?: "play" | "draw" | "")
   }
   return turn > 0 ? `T${Math.ceil(turn / 2)}${turn % 2 ? "a" : "b"}` : "Pre";
 }
+/** Round number for a timeline turn band: both players' turns share it. */
+export function scrubberRoundLabel(turn: number): string {
+  return turn > 0 ? String(Math.ceil(turn / 2)) : "Pre";
+}

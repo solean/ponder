@@ -195,35 +195,35 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f4ece1;
-  --bg-mid: #eddccb;
-  --bg-end: #e2ccb5;
-  --bg-orb-a: rgba(255, 170, 92, 0.08);
-  --bg-orb-b: rgba(214, 109, 28, 0.05);
-  --veil-orb: rgba(196, 92, 24, 0.05);
-  --veil-line: rgba(196, 92, 24, 0.02);
-  --grid-line: rgba(140, 62, 8, 0.04);
+  --bg: #fdfcfb;
+  --bg-mid: #fbfaf8;
+  --bg-end: #f7f5f2;
+  --bg-orb-a: rgba(189, 75, 0, 0.025);
+  --bg-orb-b: transparent;
+  --veil-orb: transparent;
+  --veil-line: transparent;
+  --grid-line: rgba(58, 40, 28, 0.022);
 
-  --surface: rgba(252, 247, 241, 0.88);
-  --surface-strong: rgba(247, 239, 230, 0.96);
-  --surface-faint: rgba(242, 232, 222, 0.92);
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-strong: #ffffff;
+  --surface-faint: #f8f6f3;
 
-  --line: rgba(140, 62, 8, 0.14);
-  --line-strong: rgba(140, 62, 8, 0.28);
+  --line: rgba(58, 40, 28, 0.12);
+  --line-strong: rgba(58, 40, 28, 0.24);
 
-  --text: #24150b;
-  --muted: #775844;
-  --muted-strong: #5c402d;
+  --text: #211a16;
+  --muted: #70645c;
+  --muted-strong: #51463f;
 
   --side-self: #3f5fcf;
   --side-opponent: #b8457a;
   --win: #2e7d32;
   --loss: #c62828;
-  --accent: #c55a11;
-  --accent-strong: #a34407;
-  --accent-contrast: #fff6ec;
-  --accent-soft: rgba(197, 90, 17, 0.1);
-  --accent-glow: rgba(197, 90, 17, 0.15);
+  --accent: #bd4b00;
+  --accent-strong: #9c3d00;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(189, 75, 0, 0.08);
+  --accent-glow: rgba(189, 75, 0, 0.15);
   --combat-attack-border: rgba(198, 40, 40, 0.58);
   --combat-attack-glow: rgba(198, 40, 40, 0.16);
   --combat-attack-inset: rgba(198, 40, 40, 0.22);
@@ -244,26 +244,26 @@
   --summoning-sick-text: #26356f;
   --summoning-sick-glow: rgba(69, 86, 161, 0.2);
 
-  --link: #9c4100;
-  --link-hover: #6e2500;
-  --link-hover-border: rgba(110, 37, 0, 0.35);
-  --text-soft: #2c190c;
-  --kicker: #835c40;
+  --link: #a84300;
+  --link-hover: #7a2f00;
+  --link-hover-border: rgba(122, 47, 0, 0.35);
+  --text-soft: #2a211c;
+  --kicker: #7a6455;
 
-  --tabs-bg: rgba(248, 240, 232, 0.8);
-  --tab-hover-border: rgba(140, 62, 8, 0.2);
-  --tab-active-border: rgba(197, 90, 17, 0.6);
-  --tab-active-bg-a: rgba(197, 90, 17, 0.1);
-  --tab-active-bg-b: rgba(140, 62, 8, 0.08);
+  --tabs-bg: rgba(255, 255, 255, 0.86);
+  --tab-hover-border: rgba(58, 40, 28, 0.2);
+  --tab-active-border: rgba(189, 75, 0, 0.55);
+  --tab-active-bg-a: rgba(189, 75, 0, 0.07);
+  --tab-active-bg-b: rgba(189, 75, 0, 0.05);
   --tab-active-shine: rgba(255, 255, 255, 0.58);
 
-  --shell-frame: rgba(197, 90, 17, 0.15);
+  --shell-frame: rgba(58, 40, 28, 0.1);
 
-  --corner-mark: rgba(197, 90, 17, 0.3);
+  --corner-mark: rgba(189, 75, 0, 0.32);
   --card-inner-border: rgba(255, 255, 255, 0.5);
   --deck-curve-card-border: #000;
   --deck-curve-card-inner-border: rgba(0, 0, 0, 0.28);
-  --card-accent-glow: rgba(197, 90, 17, 0.08);
+  --card-accent-glow: rgba(189, 75, 0, 0.05);
 
   --metric-positive-corner: rgba(46, 125, 50, 0.35);
   --metric-positive-border: rgba(46, 125, 50, 0.48);
@@ -271,20 +271,20 @@
   --metric-negative-corner: rgba(198, 40, 40, 0.32);
   --metric-negative-border: rgba(198, 40, 40, 0.44);
   --metric-negative-text: #8e1b1b;
-  --metric-neutral-corner: rgba(124, 93, 68, 0.24);
-  --metric-neutral-border: rgba(124, 93, 68, 0.36);
-  --metric-neutral-text: #624734;
+  --metric-neutral-corner: rgba(58, 40, 28, 0.2);
+  --metric-neutral-border: rgba(58, 40, 28, 0.28);
+  --metric-neutral-text: #51463f;
 
-  --panel-inner-a: rgba(243, 234, 225, 0.95);
-  --panel-inner-b: rgba(238, 228, 218, 0.97);
+  --panel-inner-a: #ffffff;
+  --panel-inner-b: #fdfcfb;
 
-  --list-bg-a: rgba(242, 232, 222, 0.68);
-  --list-bg-b: rgba(236, 226, 216, 0.82);
-  --list-hover-border: rgba(197, 90, 17, 0.24);
-  --list-hover-bg-a: rgba(240, 230, 220, 0.92);
-  --list-hover-bg-b: rgba(234, 223, 212, 0.96);
+  --list-bg-a: #ffffff;
+  --list-bg-b: #fdfcfb;
+  --list-hover-border: rgba(189, 75, 0, 0.28);
+  --list-hover-bg-a: #fdfaf7;
+  --list-hover-bg-b: #fcf6f2;
 
-  --pill-bg: rgba(243, 236, 228, 0.88);
+  --pill-bg: #f8f6f3;
   --pill-win-border: rgba(46, 125, 50, 0.5);
   --pill-win-text: #1b5e20;
   --pill-win-bg: rgba(46, 125, 50, 0.08);
@@ -292,35 +292,40 @@
   --pill-loss-text: #b71c1c;
   --pill-loss-bg: rgba(198, 40, 40, 0.08);
 
-  --table-wrap-border: rgba(140, 62, 8, 0.12);
-  --table-row-border: rgba(140, 62, 8, 0.1);
-  --table-head-text: #6d4d38;
-  --table-head-bg-a: rgba(242, 233, 224, 0.98);
-  --table-head-bg-b: rgba(236, 226, 216, 0.98);
-  --table-head-solid: #efe6dc;
-  --table-row-hover: rgba(197, 90, 17, 0.05);
+  --table-wrap-border: rgba(58, 40, 28, 0.12);
+  --table-row-border: rgba(58, 40, 28, 0.09);
+  --table-head-text: #63564d;
+  --table-head-bg-a: #ffffff;
+  --table-head-bg-b: #f8f6f3;
+  --table-head-solid: #f8f6f3;
+  --table-row-hover: rgba(189, 75, 0, 0.04);
 
-  --deck-card-bg-a: rgba(242, 232, 222, 0.82);
-  --deck-card-bg-b: rgba(236, 226, 216, 0.94);
-  --skeleton-base: rgba(140, 62, 8, 0.1);
-  --skeleton-highlight: rgba(197, 90, 17, 0.18);
+  --deck-card-bg-a: #ffffff;
+  --deck-card-bg-b: #fdfcfb;
+  --skeleton-base: rgba(58, 40, 28, 0.07);
+  --skeleton-highlight: rgba(189, 75, 0, 0.12);
 
   --rarity-common: #7d726a;
   --rarity-uncommon: #55788e;
   --rarity-rare: #a8842c;
   --rarity-mythic: #cf4a16;
 
-  --card-trigger-hover: #6e2500;
-  --popover-bg: rgba(250, 243, 236, 0.98);
-  --popover-card-bg: rgba(238, 228, 218, 0.96);
+  --card-trigger-hover: #7a2f00;
+  --popover-bg: #ffffff;
+  --popover-card-bg: #f8f6f3;
 
   --error: #c62828;
-  --focus-ring: #c55a11;
-  --tap-highlight: rgba(197, 90, 17, 0.15);
-  --shadow-lg: 0 18px 36px rgba(20, 8, 0, 0.14);
-  --shadow-md: 0 10px 22px rgba(20, 8, 0, 0.1);
+  --focus-ring: #bd4b00;
+  --tap-highlight: rgba(189, 75, 0, 0.15);
+  --shadow-lg: 0 18px 36px rgba(33, 26, 22, 0.12);
+  --shadow-md: 0 10px 22px rgba(33, 26, 22, 0.07);
 
-  --scan-sweep: rgba(197, 90, 17, 0.02);
+  --scan-sweep: transparent;
+}
+
+/* Scoped to Ember: the block above is also the fallback for the other light schemes. */
+:root[data-theme="light"][data-scheme="ember"] {
+  --table-wrap-bg: #ffffff;
 }
 
 /* ══════════════════════════════════════════
@@ -3303,7 +3308,7 @@ h1 {
   overflow: auto;
   border: 1px solid var(--table-wrap-border);
   border-radius: 3px;
-  background: var(--surface-faint);
+  background: var(--table-wrap-bg, var(--surface-faint));
 }
 
 .data-table {
@@ -10084,7 +10089,7 @@ button.match-replay-zonechip.is-button {
 }
 
 :root[data-theme="light"] {
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238c5a30' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2370645c' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 :root:is([data-scheme="white"], [data-scheme="charcoal"]),

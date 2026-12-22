@@ -86,6 +86,7 @@ function draftNetLabel(draft: DraftSession): string {
 
 function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup: SetLookup }) {
   const rowLink = useRowLink(`/drafts/${draft.id}`);
+  const format = draftSessionType(draft);
   const games = (draft.wins ?? 0) + (draft.losses ?? 0);
   const winRate = games > 0 ? (draft.wins ?? 0) / games : null;
   return (
@@ -96,7 +97,7 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
         </Link>
       </td>
       <td>{formatDraftSessionDate(draft)}</td>
-      <td>{draftSessionType(draft)}</td>
+      <td>{format}</td>
       <td>
         <DraftSessionSet draft={draft} lookup={setLookup} />
       </td>
@@ -114,7 +115,7 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
         {draft.wins == null ? (
           "-"
         ) : (
-          <DraftWins wins={draft.wins} label={`${draft.wins}–${draft.losses ?? 0}`} />
+          <DraftWins format={format} wins={draft.wins} label={`${draft.wins}–${draft.losses ?? 0}`} />
         )}
       </td>
       <td>

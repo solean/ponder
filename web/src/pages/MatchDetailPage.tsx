@@ -236,6 +236,8 @@ function MatchDetailContent() {
             timelineError={timelineQuery.error}
             view={replayView}
             gameTabs={gameTabs}
+            opponentName={match.opponent || undefined}
+            gameResults={new Map((query.data.games ?? []).map((game) => [game.gameNumber, game.result]))}
           />
         </div>
       ) : null}

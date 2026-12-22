@@ -1,10 +1,8 @@
 import { sideboardChangeCardTotal } from "../../lib/replay";
-import type {
-  GameSideboardChanges,
-  SideboardChangeCard,
-} from "../../lib/types";
+import type { GameSideboardChanges, SideboardChangeCard } from "../../lib/types";
 import { CardPreviewName } from "./CardPreviews";
 
+/** One line above the board: what came in and went out before this game. */
 export function MatchSideboardChangesPanel({
   gameNumber,
   changes,
@@ -18,49 +16,25 @@ export function MatchSideboardChangesPanel({
   const cardsOut = changes ? sideboardChangeCardTotal(changes.cardsOut) : 0;
   const hasChanges = cardsIn > 0 || cardsOut > 0;
 
-  const renderCardGroup = (
-    label: "Cards in" | "Cards out",
-    cards: SideboardChangeCard[],
-    total: number,
-  ) => (
-    <section
-      className={`match-sideboard-change-group is-${label === "Cards in" ? "in" : "out"}`}
-      aria-label={`${label}, ${total} card${total === 1 ? "" : "s"}`}
-    >
-      <div className="match-sideboard-change-group-head">
-        <h5>{label}</h5>
-        <span>
-          {total} card{total === 1 ? "" : "s"}
+  const renderCards = (direction: "in" | "out", cards: SideboardChangeCard[]) =>
+    cards.map((card) => (
+      <li key={`${direction}-${card.cardId}`} className={`is-${direction}`}>
+        <span className="match-sideboard-change-quantity">
+          {direction === "in" ? "+" : "−"}
+          {card.quantity}
         </span>
-      </div>
-      <ul>
-        {cards.map((card) => (
-          <li key={card.cardId}>
-            <span className="match-sideboard-change-quantity">
-              {card.quantity}×
-            </span>
-            <CardPreviewName card={card} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+        <CardPreviewName card={card} />
+      </li>
+    ));
 
   return (
     <section
       className={`match-sideboard-changes ${changes ? "is-captured" : "is-unavailable"}`}
       aria-label={`Your sideboard changes for game ${gameNumber}`}
     >
-      <div className="match-sideboard-changes-head">
-        <div>
-          <p className="match-sideboard-changes-label">Your sideboard</p>
-          <h4>Changes for Game {gameNumber}</h4>
-        </div>
-        <p className="match-sideboard-changes-transition">
-          Game {gameNumber - 1} → Game {gameNumber}
-        </p>
-      </div>
-
+      <p className="match-sideboard-changes-label">
+        Sideboard · G{gameNumber - 1} → G{gameNumber}
+      </p>
       {!changes ? (
         <p className="match-sideboard-changes-empty">
           Sideboard data was not captured for this game.
@@ -70,10 +44,13 @@ export function MatchSideboardChangesPanel({
           No sideboard changes were made.
         </p>
       ) : (
-        <div className="match-sideboard-change-grid">
-          {renderCardGroup("Cards in", changes.cardsIn, cardsIn)}
-          {renderCardGroup("Cards out", changes.cardsOut, cardsOut)}
-        </div>
+        <ul
+          className="match-sideboard-change-list"
+          aria-label={`${cardsIn} card${cardsIn === 1 ? "" : "s"} in, ${cardsOut} card${cardsOut === 1 ? "" : "s"} out`}
+        >
+          {renderCards("in", changes.cardsIn)}
+          {renderCards("out", changes.cardsOut)}
+        </ul>
       )}
     </section>
   );

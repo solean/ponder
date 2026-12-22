@@ -731,6 +731,8 @@ type CardStatsResponse struct {
 	// GIH win rate across all cards, weighted by GIH games: the format baseline.
 	MeanGIHWinRate *float64   `json:"meanGihWinRate,omitempty"`
 	Cards          []CardStat `json:"cards"`
+	// Equivalent Arena printing ID → rated ID. Aliases do not count as extra games.
+	PrintingAliases map[int64]int64 `json:"printingAliases,omitempty"`
 }
 
 // ArenaAccount is one MTG Arena account whose data this database holds.

@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +47,38 @@ func TestSeventeenLandsFormat(t *testing.T) {
 		if ok != (tc.eventType != "") || expansion != tc.expansion || eventType != tc.eventType {
 			t.Errorf("%s: got (%q, %q, %v), want (%q, %q)", tc.event, expansion, eventType, ok, tc.expansion, tc.eventType)
 		}
+	}
+}
+
+func TestCubePrintingAliases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.mtga")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if err := raw.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(mtgaRawCardDBEnvVar, path)
+	cards := []model.CardStat{{ArenaID: 95112}, {ArenaID: 11}, {ArenaID: 12}}
+	if got := cubePrintingAliases(t.Context(), cards); len(got) != 0 {
+		t.Fatalf("missing catalog tables returned %v", got)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE Cards (GrpId INTEGER PRIMARY KEY, TitleId INTEGER, IsToken INTEGER DEFAULT 0,
+			IsRebalanced INTEGER, LinkedFaceType INTEGER, AbilityIds TEXT, HiddenAbilityIds TEXT DEFAULT '',
+			OldSchoolManaText TEXT DEFAULT '', Colors TEXT DEFAULT '', Types TEXT DEFAULT '',
+			Subtypes TEXT DEFAULT '', Supertypes TEXT DEFAULT '', Power TEXT DEFAULT '', Toughness TEXT DEFAULT '');
+		INSERT INTO Cards (GrpId,TitleId,IsRebalanced,LinkedFaceType,AbilityIds) VALUES
+			(95112,32535,0,0,'blast'), (38203,32535,0,0,'blast'),
+			(1,32535,1,0,'blast'), (2,32535,0,0,'different'), (3,32535,0,1,'blast'),
+			(11,42,0,0,'same'), (12,42,0,0,'same'), (13,42,0,0,'same');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cubePrintingAliases(t.Context(), cards); !reflect.DeepEqual(got, map[int64]int64{38203: 95112}) {
+		t.Fatalf("unexpected aliases: %v", got)
 	}
 }
 

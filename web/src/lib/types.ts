@@ -74,6 +74,7 @@ export type CardStatsResponse = {
   stale?: boolean;
   sourceUrl?: string;
   meanGihWinRate?: number;
+  printingAliases?: Record<string, number>;
   cards: CardStat[];
 };
 

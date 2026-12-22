@@ -11767,9 +11767,7 @@ button.match-replay-zonechip.is-button {
   font-size: var(--text-sm);
 }
 
-.economy-metric .metric-value,
-.economy-inventory-list dd,
-.economy-history-table td {
+.economy-metric .metric-value {
   font-variant-numeric: tabular-nums;
 }
 
@@ -11853,53 +11851,6 @@ button.match-replay-zonechip.is-button {
 
 .economy-chart-panel > div:last-child {
   min-width: 0;
-}
-
-.economy-inventory-list {
-  display: grid;
-  gap: 0;
-  margin: 0.76rem 0 0;
-}
-
-.economy-inventory-list > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  min-width: 0;
-  padding: 0.55rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.economy-inventory-list > div:last-child {
-  border-bottom: 0;
-}
-
-.economy-inventory-list dt {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--muted-strong);
-}
-
-.economy-inventory-list dd {
-  flex: 0 0 auto;
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-weight: 700;
-}
-
-.economy-history-wrap {
-  margin-top: 0.78rem;
-}
-
-.economy-history-table {
-  min-width: 660px;
-}
-
-.economy-history-table th:nth-child(n + 3),
-.economy-history-table td:nth-child(n + 3) {
-  text-align: right;
 }
 
 /* ============================================================

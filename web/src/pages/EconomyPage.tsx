@@ -14,12 +14,11 @@ import {
   eventRewardLabel as rewardLabel,
   formatEconomyDelta as formatDelta,
   groupEventRuns,
-  humanizeInventoryKey,
 } from "../lib/economy";
 import { formatDateTime, formatRelativeTime } from "../lib/format";
 import { useEventSets } from "../lib/useEventSets";
 import { useTheme } from "../lib/theme";
-import type { EconomySnapshot, EventRunEconomy, WildcardBalance } from "../lib/types";
+import type { EventRunEconomy } from "../lib/types";
 
 const integerFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const decimalFormatter = new Intl.NumberFormat(undefined, {
@@ -30,7 +29,6 @@ const shortDateFormatter = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
 });
-const MAX_RECENT_CHANGES = 12;
 
 // Rare and mythic are the scarce wildcards; common and uncommon rarely gate a deck.
 const SCARCE_WILDCARDS: Array<{ key: "rare" | "mythic"; label: string }> = [
@@ -38,91 +36,11 @@ const SCARCE_WILDCARDS: Array<{ key: "rare" | "mythic"; label: string }> = [
   { key: "mythic", label: "Mythic" },
 ];
 
-type SnapshotDelta = {
-  current: EconomySnapshot;
-  gold: number;
-  gems: number;
-  vaultProgress: number;
-  wildcards: number;
-};
-
-function wildcardTotal(wildcards: WildcardBalance): number {
-  return wildcards.common + wildcards.uncommon + wildcards.rare + wildcards.mythic;
-}
-
-function economyChanges(history: EconomySnapshot[]): SnapshotDelta[] {
-  const changes: SnapshotDelta[] = [];
-  for (let index = 1; index < history.length; index += 1) {
-    const previous = history[index - 1];
-    const current = history[index];
-    const delta = {
-      current,
-      gold: current.gold - previous.gold,
-      gems: current.gems - previous.gems,
-      vaultProgress: current.vaultProgress - previous.vaultProgress,
-      wildcards: wildcardTotal(current.wildcards) - wildcardTotal(previous.wildcards),
-    };
-    if (
-      delta.gold !== 0 ||
-      delta.gems !== 0 ||
-      delta.vaultProgress !== 0 ||
-      delta.wildcards !== 0 ||
-      current.changeSources.length > 0
-    ) {
-      changes.push(delta);
-    }
-  }
-  return changes.slice(-MAX_RECENT_CHANGES).reverse();
-}
-
-
-function formatVaultDelta(value: number): string {
-  if (value === 0) return "—";
-  return `${value > 0 ? "+" : "−"}${decimalFormatter.format(Math.abs(value) / 10)}%`;
-}
-
 function deltaTone(value: number): string {
   if (value > 0) return "economy-delta economy-delta--positive";
   if (value < 0) return "economy-delta economy-delta--negative";
   return "economy-delta";
 }
-
-
-function sourceLabel(sources: string[]): string {
-  if (sources.length === 0) return "Balance update";
-  return sources.map(humanizeInventoryKey).join(", ");
-}
-
-const TRANSACTION_SOURCE_LABELS: Record<string, string> = {
-  EventPayEntry: "Event entry",
-  EventRefund: "Event refund",
-  EventReward: "Event prizes",
-  EventGrantCardPool: "Draft card pool",
-  QuestReward: "Quest reward",
-  DailyReward: "Daily reward",
-  WeeklyReward: "Weekly reward",
-  LoginGrant: "Login grant",
-  RedeemVoucherReward: "Voucher redemption",
-  PurchasedProductDelivery: "Store purchase",
-  BoosterOpen: "Packs opened",
-  Unreported: "Unreported",
-  VaultOpen: "Vault opened",
-  WildCardRedemption: "Wildcard crafted",
-  RankedSeasonReward: "Ranked season reward",
-  BattlePassReward: "Mastery pass reward",
-  BattlePassLevelUp: "Mastery level",
-};
-
-function transactionSourceLabel(source: string): string {
-  return TRANSACTION_SOURCE_LABELS[source] ?? humanizeInventoryKey(source);
-}
-
-const INFERRED_SOURCE_TITLES: Record<string, string> = {
-  BoosterOpen:
-    "Arena doesn't itemize pack openings. Set-completion gems, wildcards, and vault progress were reconciled from the balance.",
-  Unreported:
-    "Arena changed this balance without itemizing why, e.g. quest and win gold or store purchases.",
-};
 
 function confidenceBadge(confidence: EventRunEconomy["linkConfidence"]): ReactNode {
   if (confidence === "exact") {
@@ -155,11 +73,6 @@ export function EconomyPage() {
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
 
-  const changes = useMemo(() => economyChanges(data?.history ?? []), [data?.history]);
-  const recentTransactions = useMemo(
-    () => (data?.transactions ?? []).slice(-MAX_RECENT_CHANGES).reverse(),
-    [data?.transactions],
-  );
   const eventRuns = data?.eventRuns ?? [];
   const eventGroups = useMemo(() => groupEventRuns(data?.eventRuns ?? []), [data?.eventRuns]);
   const { lookup: setLookup } = useEventSets(eventRuns.map((run) => run.eventName));
@@ -264,7 +177,7 @@ export function EconomyPage() {
           <h3>No economy snapshots yet</h3>
           <p>
             Import an Arena log containing an <code>InventoryInfo</code> response. Ponder will then
-            track gold, gems, wildcards, vault progress, boosters, and tokens automatically.
+            track gold, gems, wildcards, vault progress, and boosters automatically.
           </p>
           <Link to="/settings" className="control-button">
             Import Arena Logs
@@ -275,12 +188,6 @@ export function EconomyPage() {
   }
 
   const previous = data.history.length > 1 ? data.history[data.history.length - 2] : null;
-  const tokenEntries = Object.entries(latest.customTokens)
-    .filter(([, count]) => count > 0)
-    .sort(([left], [right]) => left.localeCompare(right));
-  const voucherEntries = Object.entries(latest.vouchers)
-    .filter(([, count]) => count > 0)
-    .sort(([left], [right]) => left.localeCompare(right));
 
   return (
     <div className="stack-lg economy-page">
@@ -318,7 +225,7 @@ export function EconomyPage() {
           <div className="economy-progress" aria-hidden="true">
             <span style={{ width: `${Math.min(latest.vaultProgress / 10, 100)}%` }} />
           </div>
-          <small className="metric-sub">{latest.vaultProgress >= 1000 ? "vault ready to open" : "toward next vault"}</small>
+          {latest.vaultProgress >= 1000 ? <small className="metric-sub">vault ready to open</small> : null}
         </article>
         <article className="metric-card economy-metric">
           <p>Wildcards</p>
@@ -451,132 +358,6 @@ export function EconomyPage() {
             No paid event runs tracked yet. Join a draft or other paid event and its entry cost and
             prizes will appear here.
           </p>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="tokens-heading">
-        <div className="panel-head">
-          <div>
-            <h3 id="tokens-heading">Tokens and vouchers</h3>
-            <p>Event entries and current-set rewards</p>
-          </div>
-        </div>
-        {tokenEntries.length + voucherEntries.length > 0 ? (
-          <dl className="economy-inventory-list">
-            {[...tokenEntries, ...voucherEntries].map(([name, count]) => (
-              <div key={name}>
-                <dt>{humanizeInventoryKey(name)}</dt>
-                <dd>{integerFormatter.format(count)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="state">No tokens or vouchers in the latest snapshot.</p>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="recent-economy-heading">
-        <div className="panel-head">
-          <div>
-            <h3 id="recent-economy-heading">Recent balance changes</h3>
-            <p>
-              {recentTransactions.length > 0
-                ? "Itemized inventory changes, plus balance changes Arena doesn't itemize"
-                : "Changes calculated between consecutive Arena snapshots"}
-            </p>
-          </div>
-        </div>
-        {recentTransactions.length > 0 ? (
-          <div className="table-wrap economy-history-wrap">
-            <table className="data-table compact economy-history-table">
-              <thead>
-                <tr>
-                  <th scope="col">Observed</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Event</th>
-                  <th scope="col">Gold</th>
-                  <th scope="col">Gems</th>
-                  <th scope="col">Packs</th>
-                  <th scope="col">Vault</th>
-                  <th scope="col">Wildcards</th>
-                  <th scope="col">Cards</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentTransactions.map((txn) => {
-                  const packDelta = txn.boosters.reduce((sum, booster) => sum + booster.count, 0);
-                  const wildcardDelta = wildcardTotal(txn.wildcardDeltas);
-                  return (
-                    <tr key={txn.id}>
-                      <td title={formatDateTime(txn.observedAt)}>
-                        {txn.observedAt ? formatRelativeTime(txn.observedAt) : "Unknown"}
-                      </td>
-                      <td>
-                        {transactionSourceLabel(txn.source)}
-                        {txn.inferred ? (
-                          <>
-                            {" "}
-                            <span
-                              className="analytics-confidence is-derived"
-                              title={INFERRED_SOURCE_TITLES[txn.source]}
-                            >
-                              inferred
-                            </span>
-                          </>
-                        ) : null}
-                      </td>
-                      <td>
-                        {txn.eventName ? (
-                          <EventLabel eventName={txn.eventName} lookup={setLookup} showSymbol={false} />
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className={deltaTone(txn.goldDelta)}>{formatDelta(txn.goldDelta)}</td>
-                      <td className={deltaTone(txn.gemsDelta)}>{formatDelta(txn.gemsDelta)}</td>
-                      <td className={deltaTone(packDelta)}>{formatDelta(packDelta)}</td>
-                      <td className={deltaTone(txn.vaultProgressDelta)}>
-                        {formatVaultDelta(txn.vaultProgressDelta)}
-                      </td>
-                      <td className={deltaTone(wildcardDelta)}>{formatDelta(wildcardDelta)}</td>
-                      <td>{txn.cardsGranted > 0 ? `+${integerFormatter.format(txn.cardsGranted)}` : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : changes.length > 0 ? (
-          <div className="table-wrap economy-history-wrap">
-            <table className="data-table compact economy-history-table">
-              <thead>
-                <tr>
-                  <th scope="col">Observed</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Gold</th>
-                  <th scope="col">Gems</th>
-                  <th scope="col">Vault</th>
-                  <th scope="col">Wildcards</th>
-                </tr>
-              </thead>
-              <tbody>
-                {changes.map((change) => (
-                  <tr key={change.current.id}>
-                    <td title={formatDateTime(change.current.observedAt)}>
-                      {change.current.observedAt ? formatRelativeTime(change.current.observedAt) : "Unknown"}
-                    </td>
-                    <td>{sourceLabel(change.current.changeSources)}</td>
-                    <td className={deltaTone(change.gold)}>{formatDelta(change.gold)}</td>
-                    <td className={deltaTone(change.gems)}>{formatDelta(change.gems)}</td>
-                    <td className={deltaTone(change.vaultProgress)}>{formatVaultDelta(change.vaultProgress)}</td>
-                    <td className={deltaTone(change.wildcards)}>{formatDelta(change.wildcards)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="state">No balance changes detected between the tracked snapshots yet.</p>
         )}
       </section>
     </div>

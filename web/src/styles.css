@@ -1031,6 +1031,11 @@ h1 {
   align-items: center;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+/* Only the controls themselves opt out of dragging: their container spans the
+   bar's empty space. */
+.topbar-controls :is(a, button) {
   --wails-draggable: no-drag;
 }
 
@@ -1538,6 +1543,8 @@ h1 {
   height: 1.5rem;
   color: var(--accent);
   flex: 0 0 auto;
+  /* Wails won't drag from SVG shapes (no clientWidth); let .brand take it. */
+  pointer-events: none;
 }
 
 /* ══════════════════════════════════════════

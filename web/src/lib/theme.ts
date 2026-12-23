@@ -82,7 +82,7 @@ export function readSystemTheme(): ThemeMode {
 export const THEME_COLORS: Record<ColorScheme, Record<ThemeMode, string>> = {
   ember: { dark: "#020101", light: "#fdfcfb" },
   steel: { dark: "#040608", light: "#eef0f3" },
-  bamboo: { dark: "#1c1e1b", light: "#fafaf0" },
+  bamboo: { dark: "#1c1e1b", light: "#fcfdfb" },
   white: { dark: "#191e29", light: "#fafbff" },
   charcoal: { dark: "#191919", light: "#fcfcfb" },
 };

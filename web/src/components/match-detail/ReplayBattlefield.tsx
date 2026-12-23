@@ -9,6 +9,7 @@ import {
   cardFallbackHref,
   groupBattlefieldCardStacks,
   replayObjectName,
+  replayStackObjects,
   replayTargetListLabel,
   shouldRenderOnBattlefield,
   sortBattlefieldSectionObjects,
@@ -619,13 +620,8 @@ export function MatchReplayStack({
   connectionInteractiveInstanceIDs?: Set<number>;
   onConnectionFocusChange?: (instanceId: number | null) => void;
 }) {
-  // Stack zone positions count down from the top: position 1 is the spell
-  // that resolves next, so ascending order is already top-first.
   const stackObjects = useMemo(
-    () =>
-      [...(frame.objects ?? [])]
-        .filter((object) => boardZoneKind(object.zoneType) === "stack")
-        .sort(sortReplayObjects),
+    () => replayStackObjects(frame.objects ?? []),
     [frame],
   );
 

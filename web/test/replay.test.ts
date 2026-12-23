@@ -32,6 +32,7 @@ import {
   replayObjectLoyalty,
   replayObjectStatePills,
   replayObjectStatusText,
+  replayStackObjects,
   replayTurnBoundaryCount,
   replayTurnLabel,
   replayTurnValue,
@@ -72,6 +73,7 @@ function object(
     controllerSeatId: values.controllerSeatId,
     playerSide: values.playerSide ?? "self",
     zoneType: values.zoneType ?? "Battlefield",
+    zonePosition: values.zonePosition,
     power: values.power,
     toughness: values.toughness,
     attackState: values.attackState,
@@ -181,6 +183,18 @@ describe("planeswalker loyalty", () => {
     expect(
       replayObjectLoyalty(object({ detailsJson: "not-json" })),
     ).toBeNull();
+  });
+});
+
+describe("spell stack", () => {
+  test("lists only stack objects, top first", () => {
+    const objects = [
+      object({ instanceId: 20, zoneType: "ZoneType_Stack", zonePosition: 2 }),
+      object({ instanceId: 21, zoneType: "ZoneType_Battlefield", zonePosition: 1 }),
+      object({ instanceId: 22, zoneType: "ZoneType_Stack", zonePosition: 1 }),
+    ];
+    expect(replayStackObjects(objects).map((o) => o.instanceId)).toEqual([22, 20]);
+    expect(replayStackObjects([])).toEqual([]);
   });
 });
 

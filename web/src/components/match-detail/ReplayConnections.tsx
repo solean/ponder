@@ -10,6 +10,10 @@ import {
   type ReplayConnectionKind,
 } from "../../lib/replay";
 
+function isStackTicket(element: HTMLElement): boolean {
+  return element.classList.contains("match-replay-stack-ticket-shell");
+}
+
 export function MatchReplayConnectionOverlay({
   surfaceRef,
   cardShellsRef,
@@ -80,21 +84,44 @@ export function MatchReplayConnectionOverlay({
 
         const sourceRect = sourceElement.getBoundingClientRect();
         const targetRect = targetElement.getBoundingClientRect();
+        const sourceIsTicket = isStackTicket(sourceElement);
+        const targetIsTicket = isStackTicket(targetElement);
+        const sourceCenterX = sourceRect.left + sourceRect.width / 2;
+        const targetCenterX = targetRect.left + targetRect.width / 2;
+        // Lines draw above the band, so they meet a stack ticket at its edge
+        // instead of its center, which would strike through the spell's name.
         const startX =
-          sourceRect.left + sourceRect.width / 2 - surfaceRect.left;
+          (sourceIsTicket
+            ? targetIsTicket || targetCenterX < sourceCenterX
+              ? sourceRect.left
+              : sourceRect.right
+            : sourceCenterX) - surfaceRect.left;
         const startY = sourceRect.top + sourceRect.height / 2 - surfaceRect.top;
-        const endX = targetRect.left + targetRect.width / 2 - surfaceRect.left;
+        const endX =
+          (targetIsTicket
+            ? sourceIsTicket || sourceCenterX < targetCenterX
+              ? targetRect.left
+              : targetRect.right
+            : targetCenterX) - surfaceRect.left;
         const endY = targetRect.top + targetRect.height / 2 - surfaceRect.top;
         const d =
           connection.kind === "spellTarget" ||
           connection.kind === "abilityTarget" ||
           connection.kind === "trigger"
             ? (() => {
+                if (sourceIsTicket && targetIsTicket) {
+                  // Tickets are stacked, so bracket around their left edges.
+                  const bracketX = Math.min(startX, endX) - 40;
+                  return `M ${startX} ${startY} C ${bracketX} ${startY}, ${bracketX} ${endY}, ${endX} ${endY}`;
+                }
                 const deltaX = endX - startX;
                 const direction = deltaX >= 0 ? 1 : -1;
                 const horizontalPull =
                   Math.max(Math.abs(deltaX) * 0.38, 72) * direction;
-                return `M ${startX} ${startY} C ${startX + horizontalPull} ${startY}, ${endX - horizontalPull} ${endY}, ${endX} ${endY}`;
+                // Leave a ticket with a short pull, so the line clears the
+                // band before it reaches the headline.
+                const startPull = sourceIsTicket ? 40 * direction : horizontalPull;
+                return `M ${startX} ${startY} C ${startX + startPull} ${startY}, ${endX - horizontalPull} ${endY}, ${endX} ${endY}`;
               })()
             : (() => {
                 const deltaY = endY - startY;

@@ -364,6 +364,18 @@ export function sortReplayObjects(
   );
 }
 
+/**
+ * Spells and abilities on the stack, top first. Stack positions count down
+ * from the top: position 1 resolves next, so ascending order is top-first.
+ */
+export function replayStackObjects(
+  objects: MatchReplayFrameObject[],
+): MatchReplayFrameObject[] {
+  return objects
+    .filter((object) => boardZoneKind(object.zoneType) === "stack")
+    .sort(sortReplayObjects);
+}
+
 export function replayChangePriority(action: string): number {
   switch (action) {
     case "leave_public":

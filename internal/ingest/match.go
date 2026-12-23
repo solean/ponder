@@ -281,6 +281,12 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 		}
 	}
 
+	if matchCompleted {
+		// Nothing after MatchCompleted reads this match's GRE state; in real
+		// logs the next GRE message is the following match's ConnectResp.
+		state.forgetMatch(config.MatchID)
+	}
+
 	if stored, err := p.store.InsertRawEvent(ctx, tx, logPath, lineNo, byteOffset, "room_state", "matchGameRoomStateChangedEvent", "", nil, ""); err != nil {
 		return err
 	} else if stored {

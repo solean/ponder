@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -382,5 +383,140 @@ func TestLegacyPrefixDoesNotConsumeDurableCrossFileRankQueue(t *testing.T) {
 	}
 	if !reflect.DeepEqual(parser.pendingCompletedMatches, []string{"another-file-pending"}) {
 		t.Fatalf("legacy prefix changed durable queue: %v", parser.pendingCompletedMatches)
+	}
+}
+
+// checkpointMatchIDs lists every match a saved checkpoint still holds state for.
+func checkpointMatchIDs(t *testing.T, store *db.Store, logPath string) (*parseState, []string) {
+	t.Helper()
+	saved, err := store.GetIngestState(context.Background(), logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, ok := decodeParseCheckpoint(saved.ContextJSON)
+	if !ok {
+		t.Fatal("checkpoint did not decode")
+	}
+	seen := map[string]bool{}
+	add := func(keys []string) {
+		for _, key := range keys {
+			seen[key] = true
+		}
+	}
+	add(mapKeys(state.selfSeatByMatch))
+	add(mapKeys(state.turnByMatch))
+	add(mapKeys(state.activePlayerByMatch))
+	add(mapKeys(state.phaseByMatch))
+	add(mapKeys(state.zoneTypeByMatch))
+	add(mapKeys(state.zoneVisibilityByMatch))
+	add(mapKeys(state.zoneOwnerSeatByMatch))
+	add(mapKeys(state.gameNumberByMatch))
+	for key := range state.replayByMatchGame {
+		add([]string{key[:strings.LastIndexByte(key, ':')]})
+	}
+	ids := mapKeys(seen)
+	slices.Sort(ids)
+	return state, ids
+}
+
+func mapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+func matchFixture(matchID string) []string {
+	lines := checkpointFixture()[1:]
+	for i := range lines {
+		lines[i] = strings.ReplaceAll(lines[i], "match-context", matchID)
+	}
+	return lines
+}
+
+func matchCompletedLine(matchID string) string {
+	return fmt.Sprintf(`{"timestamp":"1772330782400","matchGameRoomStateChangedEvent":{"gameRoomInfo":{"gameRoomConfig":{"matchId":%q,"reservedPlayers":[{"userId":"opp-user","playerName":"Opp","systemSeatId":1,"teamId":1,"eventId":"Traditional_Ladder"},{"userId":"self-user","playerName":"Self","systemSeatId":2,"teamId":2,"eventId":"Traditional_Ladder"}]},"stateType":"MatchGameRoomStateType_MatchCompleted","finalMatchResult":{"matchId":%q,"resultList":[{"scope":"MatchScope_Match","winningTeamId":1}]}}}}`, matchID, matchID)
+}
+
+func TestCheckpointForgetsCompletedMatch(t *testing.T) {
+	ctx := context.Background()
+	database, store, logPath := checkpointDatabase(t)
+	identity := checkpointFixture()[0]
+	completed := append(append([]string{identity}, matchFixture("match-a")...), matchCompletedLine("match-a"))
+	if err := writeLogLines(logPath, completed, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewParser(store).ParseFile(ctx, logPath, true); err != nil {
+		t.Fatal(err)
+	}
+	state, ids := checkpointMatchIDs(t, store, logPath)
+	if len(ids) != 0 {
+		t.Fatalf("checkpoint still holds state for %v after MatchCompleted", ids)
+	}
+	if state.activeMatchID != "match-a" {
+		t.Fatalf("activeMatchID = %q, want match-a", state.activeMatchID)
+	}
+	var result string
+	if err := database.QueryRow(`SELECT result FROM matches WHERE arena_match_id = 'match-a'`).Scan(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result != "loss" {
+		t.Fatalf("match-a result = %q, want loss", result)
+	}
+
+	if err := writeLogLines(logPath, matchFixture("match-b")[:2], true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewParser(store).ParseFile(ctx, logPath, true); err != nil {
+		t.Fatal(err)
+	}
+	state, ids = checkpointMatchIDs(t, store, logPath)
+	if !slices.Equal(ids, []string{"match-b"}) {
+		t.Fatalf("checkpoint holds state for %v, want only match-b", ids)
+	}
+	if state.selfSeat("match-b") != 2 || state.gameNumber("match-b") != 2 || state.replayState("match-b", 2) == nil {
+		t.Fatalf("match-b state missing: seat=%d game=%d", state.selfSeat("match-b"), state.gameNumber("match-b"))
+	}
+}
+
+func TestCheckpointForgetsAbandonedMatchWhenNextStarts(t *testing.T) {
+	ctx := context.Background()
+	_, store, logPath := checkpointDatabase(t)
+	lines := append([]string{checkpointFixture()[0]}, matchFixture("match-a")...)
+	// Arena quit mid-match: match-b starts with no MatchCompleted for match-a.
+	lines = append(lines, matchFixture("match-b")[:2]...)
+	if err := writeLogLines(logPath, lines, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewParser(store).ParseFile(ctx, logPath, true); err != nil {
+		t.Fatal(err)
+	}
+	state, ids := checkpointMatchIDs(t, store, logPath)
+	if !slices.Equal(ids, []string{"match-b"}) {
+		t.Fatalf("checkpoint holds state for %v, want only match-b", ids)
+	}
+	if state.activeMatchID != "match-b" {
+		t.Fatalf("activeMatchID = %q, want match-b", state.activeMatchID)
+	}
+}
+
+func TestActivatingSameMatchKeepsItsState(t *testing.T) {
+	state := &parseState{}
+	state.activateMatch("match-a")
+	state.rememberSelfSeat("match-a", 2)
+	state.rememberGameNumber("match-a", 1)
+	state.rememberReplayState("match-a", 1, newReplayPublicState())
+	// Room-state updates for the running match re-activate it.
+	state.activateMatch("match-a")
+	if state.selfSeat("match-a") != 2 || state.gameNumber("match-a") != 1 || state.replayState("match-a", 1) == nil {
+		t.Fatal("re-activating the running match dropped its state")
+	}
+	// GRE GameInfo can name the next match before its room state arrives;
+	// its entries must survive that match's activation.
+	state.rememberGameNumber("match-b", 1)
+	state.activateMatch("match-b")
+	if state.gameNumber("match-b") != 1 || state.selfSeat("match-a") != 0 || state.replayState("match-a", 1) != nil {
+		t.Fatal("activating match-b did not keep its own state and drop match-a's")
 	}
 }

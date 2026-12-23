@@ -146,7 +146,56 @@ func (s *parseState) activateMatch(arenaMatchID string) {
 	if pending := s.pendingGameDeckSnapshot; pending != nil && pending.ArenaMatchID != arenaMatchID {
 		s.pendingGameDeckSnapshot = nil
 	}
+	if arenaMatchID != s.activeMatchID {
+		// Arena plays one match at a time, so a new match means every other
+		// match is over, including one abandoned without a MatchCompleted.
+		s.forgetMatchesExcept(arenaMatchID)
+	}
 	s.activeMatchID = arenaMatchID
+}
+
+// forgetMatch drops a finished match's per-match state. Every checkpoint
+// serializes the whole parseState, so keeping it would grow each save with
+// every match played in the log; replayByMatchGame holds full game objects.
+func (s *parseState) forgetMatch(arenaMatchID string) {
+	arenaMatchID = strings.TrimSpace(arenaMatchID)
+	if arenaMatchID == "" {
+		return
+	}
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID == arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesExcept(arenaMatchID string) {
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID != arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesWhere(forget func(matchID string) bool) {
+	deleteMatches(s.selfSeatByMatch, forget)
+	deleteMatches(s.turnByMatch, forget)
+	deleteMatches(s.activePlayerByMatch, forget)
+	deleteMatches(s.phaseByMatch, forget)
+	deleteMatches(s.zoneTypeByMatch, forget)
+	deleteMatches(s.zoneVisibilityByMatch, forget)
+	deleteMatches(s.zoneOwnerSeatByMatch, forget)
+	deleteMatches(s.gameNumberByMatch, forget)
+	for key := range s.replayByMatchGame {
+		// Keys are "<matchID>:<game>"; Arena match IDs are UUIDs, without colons.
+		matchID := key
+		if i := strings.LastIndexByte(key, ':'); i >= 0 {
+			matchID = key[:i]
+		}
+		if forget(matchID) {
+			delete(s.replayByMatchGame, key)
+		}
+	}
+}
+
+func deleteMatches[V any](byMatch map[string]V, forget func(matchID string) bool) {
+	for matchID := range byMatch {
+		if forget(matchID) {
+			delete(byMatch, matchID)
+		}
+	}
 }
 
 func (s *parseState) pendingGameDeckMatches(arenaMatchID string, gameNumber int64) bool {

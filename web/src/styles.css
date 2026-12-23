@@ -14592,7 +14592,8 @@ html.overlay-document .card-preview-popover {
   }
 }
 
-/* Targets: a ring and a tag on the card; arrows only on hover. */
+/* Targets: a ring and a tag on the card; the top spell also draws its
+   arrows, others only on hover. */
 .match-replay-object.is-targeted .match-replay-card {
   outline: 2px solid var(--spell-target-connection-line);
   outline-offset: -1px;
@@ -14622,6 +14623,11 @@ html.overlay-document .card-preview-popover {
 .match-replay-target-tag.is-inline {
   position: static;
   transform: none;
+}
+
+/* Above the middle band (z-index 5), so arrows between the halves stay whole. */
+.match-replay-game.is-board-first .match-replay-connection-overlay {
+  z-index: 6;
 }
 
 .match-replay-game.is-board-first .match-replay-connection-path {

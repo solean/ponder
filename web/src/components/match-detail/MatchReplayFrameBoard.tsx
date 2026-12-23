@@ -25,6 +25,7 @@ import {
   replayObjectIsBlocking,
   replayPlayerConnectionId,
   replayRelationshipTargetForId,
+  replayStackObjects,
   replayTurnValue,
   sortReplayObjects,
   type ReplayBoardConnection,
@@ -214,9 +215,10 @@ export function MatchReplayFrameBoard({
     const connections: ReplayBoardConnection[] = [];
     const relationshipLabelsByObjectId = new Map<number, string[]>();
     const targetedPlayerSides = new Set<"self" | "opponent">();
-    // Targeted permanents get a ring and a tag; the arrows themselves only
-    // draw while the spell or one of its targets is hovered, so they never
-    // cross the board on their own.
+    // Targeted permanents get a ring and a tag. Only the top spell, the one
+    // resolving next, draws its arrows on its own; the rest wait until the
+    // source or one of its targets is hovered, so they don't crowd the board.
+    const topStackId = replayStackObjects(currentObjects)[0]?.instanceId;
     const targetedInstanceIDs = new Set<number>();
     const attackSummaries = new Map<
       "self" | "opponent",
@@ -239,7 +241,7 @@ export function MatchReplayFrameBoard({
           kind: "spellTarget",
           sourceId,
           targetId: target.connectionId,
-          hiddenUnlessFocused: true,
+          hiddenUnlessFocused: sourceId !== topStackId,
         });
       }
     }

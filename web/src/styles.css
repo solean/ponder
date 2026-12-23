@@ -14463,6 +14463,19 @@ html.overlay-document .card-preview-popover {
   pointer-events: none;
 }
 
+/* Exiled cards peek out past the card's edge; keep pills centered on the card. */
+.match-replay-game.is-board-first .match-replay-arena .match-replay-object.has-linked-exile:not(.is-tapped) .match-replay-card-statusrow {
+  right: auto;
+  width: calc(var(--match-replay-board-card-width) - 6px);
+}
+
+/* Pills sit on card art here, so they need an opaque backing in every theme. */
+.match-replay-game.is-board-first .match-replay-arena .match-replay-card-statusrow .match-replay-state-pill {
+  background: rgba(6, 10, 16, 0.84);
+  color: #fff;
+  white-space: nowrap;
+}
+
 .match-replay-game.is-board-first .match-replay-arena .match-replay-object.has-relationship {
   width: var(--match-replay-board-card-width);
 }

@@ -2700,6 +2700,39 @@ export function buildReplayBeat(
     }
   }
 
+  const counterChanges = withAction("counters_change");
+  if (counterChanges.length > 0) {
+    const lead = counterChanges[0]!;
+    const countersIn = (source: MatchReplayFrame | null) => {
+      const object = source?.objects?.find(
+        (candidate) => candidate.instanceId === lead.instanceId,
+      );
+      return object ? replayObjectCounterSummaries(object) : [];
+    };
+    const before = countersIn(previousFrame);
+    const after = countersIn(frame);
+    const changed =
+      after.find(
+        ({ label, count }) =>
+          before.find((counter) => counter.label === label)?.count !== count,
+      ) ??
+      before.find(
+        ({ label }) => !after.some((counter) => counter.label === label),
+      );
+    if (changed) {
+      const count =
+        after.find((counter) => counter.label === changed.label)?.count ?? 0;
+      const label = changed.label.toLowerCase();
+      const total =
+        label === "loyalty"
+          ? `${count} loyalty`
+          : `${count || "no"} ${label} ${count === 1 ? "counter" : "counters"}`;
+      return {
+        text: `${replayChangeName(lead)} now has ${total}${others(counterChanges.length)}`,
+      };
+    }
+  }
+
   // Raw GRE phrasing ("X's summoning-sickness state changed") says nothing; the
   // two frames together say which way it went.
   const sicknessChanges = withAction("summoning_sickness_change");

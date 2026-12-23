@@ -1467,6 +1467,32 @@ describe("play-by-play beats", () => {
     ).toEqual({ text: "Kaito, Bane of Nightmares becomes 4/5" });
   });
 
+  test("reports the new counter total instead of announcing that it changed", () => {
+    const withCounters = (id: number, label: string, count: number) =>
+      frame({
+        id,
+        changes: [
+          change({ action: "counters_change", instanceId: 9, cardName: "Parallax Wave" }),
+        ],
+        objects: [
+          object({
+            instanceId: 9,
+            cardName: "Parallax Wave",
+            counterSummaryJson: count
+              ? JSON.stringify([{ label, count }])
+              : undefined,
+          }),
+        ],
+      });
+    const beat = (label: string, from: number, to: number) =>
+      buildReplayBeat(withCounters(2, label, to), withCounters(1, label, from));
+
+    expect(beat("Fade", 5, 4)).toEqual({ text: "Parallax Wave now has 4 fade counters" });
+    expect(beat("Fade", 2, 1)).toEqual({ text: "Parallax Wave now has 1 fade counter" });
+    expect(beat("Fade", 1, 0)).toEqual({ text: "Parallax Wave now has no fade counters" });
+    expect(beat("Loyalty", 4, 5)).toEqual({ text: "Parallax Wave now has 5 loyalty" });
+  });
+
   test("apostrophizes a card name that already ends in s", () => {
     const triggerFrame = frame({
       id: 2,

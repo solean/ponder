@@ -335,6 +335,7 @@ func (s *Store) ListMatchReplayFrames(ctx context.Context, matchID int64) ([]mod
 	frames := mergeReplayFrameRows(archived, live)
 	model.PopulateReplayCopyFlags(frames)
 	populateReplayClassLevels(frames)
+	populateReplayCounters(frames)
 	populateReplayFrameChanges(frames)
 	return frames, nil
 }
@@ -894,7 +895,8 @@ func populateReplayFrameChanges(frames []model.MatchReplayFrameRow) {
 				if !sameReplayIntPtr(prev.Power, obj.Power) || !sameReplayIntPtr(prev.Toughness, obj.Toughness) {
 					frames[i].Changes = append(frames[i].Changes, replayStateChangeRow(obj, "stat_change"))
 				}
-				if !sameReplayText(prev.CounterSummaryJSON, obj.CounterSummaryJSON) {
+				// Counters gained or lost by changing zones are part of that move.
+				if sameReplayZone(prev, obj) && !sameReplayText(prev.CounterSummaryJSON, obj.CounterSummaryJSON) {
 					frames[i].Changes = append(frames[i].Changes, replayStateChangeRow(obj, "counters_change"))
 				}
 				if prev.ClassLevel != nil && obj.ClassLevel != nil && *prev.ClassLevel != *obj.ClassLevel {

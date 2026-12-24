@@ -246,7 +246,12 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 	if _, err := p.store.UpsertMatchStart(ctx, tx, config.MatchID, eventName, selfSeatID, matchTS); err != nil {
 		return err
 	}
-	state.activateMatch(config.MatchID)
+	matchCompleted := strings.EqualFold(strings.TrimSpace(info.StateType), "MatchGameRoomStateType_MatchCompleted")
+	if !matchCompleted || state.activeMatchID == "" {
+		// A late completion for the previous match must not take over from the
+		// one Arena is already connecting to, or drop its pending deck.
+		state.activateMatch(config.MatchID)
+	}
 	state.rememberSelfSeat(config.MatchID, selfSeatID)
 	if eventName != "" {
 		linked := false
@@ -264,7 +269,6 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 		}
 	}
 
-	matchCompleted := strings.EqualFold(strings.TrimSpace(info.StateType), "MatchGameRoomStateType_MatchCompleted")
 	if matchCompleted {
 		state.clearPendingGameDeckForMatch(config.MatchID)
 	}

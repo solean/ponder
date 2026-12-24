@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,8 @@ type Store struct {
 	// Waiting before acquiring a SQL connection also leaves the pool free
 	// for readers while a long background write is running.
 	writeGate chan struct{}
+	// cardFaceSource resolves alternate faces when counting physical cards.
+	cardFaceSource atomic.Pointer[CardFaceSource]
 }
 
 type IngestState struct {

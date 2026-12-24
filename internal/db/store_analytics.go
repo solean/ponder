@@ -929,7 +929,7 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM match_opponent_card_counts WHERE match_id = ?`, matchID); err != nil {
 		return fmt.Errorf("clear opponent card counts: %w", err)
 	}
-	opponentCopies := deriveOpponentCardCopies(frames)
+	opponentCopies := deriveOpponentCardCopies(frames, s.cardFaces(ctx))
 	copyCardIDs := make([]int64, 0, len(opponentCopies))
 	for cardID := range opponentCopies {
 		copyCardIDs = append(copyCardIDs, cardID)

@@ -56,6 +56,9 @@ type Server struct {
 }
 
 func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *Server {
+	if store != nil {
+		store.SetCardFaceSource(new(arenaCardFaces).load)
+	}
 	return &Server{
 		store:     store,
 		staticDir: staticDir,

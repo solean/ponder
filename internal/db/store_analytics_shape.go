@@ -130,8 +130,9 @@ var copyCleanZones = map[string]struct{}{
 // exist: per game, the number of distinct physical cards (instance ids chained
 // through ObjectIdChanged annotations), maximised over games. A game too
 // sparsely recorded to carry any links falls back to the most instances seen
-// at once in battlefield plus hand, floored at one.
-func deriveOpponentCardCopies(frames []model.MatchReplayFrameRow) map[int64]int64 {
+// at once in battlefield plus hand, floored at one. Alternate faces count as
+// the card in the decklist.
+func deriveOpponentCardCopies(frames []model.MatchReplayFrameRow, faces CardFaces) map[int64]int64 {
 	counter := newOpponentCopyCounter()
 	for _, frame := range frames {
 		game := replayFrameGameNumber(frame)
@@ -141,14 +142,15 @@ func deriveOpponentCardCopies(frames []model.MatchReplayFrameRow) map[int64]int6
 			if !countableOpponentCard(object) {
 				continue
 			}
-			counter.observe(game, object.CardID, object.InstanceID)
+			cardID := faces.Front(object.CardID)
+			counter.observe(game, cardID, object.InstanceID)
 			if _, ok := copyCleanZones[replayNormalizedZoneType(object.ZoneType)]; !ok {
 				continue
 			}
-			ids := clean[object.CardID]
+			ids := clean[cardID]
 			if ids == nil {
 				ids = make(map[int64]struct{})
-				clean[object.CardID] = ids
+				clean[cardID] = ids
 			}
 			ids[object.InstanceID] = struct{}{}
 		}

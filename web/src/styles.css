@@ -13969,6 +13969,7 @@ html.overlay-document .card-preview-popover {
 }
 
 .overlay-card-list {
+  flex-shrink: 0;
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -14127,9 +14128,47 @@ html.overlay-document .card-preview-popover {
 }
 
 .overlay-deck-sections {
-  min-height: 0;
-  overflow-y: auto;
+  flex-shrink: 0;
   pointer-events: auto;
+}
+
+/* The overlay is click-through, so a list that is too tall can never scroll.
+   lib/overlayListFit.ts shortens the rows to fit, then adds columns. */
+.overlay-panel-deck,
+.overlay-panel-opponent,
+.overlay-submenu-flyout {
+  width: calc(min(var(--overlay-panel-width, 18rem), 50vw - 0.325rem) * var(--overlay-columns, 1));
+}
+
+.overlay-card-list.is-fitted {
+  --overlay-fit-font-size: max(
+    var(--text-2xs),
+    min(var(--overlay-card-font-size, 0.75rem), var(--overlay-fit-row-height) / 1.3)
+  );
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--overlay-fit-rows), var(--overlay-fit-row-height));
+  grid-template-columns: repeat(var(--overlay-columns, 1), minmax(0, 1fr));
+}
+
+.overlay-card-list.is-fitted li {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.overlay-card-list.is-fitted .overlay-card-mark {
+  height: min(1rem, 70%);
+}
+
+.overlay-card-list.is-fitted .card-preview-trigger,
+.overlay-card-list.is-fitted .overlay-card-count strong {
+  font-size: var(--overlay-fit-font-size);
+}
+
+/* A wrapped cost would spill into the rows above and below. */
+.overlay-card-list.is-fitted .overlay-mana-cost {
+  flex-wrap: nowrap;
+  max-width: none;
 }
 
 .overlay-submenu {
@@ -14170,10 +14209,6 @@ html.overlay-document .card-preview-popover {
   pointer-events: auto;
   color: #f5f7fa;
   font-family: var(--font-sans);
-}
-
-.overlay-submenu-flyout .overlay-card-list {
-  overflow-y: auto;
 }
 
 .overlay-submenu-heading {

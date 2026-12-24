@@ -11,6 +11,7 @@ import { floatingCardPreviewPosition as floatingPopoverPosition } from "../lib/c
 import { DeckAnalyticsPanel } from "../components/DeckAnalyticsPanel";
 import { ContextualLink, useBreadcrumbLabel } from "../components/Breadcrumbs";
 import { DeckColorIdentity } from "../components/MatchDeckColors";
+import { DeckNotesPanel } from "../components/DeckNotesPanel";
 import { DeckPrimerPanel } from "../components/DeckPrimerPanel";
 import { EventLabel } from "../components/EventLabel";
 import { DeckMatchupsPanel, LimitedMatchupsPanel } from "../components/MatchupPanels";
@@ -46,11 +47,12 @@ type FloatingPopoverPosition = {
 };
 type ManaCostPart = { kind: "symbol"; token: string } | { kind: "separator"; value: string };
 type DeckDisplayMode = "list" | "curve" | "visual";
-type DeckSection = "decklist" | "performance" | "guide" | "matches";
+type DeckSection = "decklist" | "performance" | "notes" | "guide" | "matches";
 
 const DECK_SECTIONS: Array<{ id: DeckSection; label: string }> = [
   { id: "decklist", label: "Decklist" },
   { id: "performance", label: "Performance" },
+  { id: "notes", label: "Notes" },
   { id: "guide", label: "Guide" },
   { id: "matches", label: "Matches" },
 ];
@@ -1187,6 +1189,9 @@ export function DeckDetailPage() {
         } else {
           next.set("tab", section);
         }
+        if (section !== "notes") {
+          next.delete("note");
+        }
         return next;
       },
       { replace, state: location.state, preventScrollReset: true },
@@ -1252,6 +1257,35 @@ export function DeckDetailPage() {
       quantity: card.quantity,
     }));
   }, [data?.cards, selectedVersion]);
+  // Notes link every card the deck has ever held, so a guide naming a cut card still previews it.
+  const noteCards = useMemo(() => {
+    const seen = new Set<number>();
+    const out: Array<{ cardId: number; cardName?: string }> = [];
+    for (const card of [...(data?.cards ?? []), ...(data?.versions ?? []).flatMap((version) => version.cards)]) {
+      if (!seen.has(card.cardId)) {
+        seen.add(card.cardId);
+        out.push({ cardId: card.cardId, cardName: card.cardName });
+      }
+    }
+    return out;
+  }, [data?.cards, data?.versions]);
+  const currentDeckCards = currentVersion?.cards.length ? currentVersion.cards : data?.cards ?? [];
+  const selectedNoteParam = Number(searchParams.get("note"));
+  const selectedNoteId = Number.isInteger(selectedNoteParam) && selectedNoteParam > 0 ? selectedNoteParam : null;
+  const selectNote = (noteId: number | null) => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (noteId == null) {
+          next.delete("note");
+        } else {
+          next.set("note", noteId.toString());
+        }
+        return next;
+      },
+      { replace: true, state: location.state, preventScrollReset: true },
+    );
+  };
   const arenaDeckText = useMemo(() => {
     try {
       return formatArenaDeck(cards);
@@ -1526,6 +1560,7 @@ export function DeckDetailPage() {
       (current) => {
         const next = new URLSearchParams(current);
         next.delete("tab");
+        next.delete("note");
         if (version.id === currentVersion?.id) {
           next.delete("version");
         } else {
@@ -1740,6 +1775,24 @@ export function DeckDetailPage() {
           ) : (
             <DeckMatchupsPanel deckId={deckId} />
           )}
+        </div>
+      ) : null}
+
+      {activeSection === "notes" ? (
+        <div
+          id={sectionPanelID(sectionTabBaseId, "notes")}
+          role="tabpanel"
+          aria-labelledby={sectionTabID(sectionTabBaseId, "notes")}
+        >
+          <DeckNotesPanel
+            key={deckId}
+            deckId={deckId}
+            cards={noteCards}
+            currentCards={currentDeckCards}
+            currentVersion={currentVersion?.versionNumber}
+            selectedNoteId={selectedNoteId}
+            onSelectNote={selectNote}
+          />
         </div>
       ) : null}
 

@@ -899,6 +899,10 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		s.handleDeckPrimer(w, r, id)
 		return
 	}
+	if len(parts) >= 2 && parts[1] == "notes" {
+		s.handleDeckNotes(w, r, id, parts[2:])
+		return
+	}
 	if len(parts) == 2 && parts[1] == "analytics" {
 		s.handleDeckAnalytics(w, r, id)
 		return

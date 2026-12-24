@@ -12011,6 +12011,359 @@ button.match-replay-zonechip.is-button {
 }
 
 /* ============================================================
+   Deck notes: user-written primers, sideboard guides and notes
+   ============================================================ */
+
+.deck-notes-panel .panel-head {
+  align-items: start;
+}
+
+.deck-notes-layout {
+  display: grid;
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.deck-notes-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  position: sticky;
+  top: 1rem;
+  padding-right: 1rem;
+  border-right: 1px solid var(--line);
+}
+
+.deck-notes-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-notes-group-label,
+.deck-notes-kind,
+.deck-notes-new-option-label,
+.deck-notes-starter-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  letter-spacing: var(--track-lg);
+  text-transform: uppercase;
+  color: var(--kicker);
+}
+
+.deck-notes-group-label {
+  margin-bottom: 0.3rem;
+}
+
+.deck-notes-item {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.4rem 0.55rem;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-strong);
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck-notes-item:hover {
+  background: var(--control-hover-bg);
+  color: var(--text);
+}
+
+.deck-notes-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.deck-notes-item.is-active {
+  border-left-color: var(--accent);
+  background: var(--control-selected-bg);
+  color: var(--text-soft);
+}
+
+.deck-notes-item-title {
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.deck-notes-item-meta {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.deck-notes-item-behind {
+  color: var(--accent-strong);
+}
+
+.deck-notes-doc {
+  min-width: 0;
+}
+
+.deck-notes-doc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.deck-notes-doc-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.panel h4.deck-notes-doc-title {
+  margin: 0;
+  font-size: var(--display-sm);
+  font-weight: 600;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.deck-notes-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.deck-notes-doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+}
+
+.deck-notes-confirm {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--muted-strong);
+}
+
+.deck-notes-save-state {
+  min-width: 4.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--track-md);
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--muted);
+}
+
+.deck-notes-save-state.is-error {
+  color: var(--loss);
+}
+
+.deck-notes-title-input {
+  width: 100%;
+  padding: 0.15rem 0.4rem;
+  margin-left: -0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text-soft);
+  font-family: var(--font-display);
+  font-size: var(--display-sm);
+  font-weight: 600;
+}
+
+.deck-notes-title-input:hover,
+.deck-notes-title-input:focus {
+  border-color: var(--control-border);
+  background: var(--control-bg);
+}
+
+.deck-notes-title-input:focus-visible,
+.deck-notes-editor:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.deck-notes-title-input::placeholder,
+.deck-notes-editor::placeholder {
+  color: var(--muted);
+}
+
+.deck-notes-kind-toggle {
+  align-self: start;
+}
+
+.deck-notes-editor {
+  display: block;
+  width: 100%;
+  max-width: 80ch;
+  min-height: 22rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+  color: var(--text-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  resize: none;
+  overflow: hidden;
+  tab-size: 2;
+}
+
+.deck-notes-body {
+  max-width: 80ch;
+}
+
+.deck-notes-footnote {
+  margin: 0.6rem 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.deck-notes-inline-action {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.deck-notes-inline-action:hover {
+  color: var(--link-hover);
+}
+
+.deck-notes-new {
+  position: relative;
+  flex: none;
+}
+
+.deck-notes-new-menu {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 17rem;
+  padding: 0.3rem;
+  border: 1px solid var(--control-selected-border);
+  border-radius: var(--control-radius);
+  background: var(--popover-bg);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(6px);
+}
+
+.deck-notes-new-option {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck-notes-new-option:hover,
+.deck-notes-new-option:focus-visible {
+  background: var(--control-hover-bg);
+  outline: none;
+}
+
+.deck-notes-new-option-detail,
+.deck-notes-starter-detail {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--muted-strong);
+}
+
+.deck-notes-starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.deck-notes-starter {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-height: 5.5rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--control-radius);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.deck-notes-starter:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--control-border-hover);
+  background: var(--control-hover-bg);
+}
+
+.deck-notes-starter:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.deck-notes-starter:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.deck-notes-starter-label {
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .deck-notes-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deck-notes-rail {
+    position: static;
+    padding: 0 0 0.9rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .deck-notes-starters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================
    Phase 2 analytics: deck performance dashboards and card table
    ============================================================ */
 

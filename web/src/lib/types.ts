@@ -922,6 +922,19 @@ export type DeckPrimer = {
   createdAt: string;
   stale: boolean;
 };
+export type DeckNoteKind = "primer" | "sideboard" | "general";
+export type DeckNote = {
+  id: number;
+  deckId: number;
+  kind: DeckNoteKind;
+  title: string;
+  content: string;
+  /** The deck's newest version number when the note was last edited; 0 when unknown. */
+  deckVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type DeckNoteInput = Pick<DeckNote, "kind" | "title" | "content">;
 export type GameReview = {
   matchId: number;
   gameNumber: number;

@@ -16,6 +16,8 @@ import type {
   DeckAnalyticsGameRef,
   DeckAnalyticsGamesParams,
   DeckDetail,
+  DeckNote,
+  DeckNoteInput,
   DeckPrimer,
   DeckSummary,
   DraftAnalyticsResponse,
@@ -210,6 +212,12 @@ export const api = {
   features: () => getJSON<Features>("/api/features"),
   aiStatus: () => getJSON<AiStatus>("/api/ai/status"),
   deckPrimer: (deckId: number) => getJSONOrNull<DeckPrimer>(`/api/decks/${deckId}/primer`),
+  deckNotes: (deckId: number) => getJSON<DeckNote[]>(`/api/decks/${deckId}/notes`),
+  createDeckNote: (deckId: number, note: DeckNoteInput) => postJSON<DeckNote>(`/api/decks/${deckId}/notes`, note),
+  updateDeckNote: (deckId: number, noteId: number, note: DeckNoteInput) =>
+    postJSON<DeckNote>(`/api/decks/${deckId}/notes/${noteId}`, note),
+  deleteDeckNote: (deckId: number, noteId: number) =>
+    postJSON<{ deleted: boolean }>(`/api/decks/${deckId}/notes/${noteId}/delete`),
 };
 
 export type AIStreamHandlers<T> = {

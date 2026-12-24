@@ -46,12 +46,6 @@ const (
 	// overlay is bound to that application: it is only ever on screen while
 	// Arena is frontmost, and never floats above other apps.
 	mtgaBundleID = appstate.ArenaBundleID
-
-	// A live match with no observed game activity for this long is treated as
-	// abandoned (Arena quit mid-match leaves the row in progress forever), so
-	// the overlay and menu bar stop reporting it. Well above any in-game stall:
-	// every GRE message, including mulligans and sideboard submissions, counts.
-	liveMatchActivityWindow = 10 * time.Minute
 )
 
 type App struct {
@@ -630,7 +624,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 		// activity (up to 10/s in a game) or show/hide; see overlayWindowStepFor.
 		updateState := func(windowTick bool) {
 			now := time.Now()
-			_, isLive, err := store.GetLiveMatchIDActiveSince(ctx, now.Add(-liveMatchActivityWindow))
+			_, isLive, err := store.GetLiveMatchID(ctx)
 			// Check drafts even if an old match is still marked live. Send the
 			// committed state directly so completed picks clear stale badges
 			// without waiting for polling or card-name enrichment over HTTP.

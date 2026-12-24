@@ -99,15 +99,15 @@ func (s *Store) RunMaintenance(ctx context.Context) (MaintenanceResult, error) {
 	return result, nil
 }
 
-// RunMaintenanceIfIdle runs a maintenance pass unless a match is live, so
-// periodic passes never compete with in-game ingest. ran is false when the pass
-// was skipped; the caller should try again later.
+// RunMaintenanceIfIdle runs a maintenance pass unless a match may still be in
+// progress, so periodic passes never compete with in-game ingest. ran is false
+// when the pass was skipped; the caller should try again later.
 func (s *Store) RunMaintenanceIfIdle(ctx context.Context) (result MaintenanceResult, ran bool, err error) {
-	_, live, err := s.GetLiveMatchID(ctx)
+	unfinished, err := s.hasRecentUnfinishedMatch(ctx)
 	if err != nil {
 		return result, false, err
 	}
-	if live {
+	if unfinished {
 		return result, false, nil
 	}
 	result, err = s.RunMaintenance(ctx)

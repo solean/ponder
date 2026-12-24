@@ -645,9 +645,40 @@ func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []
 	return out, nil
 }
 
+// GetMatchDetail returns everything the match detail page shows. Its per-game
+// data is rebuilt from every replay frame, so callers that poll and need only
+// the match and the opponent's cards should use GetMatchOverview.
 func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchDetail, error) {
 	var out model.MatchDetail
+	var err error
+	out.Match, out.OpponentObservedCards, err = s.GetMatchOverview(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
 
+	out.CardPlays, err = s.ListMatchCardPlays(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+	out.Games, err = s.ListMatchGames(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+	out.Coverage, err = s.GetMatchAnalyticsCoverage(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+
+	return out, nil
+}
+
+// GetMatchOverview returns a match and the opponent cards seen in it, without
+// GetMatchDetail's card plays, games and coverage. It returns sql.ErrNoRows
+// when the match does not exist.
+func (s *Store) GetMatchOverview(
+	ctx context.Context,
+	matchID int64,
+) (match model.MatchRow, opponentCards []model.OpponentObservedCardRow, err error) {
 	query := fmt.Sprintf(`
 		SELECT
 			m.id,
@@ -714,39 +745,39 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 		LIMIT 1
 	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL)
 
-	err := s.db.QueryRowContext(ctx, query, matchID).Scan(
-		&out.Match.ID,
-		&out.Match.ArenaMatchID,
-		&out.Match.EventName,
-		&out.Match.Format,
-		&out.Match.BestOf,
-		&out.Match.PlayDraw,
-		&out.Match.Opponent,
-		&out.Match.StartedAt,
-		&out.Match.EndedAt,
-		&out.Match.Result,
-		&out.Match.WinReason,
-		&out.Match.TurnCount,
-		&out.Match.SecondsCount,
-		&out.Match.DeckID,
-		&out.Match.DeckName,
-		&out.Match.DeckVersionID,
-		&out.Match.DeckVersionNumber,
-		&out.Match.Saved,
+	err = s.db.QueryRowContext(ctx, query, matchID).Scan(
+		&match.ID,
+		&match.ArenaMatchID,
+		&match.EventName,
+		&match.Format,
+		&match.BestOf,
+		&match.PlayDraw,
+		&match.Opponent,
+		&match.StartedAt,
+		&match.EndedAt,
+		&match.Result,
+		&match.WinReason,
+		&match.TurnCount,
+		&match.SecondsCount,
+		&match.DeckID,
+		&match.DeckName,
+		&match.DeckVersionID,
+		&match.DeckVersionNumber,
+		&match.Saved,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return out, sql.ErrNoRows
+		return match, nil, sql.ErrNoRows
 	}
 	if err != nil {
-		return out, fmt.Errorf("get match detail: %w", err)
+		return match, nil, fmt.Errorf("get match overview: %w", err)
 	}
-	if out.Match.Tags, err = s.ListMatchTags(ctx, matchID); err != nil {
-		return out, err
+	if match.Tags, err = s.ListMatchTags(ctx, matchID); err != nil {
+		return match, nil, err
 	}
 
 	quantities, err := s.ListMatchOpponentCardQuantities(ctx, []int64{matchID})
 	if err != nil {
-		return out, fmt.Errorf("get observed opponent cards: %w", err)
+		return match, nil, fmt.Errorf("get observed opponent cards: %w", err)
 	}
 	cardIDs := make([]int64, 0, len(quantities[matchID]))
 	for cardID := range quantities[matchID] {
@@ -754,7 +785,7 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 	}
 	names, err := s.LookupCardNames(ctx, cardIDs)
 	if err != nil {
-		return out, fmt.Errorf("get observed opponent card names: %w", err)
+		return match, nil, fmt.Errorf("get observed opponent card names: %w", err)
 	}
 	for _, cardID := range cardIDs {
 		card := model.OpponentObservedCardRow{
@@ -768,10 +799,10 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 		if card.Quantity > 4 && !isBasicLandName(card.CardName) {
 			card.Quantity = 4
 		}
-		out.OpponentObservedCards = append(out.OpponentObservedCards, card)
+		opponentCards = append(opponentCards, card)
 	}
-	sort.SliceStable(out.OpponentObservedCards, func(i, j int) bool {
-		a, b := out.OpponentObservedCards[i], out.OpponentObservedCards[j]
+	sort.SliceStable(opponentCards, func(i, j int) bool {
+		a, b := opponentCards[i], opponentCards[j]
 		if a.Quantity != b.Quantity {
 			return a.Quantity > b.Quantity
 		}
@@ -781,20 +812,7 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 		return a.CardID < b.CardID
 	})
 
-	out.CardPlays, err = s.ListMatchCardPlays(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-	out.Games, err = s.ListMatchGames(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-	out.Coverage, err = s.GetMatchAnalyticsCoverage(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-
-	return out, nil
+	return match, opponentCards, nil
 }
 
 func (s *Store) ListMatchCardPlays(ctx context.Context, matchID int64) ([]model.MatchCardPlayRow, error) {

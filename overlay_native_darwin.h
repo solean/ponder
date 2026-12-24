@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 bool ponderOverlayTargetRunning(const char *targetBundleID);
+bool ponderOverlayTargetFrontmost(const char *targetBundleID);
 bool ponderOverlayAttach(
     void *window,
     const char *targetBundleID,

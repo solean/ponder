@@ -71,15 +71,18 @@ type App struct {
 	store          *db.Store
 	trayCancel     context.CancelFunc
 
-	overlayHidden     bool
-	overlayWake       chan struct{}
-	overlayMenuItem   *application.MenuItem
-	overlayShortcut   string
-	overlayShortcutMu sync.Mutex
+	overlayHidden        bool
+	overlayWake          chan struct{}
+	overlayMenuItem      *application.MenuItem
+	overlayShortcutLabel string // Shown in menus; "" while another app holds the shortcut.
+	overlayShortcut      overlayShortcutBinding
 }
 
 func NewApp(staticAssets fs.FS, logDir string) *App {
-	return &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
+	a := &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
+	a.overlayShortcut.onPress = a.pressOverlayShortcut
+	a.overlayShortcut.onLabel = a.setOverlayShortcutLabel
+	return a
 }
 
 func (a *App) setDesktopRuntime(
@@ -89,6 +92,7 @@ func (a *App) setDesktopRuntime(
 	a.wailsApp = wailsApp
 	a.mainWindow = mainWindow
 	a.overlayWindow = overlayWindow
+	a.overlayShortcut.registrar = wailsApp.GlobalShortcut
 }
 
 // APIMiddleware mounts the backend API on the Wails asset server so the
@@ -307,7 +311,7 @@ func (a *App) startup() {
 		Store:                  store,
 		DBPath:                 dbPath,
 		SupportDir:             supportDir,
-		OverlayShortcutChanged: a.updateOverlayShortcut,
+		OverlayShortcutChanged: a.overlayShortcut.change,
 		AppIconChanged:         setAppIcon,
 		LiveDataChanged:        a.wakeOverlayMonitor,
 		DefaultLogPath:         currentLogPath,
@@ -334,9 +338,7 @@ func (a *App) startup() {
 			log.Printf("restore app icon: %v", err)
 		}
 	}
-	if err := a.updateOverlayShortcut(runtimeService.OverlaySettings().Shortcut); err != nil {
-		log.Printf("overlay shortcut unavailable: %v; use the Overlay menu", err)
-	}
+	a.overlayShortcut.configure(runtimeService.OverlaySettings().Shortcut)
 	server := api.NewServer(store, "", runtimeService)
 	server.SetDesktop(a)
 	server.SetArenaLocator(locateArena)
@@ -366,7 +368,7 @@ func (a *App) startup() {
 	a.mu.Unlock()
 	server.StartUpdateChecker(bgCtx)
 	server.StartCardPreviewSync(bgCtx)
-	a.startOverlayMonitor(bgCtx, store)
+	a.startOverlayMonitor(bgCtx, store, runtimeService.OverlaySettings)
 
 	devAddr := strings.TrimSpace(os.Getenv(devAPIEnvVar))
 	if devAddr == "" && a.wailsApp != nil && a.wailsApp.Env.Info().Debug {
@@ -472,9 +474,8 @@ func overlayPointerScript(x, y float64, supported bool) string {
 
 // overlayMenuLabel names the action performed by the app menu and status item.
 // The keystroke is part of the label rather than a menu
-// accelerator: the global shortcut already claims it everywhere, and a key
-// equivalent would fire the same toggle a second time whenever Ponder is
-// focused.
+// accelerator: the shortcut only acts while Arena is in front, and a key
+// equivalent would also toggle the overlay whenever Ponder is focused.
 func overlayMenuLabel(hidden bool) string {
 	return overlayMenuLabelWithShortcut(hidden, "CmdOrCtrl+Shift+O")
 }
@@ -516,7 +517,7 @@ func (a *App) setOverlayMenuItem(item *application.MenuItem) {
 func (a *App) syncOverlayMenuItem(hidden bool) {
 	a.mu.RLock()
 	item := a.overlayMenuItem
-	shortcut := a.overlayShortcut
+	shortcut := a.overlayShortcutLabel
 	a.mu.RUnlock()
 	if item == nil && !menuBarSupported {
 		return
@@ -528,6 +529,22 @@ func (a *App) syncOverlayMenuItem(hidden bool) {
 		}
 		menuBarRenderOverlay(label)
 	})
+}
+
+func (a *App) setOverlayShortcutLabel(shortcut string) {
+	a.mu.Lock()
+	a.overlayShortcutLabel = shortcut
+	hidden := a.overlayHidden
+	a.mu.Unlock()
+	a.syncOverlayMenuItem(hidden)
+}
+
+// pressOverlayShortcut handles the system-wide shortcut. The monitor can take
+// up to a second to release it after an app switch, so check Arena again here.
+func (a *App) pressOverlayShortcut() {
+	if overlayTargetFrontmost(mtgaBundleID) {
+		a.toggleOverlay()
+	}
 }
 
 func (a *App) toggleOverlay() {
@@ -588,7 +605,7 @@ func overlayWindowStepFor(isLive, hidden, attached, windowTick bool) overlayWind
 	}
 }
 
-func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
+func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlaySettings func() appstate.OverlaySettings) {
 	if a.overlayWindow == nil || a.wailsApp == nil {
 		return
 	}
@@ -603,6 +620,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 		visible := false
 		hadReadError := false
 		var previousDraft *model.LiveDraft
+		matchLive, arenaFrontmost := false, false
 
 		var pointerFeed overlayPointerFeed
 
@@ -626,9 +644,25 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			setVisible(false)
 			log.Printf("overlay window detached")
 		}
+		// syncShortcut runs after every state refresh, whether or not the overlay
+		// is attached: hiding it detaches the window, and the shortcut has to
+		// bring it back. Only the tick asks for the frontmost app.
+		syncShortcut := func(windowTick bool) {
+			if ctx.Err() != nil {
+				return // Wails releases every shortcut on quit.
+			}
+			hasContent := overlayHasContent(overlaySettings(), matchLive, previousDraft != nil)
+			if !hasContent {
+				arenaFrontmost = false
+			} else if windowTick {
+				arenaFrontmost = overlayTargetFrontmost(mtgaBundleID)
+			}
+			a.overlayShortcut.sync(hasContent, arenaFrontmost)
+		}
 		// windowTick marks the periodic check, as opposed to a wake from log
 		// activity (up to 10/s in a game) or show/hide; see overlayWindowStepFor.
 		updateState := func(windowTick bool) {
+			defer syncShortcut(windowTick)
 			now := time.Now()
 			_, isLive, err := store.GetLiveMatchIDActiveSince(ctx, now.Add(-liveMatchActivityWindow))
 			// Check drafts even if an old match is still marked live. Send the
@@ -652,6 +686,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 				// A new pack renders under a still cursor; hit-test it now.
 				pointerFeed.reset()
 			}
+			matchLive = isLive
 			isLive = isLive || draft != nil
 			a.mu.RLock()
 			hidden := a.overlayHidden
@@ -747,37 +782,4 @@ func (a *App) shutdown() {
 	if database != nil {
 		_ = database.Close()
 	}
-}
-
-// updateOverlayShortcut registers the replacement before releasing the previous
-// binding, so a rejected shortcut leaves the current control available.
-func (a *App) updateOverlayShortcut(shortcut string) error {
-	a.overlayShortcutMu.Lock()
-	defer a.overlayShortcutMu.Unlock()
-	a.mu.RLock()
-	previous := a.overlayShortcut
-	a.mu.RUnlock()
-	if shortcut == previous {
-		return nil
-	}
-	if a.wailsApp != nil {
-		if previous != "" && a.wailsApp.GlobalShortcut.IsRegistered(shortcut) {
-			return fmt.Errorf("shortcut is already registered; use the existing shortcut spelling %s", previous)
-		}
-		if err := a.wailsApp.GlobalShortcut.Register(shortcut, a.toggleOverlay); err != nil {
-			return fmt.Errorf("overlay shortcut unavailable: %w", err)
-		}
-		if previous != "" {
-			if err := a.wailsApp.GlobalShortcut.Unregister(previous); err != nil {
-				_ = a.wailsApp.GlobalShortcut.Unregister(shortcut)
-				return fmt.Errorf("replace overlay shortcut: %w", err)
-			}
-		}
-	}
-	a.mu.Lock()
-	a.overlayShortcut = shortcut
-	hidden := a.overlayHidden
-	a.mu.Unlock()
-	a.syncOverlayMenuItem(hidden)
-	return nil
 }

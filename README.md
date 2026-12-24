@@ -113,7 +113,8 @@ The overlay only appears while Arena is the frontmost app and a match or draft
 is in progress. It never captures clicks or scrolling, so everything passes
 through to Arena.
 
-Press **⌘⇧O** to hide or show it, even while Arena has focus, or use
+While it's available, press **⌘⇧O** in Arena to hide or show it. The rest of
+the time, Ponder leaves that shortcut to other apps. You can also use
 **Overlay → Hide Game Overlay** in Ponder's app menu. You can change the
 shortcut, panel size, opacity, and card previews under **Settings → Overlay**.
 

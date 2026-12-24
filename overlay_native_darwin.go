@@ -28,6 +28,17 @@ func overlayTargetRunning(targetBundleID string) (running bool) {
 	return running
 }
 
+// overlayTargetFrontmost reports whether the tracked game is the active app. It
+// works while the overlay is detached.
+func overlayTargetFrontmost(targetBundleID string) (frontmost bool) {
+	cBundleID := C.CString(targetBundleID)
+	defer C.free(unsafe.Pointer(cBundleID))
+	application.InvokeSync(func() {
+		frontmost = bool(C.ponderOverlayTargetFrontmost(cBundleID))
+	})
+	return frontmost
+}
+
 // attachOverlayWindow configures the overlay window and binds it to the target
 // application. The window is only ordered in while that application is
 // frontmost, so attaching does not necessarily make the overlay visible. The

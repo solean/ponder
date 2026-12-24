@@ -455,7 +455,9 @@ export function OverlayPage() {
     refetchIntervalInBackground: true,
   });
 
-  const draftQuery = useLiveDraft();
+  // The panel and the on-card badges are separate switches over the same draft.
+  const showsDraft = settings.showDraft || settings.draftCardBadges;
+  const draftQuery = useLiveDraft(showsDraft);
 
   // The native window is ordered out whenever Arena is not frontmost, which
   // can throttle or suspend this webview's timers; refetch on the way back in.
@@ -464,10 +466,15 @@ export function OverlayPage() {
   const refetchDraft = draftQuery.refetch;
   const refetchSettings = settingsQuery.refetch;
   useEffect(() => {
-    const onShown = () => { void refetchLive(); void refetchDraft(); void refetchSettings(); };
+    const onShown = () => {
+      void refetchLive();
+      // refetch() ignores the query's enabled flag.
+      if (showsDraft) void refetchDraft();
+      void refetchSettings();
+    };
     window.addEventListener("ponder:overlay-shown", onShown);
     return () => window.removeEventListener("ponder:overlay-shown", onShown);
-  }, [refetchLive, refetchDraft, refetchSettings]);
+  }, [refetchLive, refetchDraft, refetchSettings, showsDraft]);
   const live = liveQuery.data?.live ?? null;
   // A live draft is never older than the newest match start, so it wins over
   // a match row left in progress by quitting Arena mid-game.
@@ -477,7 +484,7 @@ export function OverlayPage() {
     return (
       <main className="overlay-hud" aria-label="Ponder draft overlay" ref={hudRef}>
         {settings.showDraft && <DraftPackPanel key={draft.sessionId} draft={draft} hoveredCard={activePreview} shortcut={settings.shortcut} />}
-        {settings.showDraft && settings.draftCardBadges && !draftQuery.isError &&
+        {settings.draftCardBadges && !draftQuery.isError &&
           <DraftCardBadges draft={draft} settings={settings} />}
       </main>
     );

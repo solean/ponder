@@ -5,11 +5,16 @@ import type { LiveDraft } from "./types";
 
 const queryKey = ["live-draft"];
 
-export function useLiveDraft() {
+/**
+ * The draft pick on screen. With `enabled` false nothing is requested, but
+ * native events still keep the result current.
+ */
+export function useLiveDraft(enabled = true) {
   const client = useQueryClient();
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.liveDraft(signal),
+    enabled,
     // Fallback for browser development and events missed while hidden.
     refetchInterval: (query) => (query.state.data?.draft ? 1000 : 5000),
     refetchIntervalInBackground: true,

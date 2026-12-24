@@ -613,7 +613,6 @@ export function DraftPickLog({ picks, cardStats }: { picks: DraftPick[]; cardSta
       <div className="panel-head">
         <div>
           <h3 id={headingID}>Pick Log</h3>
-          <p>Each pick compared with the pack it came from</p>
         </div>
         {packs.length > 0 ? (
           <div className="tabs tabs--sm" role="group" aria-label="Pick log layout">

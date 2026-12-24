@@ -253,7 +253,6 @@ export function EconomyPage() {
         <div className="panel-head">
           <div>
             <h3 id="balance-history-heading">Balance history</h3>
-            <p>Gold and gems from Arena inventory snapshots</p>
           </div>
         </div>
         {chartOption ? (
@@ -272,86 +271,86 @@ export function EconomyPage() {
         <div className="panel-head">
           <div>
             <h3 id="event-value-heading">Event value</h3>
-            <p>Entry costs and prizes per tracked event run — gold and gems stay separate</p>
           </div>
         </div>
         {eventRuns.length > 0 ? (
-          <div className="stack-md">
+          <div className="economy-event-sections">
             {eventGroups.length > 1 || (eventGroups.length === 1 && eventGroups[0].runs > 1) ? (
-              <div className="table-wrap">
-                <table className="data-table compact">
+              <section aria-labelledby="event-totals-heading">
+                <h4 id="event-totals-heading">Totals by event</h4>
+                <div className="table-wrap">
+                  <table className="data-table compact">
+                    <thead>
+                      <tr>
+                        <th scope="col">Event</th>
+                        <th scope="col">Runs</th>
+                        <th scope="col">Record</th>
+                        <th scope="col">Avg wins</th>
+                        <th scope="col">Net gold</th>
+                        <th scope="col">Net gems</th>
+                        <th scope="col">Packs</th>
+                        <th scope="col">Covered entry</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {eventGroups.map((group) => (
+                        <tr key={group.key}>
+                          <td>{group.label}</td>
+                          <td>{integerFormatter.format(group.runs)}</td>
+                          <td>
+                            {integerFormatter.format(group.totalWins)}–{integerFormatter.format(group.totalLosses)}
+                          </td>
+                          <td>{decimalFormatter.format(group.totalWins / group.runs)}</td>
+                          <td className={deltaTone(group.netGold)}>{formatDelta(group.netGold)}</td>
+                          <td className={deltaTone(group.netGems)}>{formatDelta(group.netGems)}</td>
+                          <td>{group.packs > 0 ? integerFormatter.format(group.packs) : "—"}</td>
+                          <td>
+                            {group.runsWithRewardData > 0
+                              ? `${group.runsCoveredEntry} of ${group.runsWithRewardData}`
+                              : "no reward data"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ) : null}
+            <section aria-labelledby="event-runs-heading">
+              <h4 id="event-runs-heading">Individual runs</h4>
+              <div className="table-wrap economy-runs-scroll">
+                <table className="data-table compact economy-runs-table">
                   <thead>
                     <tr>
                       <th scope="col">Event</th>
-                      <th scope="col">Runs</th>
                       <th scope="col">Record</th>
-                      <th scope="col">Avg wins</th>
+                      <th scope="col">Entry</th>
+                      <th scope="col">Rewards</th>
                       <th scope="col">Net gold</th>
                       <th scope="col">Net gems</th>
-                      <th scope="col">Packs</th>
-                      <th scope="col">Covered entry</th>
+                      <th scope="col">Data</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {eventGroups.map((group) => (
-                      <tr key={group.key}>
-                        <td>{group.label}</td>
-                        <td>{integerFormatter.format(group.runs)}</td>
-                        <td>
-                          {integerFormatter.format(group.totalWins)}–{integerFormatter.format(group.totalLosses)}
+                    {eventRuns.map((run) => (
+                      <tr key={run.id}>
+                        <td title={run.startedAt ? formatDateTime(run.startedAt) : run.eventName}>
+                          <EventLabel eventName={run.eventName} lookup={setLookup} />
                         </td>
-                        <td>{decimalFormatter.format(group.totalWins / group.runs)}</td>
-                        <td className={deltaTone(group.netGold)}>{formatDelta(group.netGold)}</td>
-                        <td className={deltaTone(group.netGems)}>{formatDelta(group.netGems)}</td>
-                        <td>{group.packs > 0 ? integerFormatter.format(group.packs) : "—"}</td>
                         <td>
-                          {group.runsWithRewardData > 0
-                            ? `${group.runsCoveredEntry} of ${group.runsWithRewardData}`
-                            : "no reward data"}
+                          {integerFormatter.format(run.wins)}–{integerFormatter.format(run.losses)}
                         </td>
+                        <td>{entryLabel(run)}</td>
+                        <td>{rewardLabel(run)}</td>
+                        <td className={deltaTone(run.netGold)}>{formatDelta(run.netGold)}</td>
+                        <td className={deltaTone(run.netGems)}>{formatDelta(run.netGems)}</td>
+                        <td>{confidenceBadge(run.linkConfidence)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : null}
-            <div className="table-wrap economy-runs-scroll">
-              <table className="data-table compact economy-runs-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Event</th>
-                    <th scope="col">Record</th>
-                    <th scope="col">Entry</th>
-                    <th scope="col">Rewards</th>
-                    <th scope="col">Net gold</th>
-                    <th scope="col">Net gems</th>
-                    <th scope="col">Data</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {eventRuns.map((run) => (
-                    <tr key={run.id}>
-                      <td title={run.startedAt ? formatDateTime(run.startedAt) : run.eventName}>
-                        <EventLabel eventName={run.eventName} lookup={setLookup} />
-                      </td>
-                      <td>
-                        {integerFormatter.format(run.wins)}–{integerFormatter.format(run.losses)}
-                      </td>
-                      <td>{entryLabel(run)}</td>
-                      <td>{rewardLabel(run)}</td>
-                      <td className={deltaTone(run.netGold)}>{formatDelta(run.netGold)}</td>
-                      <td className={deltaTone(run.netGems)}>{formatDelta(run.netGems)}</td>
-                      <td>{confidenceBadge(run.linkConfidence)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="state">
-              "Covered entry" counts runs whose captured rewards at least repaid the entry cost, out
-              of runs with reward data. Runs marked "no data" predate reward tracking or have not
-              been claimed yet; their net values reflect only the entry cost.
-            </p>
+            </section>
           </div>
         ) : (
           <p className="state">

@@ -38,8 +38,12 @@ func TestOverlayShortcutStepFor(t *testing.T) {
 
 func TestOverlayHasContent(t *testing.T) {
 	all := appstate.DefaultOverlaySettings()
-	noDraft := all
-	noDraft.ShowDraft = false
+	onlyRatings := all
+	onlyRatings.DraftCardBadges = false
+	onlyBadges := all
+	onlyBadges.ShowDraft = false
+	noDraft := onlyBadges
+	noDraft.DraftCardBadges = false
 	noMatch := all
 	noMatch.ShowMana, noMatch.ShowDeck, noMatch.ShowOpponent = false, false, false
 	onlyMana := noMatch
@@ -56,7 +60,9 @@ func TestOverlayHasContent(t *testing.T) {
 		{name: "match with one panel", settings: onlyMana, matchLive: true, want: true},
 		{name: "match with every panel off", settings: noMatch, matchLive: true},
 		{name: "draft", settings: all, draftLive: true, want: true},
-		{name: "draft panel off", settings: noDraft, draftLive: true},
+		{name: "draft with only the ratings panel", settings: onlyRatings, draftLive: true, want: true},
+		{name: "draft with only card badges", settings: onlyBadges, draftLive: true, want: true},
+		{name: "draft with both off", settings: noDraft, draftLive: true},
 		{name: "draft wins over a stale match", settings: noDraft, matchLive: true, draftLive: true},
 	}
 	for _, tt := range tests {

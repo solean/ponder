@@ -42,7 +42,7 @@ func overlayShortcutStepFor(hasContent, arenaFrontmost, registered, failed bool)
 // the page, it lets a live draft win over a match still marked in progress.
 func overlayHasContent(settings appstate.OverlaySettings, matchLive, draftLive bool) bool {
 	if draftLive {
-		return settings.ShowDraft
+		return settings.ShowDraft || settings.DraftCardBadges
 	}
 	return matchLive && (settings.ShowMana || settings.ShowDeck || settings.ShowOpponent)
 }

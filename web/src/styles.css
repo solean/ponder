@@ -11818,6 +11818,25 @@ button.match-replay-zonechip.is-button {
   margin-bottom: 0.8rem;
 }
 
+/* Event value: per-event totals, then the individual runs behind them. */
+.economy-event-sections {
+  display: grid;
+  gap: 1.75rem;
+}
+
+.economy-event-sections > * {
+  min-width: 0;
+}
+
+.economy-event-sections > section + section {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.economy-event-sections h4 {
+  margin-bottom: 0.7rem;
+}
+
 /* Rare and mythic side by side in one metric card. */
 .economy-wildcard-pair {
   display: flex;

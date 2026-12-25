@@ -120,17 +120,25 @@ test("a match without frames falls back to first sightings", async ({ page }) =>
   await expect(page.getByText("Action 6 of 7")).toBeVisible();
 });
 
-test("analytics cover every game, including the mulligan", async ({ page }) => {
+test("the summary covers every game, including the mulligan", async ({ page }) => {
   await page.goto("/matches/12");
-  const panel = await openTab(page, "Analytics");
+  const panel = await openTab(page, "Summary");
   const games = panel.getByRole("article");
   await expect(games).toHaveCount(3);
-  await expect(games.nth(0)).toContainText(/Mulligans\s*0/);
-  await expect(games.nth(1)).toContainText(/Mulligans\s*1/);
+  await expect(games.nth(0)).toContainText("No mulligans");
+  await expect(games.nth(1)).toContainText("1 mulligan, kept 7");
   await expect(games.nth(1).getByRole("heading", { name: "Hand 1 · Mulliganed" })).toBeVisible();
-  await expect(games.nth(1).getByRole("list", { name: "Cards in opening hand attempt 1" }).getByRole("listitem")).toHaveCount(7);
-  await expect(games.nth(1).getByRole("heading", { name: "Hand 2 · Kept" })).toBeVisible();
+  await expect(games.nth(1).getByRole("list", { name: "Cards in opening hand 1" }).getByRole("listitem")).toHaveCount(7);
+  await expect(games.nth(1).getByRole("heading", { name: /^Hand 2 · Kept/ })).toBeVisible();
   await expect(games.nth(2)).toContainText("Concede");
+});
+
+test("a turn in the summary opens the replay there", async ({ page }) => {
+  await page.goto("/matches/12");
+  const panel = await openTab(page, "Summary");
+  await panel.getByRole("table", { name: "Game 2 turn by turn" }).getByRole("button", { name: "Turn 1, open in replay" }).click();
+  await expect(controls(page, 2)).toBeVisible();
+  await expect(status(page)).toContainText("T1");
 });
 
 test("opponent cards are grouped by type", async ({ page }) => {

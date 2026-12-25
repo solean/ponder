@@ -834,6 +834,13 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 	if cardIDs, err := s.store.ListMatchAnalyticsCardIDs(r.Context(), id); err == nil {
 		s.ensureCardTypeLines(r.Context(), cardIDs)
 	}
+	// The rest of the deck only feeds the expected land count, so it can't hold
+	// up the page: saving new type lines waits while startup maintenance writes.
+	if cardIDs, err := s.store.ListMatchDeckCardIDs(r.Context(), id); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), deckTypeLookupLimit)
+		s.ensureCardTypeLines(ctx, cardIDs)
+		cancel()
+	}
 	if err := s.store.EnsureMatchAnalytics(r.Context(), id); err != nil {
 		writeInternalError(w, "load this match", err)
 		return

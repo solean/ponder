@@ -2,10 +2,9 @@ import { BackLink, NotFoundState, QueryErrorState, isNotFound } from "../compone
 import { LoadingMessage } from "../components/LoadingMessage";
 import { readReplayGame, saveReplayGame } from "../lib/replay/position";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useState, type KeyboardEvent } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useBreadcrumbLabel } from "../components/Breadcrumbs";
-import { MatchAnalyticsPanel } from "../components/match-detail/MatchAnalyticsPanel";
 import {
   SectionTabs,
   sectionPanelID,
@@ -22,6 +21,8 @@ import type { MatchGameTabState } from "../components/match-detail/MatchGameTabs
 import { MatchOverviewPanel } from "../components/match-detail/MatchOverviewPanel";
 import { MatchReplayPanel } from "../components/match-detail/MatchReplayPanel";
 import { MatchReviewSection } from "../components/match-detail/MatchReviewSection";
+import { MatchSummaryPanel } from "../components/match-detail/MatchSummaryPanel";
+import type { ReplayTurnRequest } from "../components/match-detail/types";
 import {
   OpponentCardsPanel,
   useOpponentCardsMetadata,
@@ -30,7 +31,7 @@ import { useMatchReplayView } from "../lib/replay/useMatchReplayView";
 
 const MATCH_SECTIONS = [
   { id: "replay", label: "Replay" },
-  { id: "analytics", label: "Analytics" },
+  { id: "summary", label: "Summary" },
   { id: "opponent", label: "Opponent cards" },
   { id: "review", label: "AI review" },
 ] as const;
@@ -48,6 +49,8 @@ function MatchDetailContent() {
   const matchId = Number(params.matchId);
   const isValidMatchID = Number.isFinite(matchId);
   const [activeSection, setActiveSection] = useState<MatchSection>("replay");
+  const [replayTurnRequest, setReplayTurnRequest] = useState<ReplayTurnRequest | null>(null);
+  const clearReplayTurnRequest = useCallback(() => setReplayTurnRequest(null), []);
   const { ai: aiEnabled } = useFeatures();
   const visibleSections = aiEnabled ? MATCH_SECTIONS : MATCH_SECTIONS.filter((section) => section.id !== "review");
   const [selectedTimelineGameNumber, setSelectedTimelineGameNumber] = useState<
@@ -153,6 +156,17 @@ function MatchDetailContent() {
     }
   }
 
+  function selectSection(section: MatchSection) {
+    setReplayTurnRequest(null);
+    setActiveSection(section);
+  }
+
+  function openTurnInReplay(request: ReplayTurnRequest) {
+    setSelectedTimelineGameNumber(request.gameNumber);
+    setReplayTurnRequest(request);
+    setActiveSection("replay");
+  }
+
   const gameTabs: MatchGameTabState = {
     timelineGameNumbers,
     activeTimelineGameNumber,
@@ -193,7 +207,7 @@ function MatchDetailContent() {
           activeSection={activeSection}
           baseId={sectionTabBaseId}
           label="Match detail sections"
-          onSelect={setActiveSection}
+          onSelect={selectSection}
         />
       </MatchOverviewPanel>
 
@@ -213,13 +227,13 @@ function MatchDetailContent() {
         </div>
       ) : null}
 
-      {activeSection === "analytics" ? (
+      {activeSection === "summary" ? (
         <div
-          id={sectionPanelID(sectionTabBaseId, "analytics")}
+          id={sectionPanelID(sectionTabBaseId, "summary")}
           role="tabpanel"
-          aria-labelledby={sectionTabID(sectionTabBaseId, "analytics")}
+          aria-labelledby={sectionTabID(sectionTabBaseId, "summary")}
         >
-          <MatchAnalyticsPanel games={query.data.games ?? []} />
+          <MatchSummaryPanel games={query.data.games ?? []} onOpenTurn={openTurnInReplay} />
         </div>
       ) : null}
 
@@ -237,6 +251,8 @@ function MatchDetailContent() {
             view={replayView}
             gameTabs={gameTabs}
             opponentName={match.opponent || undefined}
+            openTurn={replayTurnRequest}
+            onOpenTurnUsed={clearReplayTurnRequest}
             gameResults={new Map((query.data.games ?? []).map((game) => [game.gameNumber, game.result]))}
           />
         </div>

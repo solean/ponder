@@ -212,10 +212,18 @@ type GameRow struct {
 	OpeningHandSource     string                   `json:"openingHandSource,omitempty"`
 	OpeningHandConfidence string                   `json:"openingHandConfidence"`
 	OpeningHands          []OpeningHandRow         `json:"openingHands"`
+	OpeningLibrary        *GameOpeningLibrary      `json:"openingLibrary,omitempty"`
 	LandAnalytics         *GameLandAnalytics       `json:"landAnalytics,omitempty"`
 	TurnStats             []GameTurnStatRow        `json:"turnStats"`
 	Flags                 []GameFlagRow            `json:"flags"`
 	SideboardChanges      *GameSideboardChangesRow `json:"sideboardChanges,omitempty"`
+}
+
+// GameOpeningLibrary is what was left to draw once the opening hand was kept.
+// Cards put on the bottom are left out, since normal draws never reach them.
+type GameOpeningLibrary struct {
+	Cards int64 `json:"cards"`
+	Lands int64 `json:"lands"`
 }
 
 // GameLandAnalytics describes only observed gameplay draw events and land opportunities.

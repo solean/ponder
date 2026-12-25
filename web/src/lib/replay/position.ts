@@ -1,6 +1,11 @@
 export type ReplayPosition = { frameId: number; speed: number };
 export type ReplayKind = "frame" | "observed";
-export type ReplayPositionOptions = { key: string; ids: number[] };
+export type ReplayPositionOptions = {
+  key: string;
+  ids: number[];
+  /** Opens on this step instead of the saved one. Read once, on mount. */
+  startIndex?: number;
+};
 const speeds = [0.5, 1, 2, 4];
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export function replayPositionKey(matchId: number, game: number, kind: ReplayKind): string {

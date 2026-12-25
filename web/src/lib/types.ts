@@ -274,6 +274,8 @@ export type GameAnalytics = {
   openingHandSource?: string;
   openingHandConfidence: "exact" | "derived" | "unknown";
   openingHands: OpeningHand[];
+  /** What was left to draw after the opening hand; absent when not fully known. */
+  openingLibrary?: { cards: number; lands: number };
   landAnalytics?: { turns: GameLandTurn[] };
   turnStats: GameTurnStat[];
   flags: GameFlag[];

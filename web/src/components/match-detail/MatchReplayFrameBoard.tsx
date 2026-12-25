@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { replayPositionKey, saveReplayKind } from "../../lib/replay/position";
-import { isReplayDecision, replayNavigationIndex } from "../../lib/replay/navigation";
+import { isReplayDecision, replayNavigationIndex, replayTurnStartIndex } from "../../lib/replay/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePersistedFlag } from "../../lib/persistedFlag";
 import {
@@ -70,7 +70,12 @@ export function MatchReplayFrameBoard({
   previewByCardID,
   recordingNotice,
   opponentName,
+  startTurn,
+  onStartTurnUsed,
 }: {
+  /** Arena turn to open on instead of the saved step. Read once, on mount. */
+  startTurn?: number;
+  onStartTurnUsed?: () => void;
   /** Opponent's screen name, shown in their player panel. */
   opponentName?: string;
   /** Recording coverage line, shown at the end of the playback bar. */
@@ -98,7 +103,8 @@ export function MatchReplayFrameBoard({
     speed,
     setSpeed,
     lastIndex: lastFrameIndex,
-  } = useReplayPlayer(frames.length, preferredReplayFrameIndex(frames), decisionMode ? decisionIndices : undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "frame"), ids: frames.map(row => row.id) });
+  } = useReplayPlayer(frames.length, preferredReplayFrameIndex(frames), decisionMode ? decisionIndices : undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "frame"), ids: frames.map(row => row.id), startIndex: replayTurnStartIndex(frames, startTurn) });
+  useEffect(() => { if (startTurn !== undefined) onStartTurnUsed?.(); }, [startTurn, onStartTurnUsed]);
   const [zoneDialogState, setZoneDialogState] =
     useState<MatchReplayZoneDialogState | null>(null);
   const openZone = useCallback((state: MatchReplayZoneDialogState) => {

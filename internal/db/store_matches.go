@@ -426,12 +426,18 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 				LIMIT 1
 			),
 			%s
-		FROM matches m
-		WHERE (? = '' OR m.event_name = ?)
-		  AND (? = '' OR m.result = ?)
-		  AND %s
+		FROM (
+			-- Pick the page first: the columns above run several subqueries per
+			-- row, and sorting here would compute them for every match.
+			SELECT *
+			FROM matches m
+			WHERE (? = '' OR m.event_name = ?)
+			  AND (? = '' OR m.result = ?)
+			  AND %s
+			ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
+			LIMIT ?
+		) m
 		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
-		LIMIT ?
 	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL, accountScope(ctx, "m.persona_id"))
 	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, limit)
 	if err != nil {

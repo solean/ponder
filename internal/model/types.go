@@ -97,8 +97,8 @@ type MatchReplayChangeRow struct {
 }
 
 type MatchReplayFrameObjectRow struct {
-	ID                   int64  `json:"id"`
-	FrameID              int64  `json:"frameId"`
+	ID                   int64  `json:"-"` // Row identity; the web app keys on instanceId.
+	FrameID              int64  `json:"-"`
 	InstanceID           int64  `json:"instanceId"`
 	CardID               int64  `json:"cardId"`
 	CardName             string `json:"cardName,omitempty"`
@@ -144,7 +144,7 @@ type MatchReplayFrameRow struct {
 	WinningPlayerSide string                      `json:"winningPlayerSide,omitempty"`
 	WinReason         string                      `json:"winReason,omitempty"`
 	RecordedAt        string                      `json:"recordedAt,omitempty"`
-	ActionsJSON       string                      `json:"actionsJson,omitempty"`
+	ActionsJSON       string                      `json:"-"` // Large, and read only on the server (game reviews).
 	AnnotationsJSON   string                      `json:"annotationsJson,omitempty"`
 	Objects           []MatchReplayFrameObjectRow `json:"objects,omitempty"`
 	Changes           []MatchReplayChangeRow      `json:"changes,omitempty"`

@@ -174,8 +174,6 @@ export type MatchReplayChange = {
 };
 
 export type MatchReplayFrameObject = {
-  id: number;
-  frameId: number;
   instanceId: number;
   cardId: number;
   cardName?: string;
@@ -222,7 +220,6 @@ export type MatchReplayFrame = {
   winningPlayerSide?: "self" | "opponent" | "unknown";
   winReason?: string;
   recordedAt?: string;
-  actionsJson?: string;
   annotationsJson?: string;
   objects?: MatchReplayFrameObject[];
   changes?: MatchReplayChange[];

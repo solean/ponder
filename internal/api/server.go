@@ -820,7 +820,7 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.enrichMatchReplayNames(r.Context(), frames)
-			writeJSON(w, http.StatusOK, frames)
+			writeJSON(w, http.StatusOK, model.NewCompactReplay(frames))
 			return
 		default:
 			writeError(w, http.StatusNotFound, "not found")

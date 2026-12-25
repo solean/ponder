@@ -28,16 +28,12 @@ func markMatchCardPlayCopy(ctx context.Context, tx *sql.Tx, matchID, gameNumber,
 		return fmt.Errorf("mark copy timeline observation: %w", err)
 	}
 	// A match page may have derived counts before a sparse diff revealed this
-	// was a copy. Do not let that cached count resurrect it in live reads.
+	// was a copy. Do not let that cached count resurrect it in live reads. The
+	// count may be stored under the card's front face rather than this id, so
+	// clear the whole match; the coverage delete below has it derived again.
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM match_opponent_card_counts WHERE match_id = ? AND card_id IN (
-			SELECT card_id FROM match_card_plays WHERE match_id = ? AND game_number = ? AND instance_id = ?
-			UNION
-			SELECT o.card_id FROM match_replay_frame_objects o
-			JOIN match_replay_frames f ON f.id = o.frame_id
-			WHERE f.match_id = ? AND f.game_number = ? AND o.instance_id = ?
-		)
-	`, matchID, matchID, gameNumber, instanceID, matchID, gameNumber, instanceID); err != nil {
+		DELETE FROM match_opponent_card_counts WHERE match_id = ?
+	`, matchID); err != nil {
 		return fmt.Errorf("invalidate copied card count: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM match_analytics_coverage WHERE match_id = ?`, matchID); err != nil {

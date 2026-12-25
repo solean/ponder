@@ -566,7 +566,10 @@ func (s *Store) ListMatchDeckCardQuantities(ctx context.Context, matchIDs []int6
 	return out, nil
 }
 
+// ListMatchOpponentCardQuantities returns how many copies of each opponent card
+// were seen, by match. Alternate faces count as the card in the decklist.
 func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []int64) (map[int64]map[int64]int64, error) {
+	faces := s.cardFaces(ctx)
 	out := make(map[int64]map[int64]int64)
 	for _, batch := range int64Batches(matchIDs, sqliteInClauseBatchSize) {
 		placeholders := make([]string, 0, len(batch))
@@ -604,11 +607,14 @@ func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []
 				rows.Close()
 				return nil, fmt.Errorf("scan opponent observed card quantity: %w", err)
 			}
-			e := entry(matchID, cardID)
-			if derived.Valid {
+			// Counts stored before faces were resolved have a row per face. They
+			// no longer say which copies were the same card, so take the larger:
+			// adding them would count one card twice.
+			e := entry(matchID, faces.Front(cardID))
+			if derived.Valid && (e.derived == nil || derived.Int64 > *e.derived) {
 				e.derived = &derived.Int64
 			}
-			if fallback.Valid {
+			if fallback.Valid && (e.fallback == nil || fallback.Int64 > *e.fallback) {
 				e.fallback = &fallback.Int64
 			}
 		}

@@ -143,7 +143,7 @@ func TestDeriveOpponentCardCopiesUsesSimultaneousMaximum(t *testing.T) {
 		}},
 	}
 
-	copies := deriveOpponentCardCopies(frames)
+	copies := deriveOpponentCardCopies(frames, nil)
 	if copies[shiko] != 1 {
 		t.Fatalf("shiko copies = %d, want 1 (only one battlefield instance at a time)", copies[shiko])
 	}
@@ -199,7 +199,7 @@ func TestDeriveOpponentCardCopiesChainsInstanceLineages(t *testing.T) {
 		}},
 	}
 
-	copies := deriveOpponentCardCopies(frames)
+	copies := deriveOpponentCardCopies(frames, nil)
 	want := map[int64]int64{counter: 2, creature: 1, land: 2}
 	if !reflect.DeepEqual(copies, want) {
 		t.Fatalf("copies = %v, want %v", copies, want)

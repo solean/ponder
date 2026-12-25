@@ -95,6 +95,15 @@ type parseState struct {
 	pendingGameDeckSnapshot   *pendingGameDeckSnapshot
 }
 
+const (
+	// connectingToMatchPrefix precedes the match ID Arena logs when it opens a
+	// match connection, before that connection's first GRE message.
+	connectingToMatchPrefix = "[UnityCrossThreadLogger]Connecting to matchId "
+
+	deckSourceConnect = "gre_connect"
+	deckSourceSubmit  = "gre_submit_deck"
+)
+
 type pendingGameDeckSnapshot struct {
 	MainCardIDs      []int64
 	SideboardCardIDs []int64
@@ -126,6 +135,12 @@ func (s *parseState) rememberPendingGameDeckSnapshot(
 	}
 	arenaMatchID = strings.TrimSpace(arenaMatchID)
 	if arenaMatchID == "" {
+		return
+	}
+	if pending := s.pendingGameDeckSnapshot; pending != nil && source == deckSourceConnect &&
+		pending.Source == deckSourceSubmit && pending.ArenaMatchID == arenaMatchID {
+		// Reconnecting between games must not discard the list already
+		// submitted for the next one.
 		return
 	}
 	s.pendingGameDeckSnapshot = &pendingGameDeckSnapshot{
@@ -982,6 +997,13 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 		state.clearPendingResponse()
 	}
 
+	if arenaMatchID, ok := strings.CutPrefix(line, connectingToMatchPrefix); ok {
+		// ConnectResp carries game 1's deck but no match ID, and often arrives
+		// before the room state that names the match.
+		state.activateMatch(arenaMatchID)
+		return nil
+	}
+
 	if payload, ok := strings.CutPrefix(line, draftNotifyPrefix); ok {
 		return p.handleDraftNotify(ctx, tx, payload, state.lastUnityLogTimestamp)
 	}
@@ -1024,7 +1046,7 @@ func (p *Parser) handleClientToGREJSON(payload []byte, state *parseState) error 
 	state.rememberPendingGameDeckSnapshot(
 		env.Payload.SubmitDeckResp.Deck,
 		state.lastUnityLogTimestamp,
-		"gre_submit_deck",
+		deckSourceSubmit,
 		state.activeMatchID,
 		expectedGame,
 	)

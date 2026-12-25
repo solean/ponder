@@ -4,20 +4,21 @@
 #import "_cgo_export.h"
 #import "menu_bar_darwin.h"
 
-// The dropdown opens with a Control Center style header: "Live Tracking" over
-// the current status, plus a switch that starts or stops the tracker. Every
+// The dropdown opens with two Control Center style rows, each a title over its
+// current status plus a switch: "Live Tracking" starts or stops the tracker,
+// "Game Overlay" shows or hides the overlay. Every
 // entry point runs on the main thread (Go calls through application.InvokeSync;
 // AppKit delivers actions there), so this state needs no locking.
 
-static const CGFloat ponderHeaderWidth = 360; // Fits "In match vs <name> · Game 2 · Turn 5 · <deck>".
-static const CGFloat ponderHeaderInset = 14;
-static const CGFloat ponderHeaderPadding = 6;
-static const CGFloat ponderHeaderSwitchGap = 12;
+static const CGFloat ponderSwitchWidth = 360; // Fits "In match vs <name> · Game 2 · Turn 5 · <deck>".
+static const CGFloat ponderSwitchInset = 14;
+static const CGFloat ponderSwitchPadding = 6;
+static const CGFloat ponderSwitchGap = 12;
 
 // AppKit fills an NSSwitch with the accent color only while its window has
 // key appearance, and a menu's window never does, so the switch would read
 // gray even when on. Control Center's own menus draw their switches in windows
-// that do have it. To match them, the header marks the menu window it lands in,
+// that do have it. To match them, each row marks the menu window it lands in,
 // and that window's class answers the private -hasKeyAppearance with YES for
 // marked windows only; every other window keeps AppKit's answer. If a future
 // macOS drops the method, nothing is installed and the switch falls back to
@@ -67,16 +68,17 @@ static void ponderForceKeyAppearance(NSWindow *window, BOOL force) {
     objc_setAssociatedObject(window, &ponderForcedKeyAppearance, force ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-@interface PonderMenuBarHeaderView : NSView
+@interface PonderMenuBarSwitchView : NSView
 @property(nonatomic, strong) NSTextField *titleLabel;
 @property(nonatomic, strong) NSTextField *statusLabel;
 @property(nonatomic, strong) NSSwitch *toggle;
+@property(nonatomic, copy) void (^onToggle)(bool on);
 @end
 
-@implementation PonderMenuBarHeaderView
+@implementation PonderMenuBarSwitchView
 
 - (instancetype)initWithTitle:(NSString *)title {
-    self = [super initWithFrame:NSMakeRect(0, 0, ponderHeaderWidth, 0)];
+    self = [super initWithFrame:NSMakeRect(0, 0, ponderSwitchWidth, 0)];
     if (self == nil) {
         return nil;
     }
@@ -120,7 +122,7 @@ static void ponderForceKeyAppearance(NSWindow *window, BOOL force) {
 }
 
 - (void)toggled:(NSSwitch *)sender {
-    ponderMenuBarDidToggle(sender.state == NSControlStateValueOn);
+    self.onToggle(sender.state == NSControlStateValueOn);
 }
 
 // Frames rather than Auto Layout: NSMenu sizes a custom item from its view's
@@ -128,17 +130,17 @@ static void ponderForceKeyAppearance(NSWindow *window, BOOL force) {
 // system font size, never with tracking state.
 - (void)layoutContent {
     NSSize switchSize = self.toggle.intrinsicContentSize;
-    CGFloat textWidth = ponderHeaderWidth - 2 * ponderHeaderInset - switchSize.width - ponderHeaderSwitchGap;
-    CGFloat y = ponderHeaderPadding;
+    CGFloat textWidth = ponderSwitchWidth - 2 * ponderSwitchInset - switchSize.width - ponderSwitchGap;
+    CGFloat y = ponderSwitchPadding;
     for (NSTextField *label in @[ self.titleLabel, self.statusLabel ]) {
         CGFloat height = ceil(label.intrinsicContentSize.height);
-        label.frame = NSMakeRect(ponderHeaderInset, y, textWidth, height);
+        label.frame = NSMakeRect(ponderSwitchInset, y, textWidth, height);
         y += height;
     }
-    CGFloat height = y + ponderHeaderPadding;
-    [self setFrameSize:NSMakeSize(ponderHeaderWidth, height)];
+    CGFloat height = y + ponderSwitchPadding;
+    [self setFrameSize:NSMakeSize(ponderSwitchWidth, height)];
     self.toggle.frame = NSMakeRect(
-        ponderHeaderWidth - ponderHeaderInset - switchSize.width,
+        ponderSwitchWidth - ponderSwitchInset - switchSize.width,
         round((height - switchSize.height) / 2),
         switchSize.width,
         switchSize.height
@@ -149,8 +151,8 @@ static void ponderForceKeyAppearance(NSWindow *window, BOOL force) {
 
 @interface PonderMenuBarController : NSObject
 @property(nonatomic, strong) NSStatusItem *statusItem;
-@property(nonatomic, strong) PonderMenuBarHeaderView *header;
-@property(nonatomic, strong) NSMenuItem *overlayItem;
+@property(nonatomic, strong) PonderMenuBarSwitchView *header;
+@property(nonatomic, strong) PonderMenuBarSwitchView *overlay;
 @property(nonatomic, strong) NSMenuItem *updateItem;          // Hidden until a release is available.
 @property(nonatomic, strong) NSMenuItem *updateSeparatorItem; // Hidden with it.
 @property(nonatomic, strong) NSImage *onIcon;  // Filled orbs: tracking.
@@ -158,10 +160,6 @@ static void ponderForceKeyAppearance(NSWindow *window, BOOL force) {
 @end
 
 @implementation PonderMenuBarController
-
-- (void)toggleOverlay:(id)sender {
-    ponderMenuBarDidToggleOverlay();
-}
 
 - (void)openUpdate:(id)sender {
     ponderMenuBarDidOpenUpdate();
@@ -199,6 +197,7 @@ void ponderMenuBarCreate(
     const void *offIconPNG,
     int offIconLength,
     const char *title,
+    const char *overlayTitle,
     const char *openLabel,
     const char *quitLabel
 ) {
@@ -216,10 +215,16 @@ void ponderMenuBarCreate(
     menu.autoenablesItems = NO;
     menu.showsStateColumn = NO;
 
-    controller.header = [[PonderMenuBarHeaderView alloc] initWithTitle:ponderString(title)];
-    NSMenuItem *headerItem = [[NSMenuItem alloc] init];
-    headerItem.view = controller.header;
-    [menu addItem:headerItem];
+    controller.header = [[PonderMenuBarSwitchView alloc] initWithTitle:ponderString(title)];
+    controller.header.onToggle = ^(bool on) { ponderMenuBarDidToggle(on); };
+    controller.overlay = [[PonderMenuBarSwitchView alloc] initWithTitle:ponderString(overlayTitle)];
+    controller.overlay.onToggle = ^(bool on) { ponderMenuBarDidToggleOverlay(on); };
+    controller.overlay.toggle.enabled = YES;
+    for (NSView *view in @[ controller.header, controller.overlay ]) {
+        NSMenuItem *item = [[NSMenuItem alloc] init];
+        item.view = view;
+        [menu addItem:item];
+    }
     [menu addItem:[NSMenuItem separatorItem]];
 
     controller.updateItem = [[NSMenuItem alloc] initWithTitle:@""
@@ -231,13 +236,6 @@ void ponderMenuBarCreate(
     controller.updateSeparatorItem = [NSMenuItem separatorItem];
     controller.updateSeparatorItem.hidden = YES;
     [menu addItem:controller.updateSeparatorItem];
-
-    controller.overlayItem = [[NSMenuItem alloc] initWithTitle:@"Hide Game Overlay"
-                                                      action:@selector(toggleOverlay:)
-                                               keyEquivalent:@""];
-    controller.overlayItem.target = controller;
-    [menu addItem:controller.overlayItem];
-    [menu addItem:[NSMenuItem separatorItem]];
 
     NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:ponderString(openLabel)
                                                       action:@selector(open:)
@@ -256,10 +254,14 @@ void ponderMenuBarCreate(
     ponderMenuBar = controller;
 }
 
-void ponderMenuBarRenderOverlay(const char *label) {
-    if (ponderMenuBar != nil) {
-        ponderMenuBar.overlayItem.title = ponderString(label);
+void ponderMenuBarRenderOverlay(bool on, const char *status) {
+    if (ponderMenuBar == nil) {
+        return;
     }
+    PonderMenuBarSwitchView *overlay = ponderMenuBar.overlay;
+    overlay.statusLabel.stringValue = ponderString(status);
+    overlay.toggle.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+    [overlay layoutContent];
 }
 
 void ponderMenuBarRender(
@@ -273,7 +275,7 @@ void ponderMenuBarRender(
     if (ponderMenuBar == nil) {
         return;
     }
-    PonderMenuBarHeaderView *header = ponderMenuBar.header;
+    PonderMenuBarSwitchView *header = ponderMenuBar.header;
     header.statusLabel.stringValue = ponderString(status);
     header.toggle.state = on ? NSControlStateValueOn : NSControlStateValueOff;
     header.toggle.enabled = canToggle;

@@ -466,7 +466,7 @@ func overlayPointerScript(x, y float64, supported bool) string {
 	return "window.dispatchEvent(new CustomEvent('ponder:overlay-pointer',{detail:" + detail + "}))"
 }
 
-// overlayMenuLabel names the action performed by the app menu and status item.
+// overlayMenuLabel names the action performed by the app menu.
 // The keystroke is part of the label rather than a menu
 // accelerator: the shortcut only acts while Arena is in front, and a key
 // equivalent would also toggle the overlay whenever Ponder is focused.
@@ -475,12 +475,18 @@ func overlayMenuLabel(hidden bool) string {
 }
 
 func overlayMenuLabelWithShortcut(hidden bool, shortcut string) string {
-	if shortcut == "" {
-		if hidden {
-			return "Show Game Overlay (shortcut unavailable)"
-		}
-		return "Hide Game Overlay (shortcut unavailable)"
+	action := "Hide Game Overlay"
+	if hidden {
+		action = "Show Game Overlay"
 	}
+	if shortcut == "" {
+		return action + " (shortcut unavailable)"
+	}
+	return fmt.Sprintf("%s (%s)", action, overlayShortcutText(shortcut))
+}
+
+// overlayShortcutText spells a saved shortcut the way the platform's menus do.
+func overlayShortcutText(shortcut string) string {
 	if runtime.GOOS == "darwin" {
 		shortcut = strings.ReplaceAll(shortcut, "CmdOrCtrl", "⌘")
 		shortcut = strings.ReplaceAll(shortcut, "Cmd", "⌘")
@@ -492,10 +498,7 @@ func overlayMenuLabelWithShortcut(hidden bool, shortcut string) string {
 	} else {
 		shortcut = strings.ReplaceAll(shortcut, "CmdOrCtrl", "Ctrl")
 	}
-	if hidden {
-		return fmt.Sprintf("Show Game Overlay (%s)", shortcut)
-	}
-	return fmt.Sprintf("Hide Game Overlay (%s)", shortcut)
+	return shortcut
 }
 
 func (a *App) setOverlayMenuItem(item *application.MenuItem) {
@@ -506,8 +509,9 @@ func (a *App) setOverlayMenuItem(item *application.MenuItem) {
 	a.syncOverlayMenuItem(hidden)
 }
 
-// syncOverlayMenuItem keeps the label pointed at the next action. InvokeSync
-// short-circuits when already on the main thread, so a menu click can call it.
+// syncOverlayMenuItem keeps the app menu's label pointed at the next action and
+// the status item's switch on the current state. InvokeSync short-circuits when
+// already on the main thread, so a menu click can call it.
 func (a *App) syncOverlayMenuItem(hidden bool) {
 	a.mu.RLock()
 	item := a.overlayMenuItem
@@ -521,7 +525,7 @@ func (a *App) syncOverlayMenuItem(hidden bool) {
 		if item != nil {
 			item.SetLabel(label)
 		}
-		menuBarRenderOverlay(label)
+		menuBarRenderOverlay(!hidden, overlayMenuBarStatus(hidden, shortcut))
 	})
 }
 
@@ -546,20 +550,25 @@ func (a *App) toggleOverlay() {
 	a.overlayHidden = !a.overlayHidden
 	hidden := a.overlayHidden
 	a.mu.Unlock()
+	a.overlayHiddenChanged(hidden)
+}
+
+// setOverlayHidden is for controls that show the current state: a repeated or
+// late click cannot flip the overlay back.
+func (a *App) setOverlayHidden(hidden bool) {
+	a.mu.Lock()
+	a.overlayHidden = hidden
+	a.mu.Unlock()
+	a.overlayHiddenChanged(hidden)
+}
+
+func (a *App) overlayHiddenChanged(hidden bool) {
 	state := "shown"
 	if hidden {
 		state = "hidden"
 	}
 	log.Printf("overlay %s by user", state)
 	a.syncOverlayMenuItem(hidden)
-	a.wakeOverlayMonitor()
-}
-
-func (a *App) hideOverlay() {
-	a.mu.Lock()
-	a.overlayHidden = true
-	a.mu.Unlock()
-	a.syncOverlayMenuItem(true)
 	a.wakeOverlayMonitor()
 }
 
@@ -603,6 +612,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 	if a.overlayWindow == nil || a.wailsApp == nil {
 		return
 	}
+	overlayButtonClicked = a.setOverlayHidden
 
 	go func() {
 		stateTicker := time.NewTicker(time.Second)
@@ -653,10 +663,31 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 			}
 			a.overlayShortcut.sync(hasContent, arenaFrontmost)
 		}
+		// syncButton runs after syncShortcut, which settles the shortcut named in
+		// the tooltip. An attached overlay window places the button on every tick;
+		// while the overlay is hidden, nothing else would follow the game window.
+		var button overlayButtonState
+		syncButton := func(windowTick bool) {
+			if ctx.Err() != nil {
+				return
+			}
+			a.mu.RLock()
+			hidden, shortcut := a.overlayHidden, a.overlayShortcutLabel
+			a.mu.RUnlock()
+			next := overlayButtonStateFor(overlaySettings(), matchLive, previousDraft != nil, hidden, shortcut)
+			if next == button && !(windowTick && next.enabled && !attached) {
+				return
+			}
+			button = next
+			renderOverlayButton(mtgaBundleID, next)
+		}
 		// windowTick marks the periodic check, as opposed to a wake from log
 		// activity (up to 10/s in a game) or show/hide; see overlayWindowStepFor.
 		updateState := func(windowTick bool) {
-			defer syncShortcut(windowTick)
+			defer func() {
+				syncShortcut(windowTick)
+				syncButton(windowTick)
+			}()
 			now := time.Now()
 			_, isLive, err := store.GetLiveMatchID(ctx)
 			// Check drafts even if an old match is still marked live. Send the
@@ -707,7 +738,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 			// Hidden webviews may suspend timers. Navigate explicitly: Reload
 			// can cancel the first pending navigation before any URL commits.
 			a.overlayWindow.SetIgnoreMouseEvents(true)
-			a.overlayWindow.SetURL("/overlay")
+			a.overlayWindow.SetURL(overlayPageURL())
 			configured, level, behavior := attachOverlayWindow(a.overlayWindow, mtgaBundleID)
 			if !configured {
 				log.Printf("overlay window did not accept the required overlay configuration (level=%d behavior=%#x)", level, behavior)

@@ -13,21 +13,23 @@ import "C"
 import "unsafe"
 
 // Ponder owns its NSStatusItem instead of using the Wails system tray: the
-// dropdown's header is a custom view (title, status, and an NSSwitch), which
+// dropdown's switches are custom views (title, status, and an NSSwitch), which
 // Wails menus cannot host.
 const menuBarSupported = true
 
 // menuBarCreate installs the status item. Main thread only. The native side
 // copies the icon bytes before returning; render picks one per tracking state.
-func menuBarCreate(onIcon, offIcon []byte, title, openLabel, quitLabel string) {
-	cTitle, cOpen, cQuit := C.CString(title), C.CString(openLabel), C.CString(quitLabel)
+func menuBarCreate(onIcon, offIcon []byte, title, overlayTitle, openLabel, quitLabel string) {
+	cTitle, cOverlay := C.CString(title), C.CString(overlayTitle)
+	cOpen, cQuit := C.CString(openLabel), C.CString(quitLabel)
 	defer C.free(unsafe.Pointer(cTitle))
+	defer C.free(unsafe.Pointer(cOverlay))
 	defer C.free(unsafe.Pointer(cOpen))
 	defer C.free(unsafe.Pointer(cQuit))
 	C.ponderMenuBarCreate(
 		unsafe.Pointer(&onIcon[0]), C.int(len(onIcon)),
 		unsafe.Pointer(&offIcon[0]), C.int(len(offIcon)),
-		cTitle, cOpen, cQuit,
+		cTitle, cOverlay, cOpen, cQuit,
 	)
 }
 
@@ -43,19 +45,18 @@ func menuBarRender(s menuBarStatus) {
 	C.ponderMenuBarRender(cStatus, C.bool(s.on), C.bool(s.canToggle), cIndicator, cTooltip, cUpdate)
 }
 
-// menuBarRenderOverlay keeps the dropdown action in sync with the app menu.
-// Main thread only.
-func menuBarRenderOverlay(label string) {
-	cLabel := C.CString(label)
-	defer C.free(unsafe.Pointer(cLabel))
-	C.ponderMenuBarRenderOverlay(cLabel)
+// menuBarRenderOverlay updates the overlay switch in place. Main thread only.
+func menuBarRenderOverlay(on bool, status string) {
+	cStatus := C.CString(status)
+	defer C.free(unsafe.Pointer(cStatus))
+	C.ponderMenuBarRenderOverlay(C.bool(on), cStatus)
 }
 
 // Native actions arrive on the main thread. Handlers may block (StopLive
 // waits for the tailer) or call application.InvokeSync, so run them elsewhere.
 
 //export ponderMenuBarDidToggleOverlay
-func ponderMenuBarDidToggleOverlay() { go menuBarActions.overlay() }
+func ponderMenuBarDidToggleOverlay(on C.bool) { go menuBarActions.overlay(bool(on)) }
 
 //export ponderMenuBarDidToggle
 func ponderMenuBarDidToggle(on C.bool) { go menuBarActions.toggle(bool(on)) }

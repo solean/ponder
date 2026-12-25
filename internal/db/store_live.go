@@ -10,37 +10,29 @@ import (
 	"github.com/solean/ponder/internal/model"
 )
 
-// liveMatchRecencyWindow bounds how long an in-progress match row keeps
-// counting as live after Ponder last touched it. Arena quit mid-match never
-// produces an end event, so without a bound that row would be "live" forever.
-const liveMatchRecencyWindow = 6 * time.Hour
+// liveMatchActivityWindow is how long a match with no result stays live after
+// its latest observed game activity. Arena quit mid-match never produces an end
+// event, so without a bound that row would be live forever. It is well above any
+// in-game stall: every GRE message, including mulligans and sideboard
+// submissions, counts as activity.
+const liveMatchActivityWindow = 10 * time.Minute
 
-// GetLiveMatchID returns the id of the match currently in progress, if any. A
-// match is "live" once UpsertMatchStart has created its row but UpdateMatchEnd
-// has not yet filled in a result/ended_at. The recency bound keeps an abandoned
-// game (closed Arena mid-match) from resurfacing days later.
+// unfinishedMatchWindow is how long maintenance keeps waiting for a match with
+// no result after Ponder last touched it. It is deliberately much longer than
+// liveMatchActivityWindow: see hasRecentUnfinishedMatch.
+const unfinishedMatchWindow = 6 * time.Hour
+
+// GetLiveMatchID returns the id of the match currently in progress, if any. It
+// is the one definition of a live match, shared by the API, the overlay window
+// and the menu bar.
+//
+// A match is live while it has no result and its latest activity is within
+// liveMatchActivityWindow. Activity is the newest retained replay frame (frames
+// are archived only when a match completes, so the live rows are exactly the
+// current match's) and falls back to the match start before the first frame
+// arrives. A match that goes quiet stops being live, and becomes live again
+// with its next frame.
 func (s *Store) GetLiveMatchID(ctx context.Context) (int64, bool, error) {
-	return scanLiveMatchID(s.db.QueryRowContext(ctx, `
-		SELECT id
-		FROM matches
-		WHERE result IS NULL
-		  AND ended_at IS NULL
-		  AND started_at IS NOT NULL
-		  AND updated_at >= ?
-		ORDER BY started_at DESC
-		LIMIT 1
-	`, utcTimestamp(time.Now().Add(-liveMatchRecencyWindow))))
-}
-
-// GetLiveMatchIDActiveSince returns the in-progress match whose latest observed
-// game activity is at or after notBefore. Activity is the newest retained
-// replay frame (frames are archived only when a match completes, so the live
-// rows are exactly the current match's) and falls back to the match start
-// before the first frame arrives. The overlay uses this instead of
-// GetLiveMatchID: a match abandoned by quitting Arena keeps satisfying the
-// hours-long recency window, and an overlay pinned to a dead match is worse
-// than no overlay.
-func (s *Store) GetLiveMatchIDActiveSince(ctx context.Context, notBefore time.Time) (int64, bool, error) {
 	return scanLiveMatchID(s.db.QueryRowContext(ctx, `
 		SELECT m.id
 		FROM matches m
@@ -57,7 +49,26 @@ func (s *Store) GetLiveMatchIDActiveSince(ctx context.Context, notBefore time.Ti
 		      ) >= ?
 		ORDER BY m.started_at DESC
 		LIMIT 1
-	`, utcTimestamp(notBefore)))
+	`, utcTimestamp(time.Now().Add(-liveMatchActivityWindow))))
+}
+
+// hasRecentUnfinishedMatch reports whether a match without a result was touched
+// within unfinishedMatchWindow. Maintenance uses it instead of GetLiveMatchID
+// because the two mistakes cost differently: a match shown as live after it was
+// abandoned misleads the player, while maintenance that waits a few hours too
+// long costs nothing, and maintenance that starts while a quiet match is about
+// to resume competes with in-game ingest.
+func (s *Store) hasRecentUnfinishedMatch(ctx context.Context) (bool, error) {
+	_, found, err := scanLiveMatchID(s.db.QueryRowContext(ctx, `
+		SELECT id
+		FROM matches
+		WHERE result IS NULL
+		  AND ended_at IS NULL
+		  AND started_at IS NOT NULL
+		  AND updated_at >= ?
+		LIMIT 1
+	`, utcTimestamp(time.Now().Add(-unfinishedMatchWindow))))
+	return found, err
 }
 
 func scanLiveMatchID(row *sql.Row) (int64, bool, error) {

@@ -129,6 +129,64 @@ func TestLiveEndpointProjectsTurnButStoreRetainsArenaTurn(t *testing.T) {
 	}
 }
 
+// The title bar reads /api/live, so an abandoned match must drop out of it when
+// the overlay window and menu bar let go of it, and return if play resumes.
+func TestLiveEndpointFollowsMatchActivity(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	store := db.NewStore(database)
+	handler := NewServer(store, "", nil).Handler()
+	timestamp := func(ago time.Duration) string {
+		return time.Now().Add(-ago).UTC().Format(time.RFC3339Nano)
+	}
+	const arenaID = "live-activity"
+	addFrame := func(stateID int64, ago time.Duration) {
+		t.Helper()
+		tx, err := store.BeginTx(ctx)
+		if err != nil {
+			t.Fatalf("begin tx: %v", err)
+		}
+		if _, err := store.UpsertMatchStart(ctx, tx, arenaID, "Ladder", 1, timestamp(time.Hour)); err != nil {
+			t.Fatalf("upsert match: %v", err)
+		}
+		if _, err := store.ReplaceMatchReplayFrame(ctx, tx, arenaID, 1, stateID, stateID-1, 3, "diff", "play",
+			"main1", "", "", timestamp(ago), "test", nil, nil, nil, nil); err != nil {
+			t.Fatalf("replace replay frame: %v", err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+	}
+	requireLive := func(when string, want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, localRequest(http.MethodGet, "/api/live", nil))
+		var response struct {
+			Live *model.LiveMatch `json:"live"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if rec.Code != http.StatusOK || (response.Live != nil) != want {
+			t.Fatalf("%s: status %d, live = %+v; want live %v", when, rec.Code, response.Live, want)
+		}
+	}
+
+	addFrame(1, 30*time.Minute)
+	requireLive("idle past the window", false)
+	addFrame(2, 0)
+	requireLive("resumed", true)
+}
+
 func TestLiveEndpointUsesSubmittedDeckAndLatestKnownZones(t *testing.T) {
 	t.Parallel()
 

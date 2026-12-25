@@ -156,10 +156,10 @@ func lastActivityLabel(activity *appstate.OperationResult, now time.Time) string
 	}
 }
 
-// loadMenuBarLiveMatch uses the overlay's activity window so an abandoned
-// match never shows as being tracked.
+// loadMenuBarLiveMatch shares the overlay's definition of a live match, so an
+// abandoned one never shows as being tracked.
 func loadMenuBarLiveMatch(ctx context.Context, store *db.Store) (*menuBarLiveMatch, error) {
-	id, ok, err := store.GetLiveMatchIDActiveSince(ctx, time.Now().Add(-liveMatchActivityWindow))
+	id, ok, err := store.GetLiveMatchID(ctx)
 	if err != nil || !ok {
 		return nil, err
 	}

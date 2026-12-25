@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { useLiveDraft } from "../lib/useLiveDraft";
 import { pct } from "../lib/format";
 import { DEFAULT_OVERLAY_SETTINGS, overlayPanelWidth, overlayShortcutLabel } from "../lib/overlaySettings";
+import { useOverlayListFit } from "../lib/overlayListFit";
 import { fetchCardPreview } from "../lib/cardPreviews";
 import { SEVENTEEN_LANDS_FORMAT_LABELS, SEVENTEEN_LANDS_USER_GROUP_LABELS } from "../lib/seventeenLands";
 import type { LiveDraft, LiveMatch } from "../lib/types";
@@ -78,7 +79,9 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
   const flyoutRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 0, top: 0, width: 288 });
+  const [position, setPosition] = useState({ left: 0, top: 0, maxWidth: 288 });
+  // Before positioning, which depends on the fitted height.
+  useOverlayListFit(flyoutRef, open);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -87,11 +90,10 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
       const panel = ref.current?.closest(".overlay-panel")?.getBoundingClientRect();
       const flyout = flyoutRef.current;
       if (!trigger || !panel || !flyout) return;
-      const width = Math.min(panel.width, window.innerWidth - panel.right);
       setPosition({
         left: panel.right,
         top: Math.max(0, Math.min(trigger.top, window.innerHeight - flyout.offsetHeight)),
-        width,
+        maxWidth: window.innerWidth - panel.right,
       });
     };
     reposition();
@@ -146,6 +148,8 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
 }
 
 function DeckPanel({ live, hoveredCard, shortcut }: { live: LiveMatch; hoveredCard: string | null; shortcut: string }) {
+  const panelRef = useRef<HTMLElement>(null);
+  useOverlayListFit(panelRef);
   const cards = useOrderedCards(live.deck);
   const main = cards.filter((card) => card.section === "main" && !card.isLand);
   const lands = cards.filter((card) => card.section === "main" && card.isLand);
@@ -182,7 +186,7 @@ function DeckPanel({ live, hoveredCard, shortcut }: { live: LiveMatch; hoveredCa
   );
 
   return (
-    <aside className="overlay-panel overlay-panel-deck" aria-labelledby="overlay-deck-title">
+    <aside className="overlay-panel overlay-panel-deck" ref={panelRef} aria-labelledby="overlay-deck-title">
       <header className="overlay-panel-head">
         <div className="overlay-panel-heading">
           <p className="overlay-eyebrow">Your deck</p>
@@ -216,11 +220,13 @@ function DeckPanel({ live, hoveredCard, shortcut }: { live: LiveMatch; hoveredCa
 }
 
 function OpponentPanel({ live, hoveredCard }: { live: LiveMatch; hoveredCard: string | null }) {
+  const panelRef = useRef<HTMLElement>(null);
+  useOverlayListFit(panelRef);
   const cards = useOrderedCards(live.opponentObservedCards);
   const observedCopies = cards.reduce((total, card) => total + card.quantity, 0);
 
   return (
-    <aside className="overlay-panel overlay-panel-opponent" aria-labelledby="overlay-opponent-title">
+    <aside className="overlay-panel overlay-panel-opponent" ref={panelRef} aria-labelledby="overlay-opponent-title">
       <header className="overlay-panel-head">
         <div className="overlay-panel-heading">
           <p className="overlay-eyebrow">Opponent seen</p>
@@ -409,7 +415,7 @@ export function OverlayPage() {
           let clip = clips.get(list);
           if (clip) return clip;
           clip = list.getBoundingClientRect();
-          // Nested menus can be clipped by the scrolling deck section or panel.
+          // Lists can be clipped by their panel.
           for (let ancestor = list.parentElement; ancestor && ancestor !== hudRef.current && ancestor !== document.body; ancestor = ancestor.parentElement) {
             const bounds = ancestor.getBoundingClientRect();
             const bottom = Math.min(clip.bottom, bounds.bottom);

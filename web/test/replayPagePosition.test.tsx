@@ -44,12 +44,12 @@ test("saved game 2 survives empty initial queries and async replay arrival", asy
  expect(container.querySelector('[aria-label="Replay game selector"] [role="tab"][aria-selected="true"]')?.textContent).toBe("Game 2");
  expect(container.querySelector('[role="slider"]')?.getAttribute("aria-valuenow")).toBe("2");
 });
-test("chosen position survives returning from analytics and switching games", async () => {
+test("chosen position survives returning from the summary and switching games", async () => {
  window.localStorage.setItem("ponder.replay.game.55", "2");
  await render("");
  act(() => container.querySelectorAll<HTMLButtonElement>(".match-replay-movelist-beat")[0]!.click());
  const section = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent === name)!;
- act(() => section("Analytics").click());
+ act(() => section("Summary").click());
  act(() => section("Replay").click());
  expect(container.querySelector('[role="slider"]')?.getAttribute("aria-valuenow")).toBe("1");
  const game = (number: number) => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Replay game selector"] button')].find(button => button.textContent === `Game ${number}`)!;
@@ -85,15 +85,41 @@ test("unavailable locally saved recording kind requires explicit recovery", asyn
 });
 
 
-test("explicit missing-frame recovery persists when returning from analytics", async () => {
+test("explicit missing-frame recovery persists when returning from the summary", async () => {
  window.localStorage.setItem("ponder.replay.game.55", "2");
  window.localStorage.setItem("ponder.replay.position.55.2.frame", JSON.stringify({ frameId: 9999, speed: 1 }));
  await render("");
  expect(container.textContent).toContain("position is no longer available");
  act(() => [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Start from the first step")!.click());
  const section = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent === name)!;
- act(() => section("Analytics").click());
+ act(() => section("Summary").click());
  act(() => section("Replay").click());
  expect(container.querySelector('[role="slider"]')?.getAttribute("aria-valuenow")).toBe("1");
  expect(container.textContent).not.toContain("position is no longer available");
+});
+
+test("a turn picked in the summary opens there once, then the replay keeps its own place", async () => {
+ const turnStats = [1, 2, 3].map(turnNumber => ({ turnNumber, isPlayerTurn: turnNumber % 2 === 1, landsPlayed: 0, spellsCast: 0 }));
+ spyOn(api, "matchDetail").mockResolvedValue({
+  match: { id: 55, bestOf: "bo3", result: "unknown", eventName: "", startedAt: "2026-10-23T00:00:00Z" }, opponentObservedCards: [], cardPlays: [], coverage: {},
+  games: [1, 2].map(gameNumber => ({ id: gameNumber, gameNumber, result: "win", resultConfidence: "exact", openingHands: [], turnStats, flags: gameNumber === 2 ? [{ flag: "missed_land_drop", turnNumber: 3, confidence: "heuristic" }] : [] })),
+ } as never);
+ window.localStorage.setItem("ponder.replay.game.55", "1");
+ act(() => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/matches/55"]}><Routes><Route path="matches/:matchId" element={<MatchDetailPage />} /></Routes></MemoryRouter></QueryClientProvider>));
+ await flush(); await flush();
+ const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(row => row.textContent?.includes(text))!;
+ act(() => button("Summary").click());
+ // Picked before the replay has loaded, for a game other than the open one.
+ act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="Turn 2, held a land"]')!.click());
+ await act(async () => resolveReplay([[101, 1, 1], [201, 2, 1], [202, 2, 2], [203, 2, 3], [204, 2, 3]].map(([id, gameNumber, turnNumber]) => ({ id: id!, gameNumber: gameNumber!, turnNumber: turnNumber!, changes: [{ instanceId: id!, cardId: 0, action: "attack", playerSide: "self" as const, isToken: false }] }))));
+ await flush();
+ const position = () => container.querySelector('[role="slider"]')?.getAttribute("aria-valuenow");
+ expect(container.querySelector('[aria-label="Replay game selector"] [aria-selected="true"]')?.textContent).toContain("Game 2");
+ expect(position()).toBe("3");
+ act(() => container.querySelectorAll<HTMLButtonElement>(".match-replay-movelist-beat")[0]!.click());
+ const moved = position();
+ expect(moved).not.toBe("3");
+ act(() => button("Summary").click());
+ act(() => button("Replay").click());
+ expect(position()).toBe(moved);
 });

@@ -14,3 +14,6 @@ export type MatchReplayZoneDialogState =
       zone: InspectableZoneKind;
       plays: MatchCardPlay[];
     };
+
+/** Asks the replay to open one game at one of Arena's turn numbers. */
+export type ReplayTurnRequest = { gameNumber: number; arenaTurn: number };

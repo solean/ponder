@@ -10,8 +10,8 @@ import { ResultPill } from "../ResultPill";
 import { MatchTagsControl } from "../MatchTags";
 import { SaveMatchButton } from "../SaveMatchButton";
 
-/** How the match ended, when that says more than "the game was played out". */
-function endReasonLabel(reason?: string | null): string | null {
+/** How a match or game ended, when that says more than "it was played out". */
+export function endReasonLabel(reason?: string | null): string | null {
   switch (reason) {
     case "Concede":
       return "Conceded";

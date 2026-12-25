@@ -140,7 +140,9 @@ func insertMatchGameDeckSnapshotCards(
 	return nil
 }
 
-func (s *Store) attachMatchGameSideboardChanges(
+// attachMatchGameDecks fills in what depends on the deck each game was played
+// with: sideboard changes and the library left after the opening hand.
+func (s *Store) attachMatchGameDecks(
 	ctx context.Context,
 	matchID int64,
 	games []model.GameRow,
@@ -149,7 +151,14 @@ func (s *Store) attachMatchGameSideboardChanges(
 	if err != nil {
 		return err
 	}
+	attachMatchGameSideboardChanges(snapshots, games)
+	return s.attachOpeningLibraries(ctx, matchID, snapshots, games)
+}
 
+func attachMatchGameSideboardChanges(
+	snapshots map[int64]*matchGameDeckSnapshot,
+	games []model.GameRow,
+) {
 	for index := range games {
 		gameNumber := games[index].GameNumber
 		if gameNumber <= 1 {
@@ -167,7 +176,6 @@ func (s *Store) attachMatchGameSideboardChanges(
 
 		games[index].SideboardChanges = diffMatchGameDeckSnapshots(previous, current)
 	}
-	return nil
 }
 
 func (s *Store) listMatchGameDeckSnapshots(

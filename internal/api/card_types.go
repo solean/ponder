@@ -10,9 +10,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/solean/ponder/internal/version"
 )
+
+// deckTypeLookupLimit bounds how long a match page waits for the types of deck
+// cards that were never drawn. If it runs out, a later visit fills them in.
+const deckTypeLookupLimit = 500 * time.Millisecond
 
 // isLandTypeLine reports whether a Scryfall type line denotes a land. Type lines
 // look like "Basic Land — Island" or "Artifact Land"; a substring check is

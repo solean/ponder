@@ -18,6 +18,12 @@ export function replayNavigationIndex(index: number, direction: 1 | -1, length: 
   if (!decisions) return Math.max(0, Math.min(length - 1, index + direction));
   return (direction > 0 ? decisions.find(value => value > index) : [...decisions].reverse().find(value => value < index)) ?? (direction > 0 ? Math.max(0, length - 1) : 0);
 }
+/** The first step at or after an Arena turn, or undefined when none was recorded. */
+export function replayTurnStartIndex(items: readonly { turnNumber?: number }[], turn: number | undefined): number | undefined {
+  if (turn === undefined) return undefined;
+  const index = items.findIndex(item => (item.turnNumber ?? 0) >= turn);
+  return index < 0 ? undefined : index;
+}
 export function replayFrameMatches(frame: MatchReplayFrame, relationships: ReplayRelationshipIndex, query: string, category: ReplayCategory): boolean {
   const changes = (frame.changes ?? []).filter(replayChangeIsNarratable);
   const targets = relationships.targetEventsByFrameId.get(frame.id) ?? [];

@@ -11,6 +11,7 @@ import type { Match } from "../../lib/types";
 import { ErrorState } from "../ErrorState";
 import { StatusMessage } from "../StatusMessage";
 import type { MatchGameTabState } from "./MatchGameTabs";
+import type { ReplayTurnRequest } from "./types";
 import { MatchGameTabs } from "./MatchGameTabs";
 import { MatchReplayFrameBoard } from "./MatchReplayFrameBoard";
 import { MatchSideboardChangesPanel } from "./MatchSideboardChangesPanel";
@@ -25,7 +26,12 @@ export function MatchReplayPanel({
   gameTabs,
   opponentName,
   gameResults,
+  openTurn,
+  onOpenTurnUsed,
 }: {
+  /** A turn picked on another tab, for the replay to open on once it loads. */
+  openTurn?: ReplayTurnRequest | null;
+  onOpenTurnUsed?: () => void;
   opponentName?: string;
   gameResults?: ReadonlyMap<number, "win" | "loss" | "draw" | "unknown">;
   matchId: number;
@@ -53,6 +59,7 @@ export function MatchReplayPanel({
     boardPreviewByCardID,
     isBoardCardPreviewLoading,
   } = view;
+  const startTurn = openTurn?.gameNumber === activeTimelineGameNumber ? openTurn?.arenaTurn : undefined;
   const rawGameFrames = replayFrames.filter(frame => (frame.gameNumber && frame.gameNumber > 0 ? frame.gameNumber : 1) === (activeTimelineGameNumber ?? 1));
   const hasPlayableReplay = (activeReplayGroup?.frames.length ?? 0) > 0;
   const hasFallback = (activeTimelineGroup?.[1].length ?? 0) > 0;
@@ -176,6 +183,8 @@ export function MatchReplayPanel({
                 previewByCardID={boardPreviewByCardID}
                 recordingNotice={recordingNode}
                 opponentName={opponentName}
+                startTurn={startTurn}
+                onStartTurnUsed={onOpenTurnUsed}
               />
             ) : hasFallback && activeTimelineGroup ? (
               <>
@@ -186,6 +195,8 @@ export function MatchReplayPanel({
                   gameNumber={activeTimelineGroup[0]}
                   plays={activeTimelineGroup[1]}
                   previewByCardID={boardPreviewByCardID}
+                  startTurn={startTurn}
+                  onStartTurnUsed={onOpenTurnUsed}
                 />
               </>
             ) : rawGameFrames.length > 0 ? (

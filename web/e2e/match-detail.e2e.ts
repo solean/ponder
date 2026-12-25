@@ -1,0 +1,167 @@
+import { expect, test, type Page } from "./support/test";
+import { openTab } from "./support/ui";
+
+const playByPlay = (page: Page) => page.getByRole("complementary", { name: "Play-by-play" });
+const controls = (page: Page, game = 1) => page.getByRole("group", { name: `Game ${game} replay controls` });
+const status = (page: Page) => page.getByRole("region", { name: "Replay status" });
+
+test("the header sums up the match and links to the deck version played", async ({ page }) => {
+  await page.goto("/matches/1");
+  await expect(page.getByRole("heading", { name: "vs Riverstone" })).toBeVisible();
+  const overview = page.getByRole("list", { name: "Match overview" });
+  await expect(overview).toContainText("Ranked Ladder");
+  await expect(overview).toContainText("4 turns");
+  await expect(overview).toContainText("9m 0s");
+  await overview.getByRole("link", { name: "Cinder Aggro v1" }).click();
+  await expect(page).toHaveURL(/\/decks\/1/);
+});
+
+test("saving and tagging here shows up in the match list", async ({ page }) => {
+  await page.goto("/matches/12");
+  await page.getByRole("button", { name: "Save match" }).click();
+  await expect(page.getByRole("button", { name: "Unsave match" })).toBeVisible();
+  await page.getByRole("button", { name: "Add tags" }).click();
+  const input = page.getByRole("dialog", { name: "Match tags" }).getByRole("combobox");
+  await input.fill("close game");
+  await input.press("Enter");
+  await input.press("Escape");
+  await expect(page.getByRole("button", { name: "Edit tags: close game" })).toBeVisible();
+  await page.goto("/matches");
+  const row = page.getByRole("table").getByRole("link", { name: /Moonbright/ });
+  await expect(row.getByRole("button", { name: "Unsave match" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Edit tags: close game" })).toBeVisible();
+});
+
+test.describe("unknown match", () => {
+  test.use({ allowedErrors: /status of 404 .*\/api\/matches\/9999/ });
+
+  test("says so and links back", async ({ page }) => {
+    await page.goto("/matches/9999");
+    await expect(page.getByRole("alert")).toContainText("This match doesn't exist.");
+    await page.getByRole("link", { name: "Back to matches" }).click();
+    await expect(page).toHaveURL("/matches");
+  });
+});
+
+test.describe("replay", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/matches/12");
+    await expect(status(page)).toContainText("Opponent went to 0 life.");
+  });
+
+  test("steps back and forth through the game", async ({ page }) => {
+    const bar = controls(page);
+    await expect(bar.getByRole("button", { name: "Next step" })).toBeDisabled();
+    await bar.getByRole("button", { name: "Previous step" }).click();
+    await expect(status(page)).not.toContainText("Opponent went to 0 life.");
+    await expect(bar.getByRole("button", { name: "Next step" })).toBeEnabled();
+    await bar.getByRole("button", { name: "Next step" }).click();
+    await expect(status(page)).toContainText("Opponent went to 0 life.");
+    await bar.getByRole("button", { name: "Previous turn" }).click();
+    await bar.getByRole("button", { name: "Previous turn" }).click();
+    await expect(status(page)).toContainText(/T2/);
+  });
+
+  test("choosing an event shows the board at that point", async ({ page }) => {
+    await playByPlay(page).getByRole("button", { name: /^4 Cinder Hound enters the battlefield/ }).click();
+    await expect(status(page)).toContainText("T1 · You");
+    const board = page.getByRole("region", { name: "You battlefield" });
+    await expect(board.getByRole("link", { name: /Open Cinder Hound/ })).toBeVisible();
+    await expect(board.getByRole("link", { name: /Open Ember Duelist/ })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Opponent off-board zones" })).toContainText("20");
+  });
+
+  test("the keyboard drives it", async ({ page }) => {
+    await page.keyboard.press("Home");
+    await expect(controls(page).getByRole("button", { name: "Previous step" })).toBeDisabled();
+    await page.keyboard.press("ArrowRight");
+    await expect(status(page)).toContainText("You play Mountain");
+    await page.keyboard.press("End");
+    await expect(controls(page).getByRole("button", { name: "Next step" })).toBeDisabled();
+    await page.keyboard.press("l");
+    await expect(playByPlay(page).getByRole("searchbox")).toHaveCount(0);
+    await page.keyboard.press("l");
+    await expect(playByPlay(page).getByRole("searchbox")).toBeVisible();
+  });
+
+  test("plays through to the end by itself", async ({ page }) => {
+    await page.getByRole("group", { name: "Playback speed" }).getByRole("button", { name: "4×" }).click();
+    await page.keyboard.press("Home");
+    await expect(status(page)).not.toContainText("Opponent went to 0 life.");
+    await controls(page).getByRole("button", { name: /^(Play|Replay)$/ }).click();
+    await expect(status(page)).toContainText("Opponent went to 0 life.", { timeout: 25_000 });
+  });
+
+  test("searching the play-by-play narrows it to one card", async ({ page }) => {
+    const log = playByPlay(page);
+    await log.getByRole("searchbox", { name: "Search replay cards" }).fill("night courier");
+    await expect(log.getByRole("button", { name: /Opponent casts Night Courier/ })).toBeVisible();
+    await expect(log.getByRole("button", { name: /You cast Cinder Hound/ })).toHaveCount(0);
+  });
+
+  test("each game has its own replay", async ({ page }) => {
+    await page.getByRole("tab", { name: /^Game 2/ }).click();
+    await expect(controls(page, 2)).toBeVisible();
+    await expect(status(page)).toContainText("You went to 0 life.");
+    await expect(controls(page, 1)).toHaveCount(0);
+  });
+
+  test("a graveyard opens to show its cards", async ({ page }) => {
+    await page.getByRole("button", { name: "View You graveyard, 1 card" }).click();
+    await expect(page.getByRole("dialog", { name: "You Graveyard" }).getByRole("link", { name: /^Open Spark Volley/ })).toBeVisible();
+  });
+});
+
+test("a match without frames falls back to first sightings", async ({ page }) => {
+  await page.goto("/matches/1");
+  await expect(page.getByText("Game 1 · First-sighting fallback")).toBeVisible();
+  await expect(page.getByText("Action 7 of 7")).toBeVisible();
+  await controls(page).getByRole("button", { name: "Previous action" }).click();
+  await expect(page.getByText("Action 6 of 7")).toBeVisible();
+});
+
+test("analytics cover every game, including the mulligan", async ({ page }) => {
+  await page.goto("/matches/12");
+  const panel = await openTab(page, "Analytics");
+  const games = panel.getByRole("article");
+  await expect(games).toHaveCount(3);
+  await expect(games.nth(0)).toContainText(/Mulligans\s*0/);
+  await expect(games.nth(1)).toContainText(/Mulligans\s*1/);
+  await expect(games.nth(1).getByRole("heading", { name: "Hand 1 · Mulliganed" })).toBeVisible();
+  await expect(games.nth(1).getByRole("list", { name: "Cards in opening hand attempt 1" }).getByRole("listitem")).toHaveCount(7);
+  await expect(games.nth(1).getByRole("heading", { name: "Hand 2 · Kept" })).toBeVisible();
+  await expect(games.nth(2)).toContainText("Concede");
+});
+
+test("opponent cards are grouped by type", async ({ page }) => {
+  await page.goto("/matches/12");
+  const panel = await openTab(page, "Opponent cards");
+  await expect(panel.getByText("4 unique cards")).toBeVisible();
+  const creatures = panel.getByRole("article").filter({ hasText: "Creatures (2)" });
+  await expect(creatures.getByRole("listitem")).toContainText(["Night Courier", "The Hollow King"]);
+  await expect(panel.getByRole("article").filter({ hasText: "Lands (2)" }).getByRole("listitem").first()).toContainText("2x");
+});
+
+test.describe("AI review", () => {
+  test("generates a review and keeps it", async ({ page }) => {
+    await page.goto("/matches/12");
+    let panel = await openTab(page, "AI review");
+    await panel.getByRole("button", { name: "Review game" }).click();
+    await expect(panel.getByRole("heading", { name: "Game plan" })).toBeVisible();
+    await expect(panel).toContainText("Lead with Cinder Hound and finish with Skyfire Dragon.");
+    await expect(panel.getByRole("button", { name: "Regenerate" })).toBeVisible();
+    await page.reload();
+    panel = await openTab(page, "AI review");
+    await expect(panel.getByRole("heading", { name: "Game plan" })).toBeVisible();
+    // Reviews are per game.
+    await panel.getByRole("tab", { name: "Game 2" }).click();
+    await expect(page.getByRole("button", { name: "Review game" })).toBeVisible();
+  });
+
+  test("needs replay frames", async ({ page }) => {
+    await page.goto("/matches/1");
+    const panel = await openTab(page, "AI review");
+    await expect(panel.getByText("A game review needs recorded replay frames for this game.")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Review game" })).toBeDisabled();
+  });
+});

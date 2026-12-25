@@ -12,7 +12,8 @@
     "build:dev": "bun run build:desktop",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "bun test"
+    "test": "bun test",
+    "test:e2e": "sh e2e/run.sh"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.7",
@@ -30,6 +31,7 @@
     "react-router-dom": "^6.30.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.58.2",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.4.1",

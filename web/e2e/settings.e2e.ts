@@ -1,0 +1,223 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+
+import { expect, test, type Page } from "./support/test";
+import type { PonderServer } from "./support/server";
+import { logHeader, matchWon } from "./support/arenaLog";
+import { choose, combobox } from "./support/ui";
+
+const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const savedConfig = (server: PonderServer) =>
+  JSON.parse(readFileSync(path.join(server.supportDir, "config.json"), "utf8")) as Record<string, unknown>;
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
+test("the section list scrolls to each section", async ({ page }) => {
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(section(page, "Appearance")).not.toBeInViewport();
+  await nav.getByRole("button", { name: "Appearance" }).click();
+  await expect(section(page, "Appearance")).toBeInViewport();
+  await expect(nav.getByRole("button", { name: "Appearance" })).toHaveAttribute("aria-current", "true");
+});
+
+test.describe("persistence", () => {
+  // Requests fail while the server restarts.
+  test.use({ allowedErrors: /ERR_CONNECTION_(REFUSED|RESET)|ERR_EMPTY_RESPONSE/ });
+
+  test("changes are saved to disk and outlive a restart", async ({ page, server }) => {
+    const autoStart = page.getByRole("switch", { name: "Start tracking when Ponder opens" });
+    await expect(autoStart).not.toBeChecked();
+    await autoStart.click();
+    await choose(page, "Player group", /Top/);
+    await expect.poll(() => savedConfig(server)).toMatchObject({ autoStartLive: true, seventeenLandsUserGroup: "top" });
+
+    await server.restart();
+    await page.reload();
+    await expect(autoStart).toBeChecked();
+    await expect(combobox(page, "Player group")).toContainText("Top players");
+    await expect(page.getByRole("button", { name: "Stop tracking" })).toBeVisible();
+  });
+});
+
+test.describe("tracking", () => {
+  test("starts and stops", async ({ page }) => {
+    await page.getByRole("button", { name: "Start tracking" }).click();
+    await expect(section(page, "Tracking").getByText("Waiting for MTGA log")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check now" }).first()).toBeDisabled();
+    await page.getByRole("button", { name: "Stop tracking" }).click();
+    await expect(section(page, "Tracking").getByText("Tracking is stopped")).toBeVisible();
+  });
+
+  test("a custom log path is saved, and can be reset", async ({ page, server }) => {
+    await page.getByRole("button", { name: "Change…" }).click();
+    const input = page.getByRole("textbox", { name: "Custom log file path" });
+    const custom = path.join(server.home, "Elsewhere.log");
+    await input.fill(custom);
+    await input.press("Enter");
+    await expect.poll(() => savedConfig(server).logPath).toBe(custom);
+    await expect(section(page, "Tracking").getByText("Custom", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Use default" }).click();
+    await expect.poll(() => savedConfig(server).logPath ?? "").toBe("");
+  });
+
+  test("the account picker limits every page to one account", async ({ page }) => {
+    await choose(page, "Arena account", /Altmage/);
+    await expect(page.getByText("All changes saved")).toBeVisible();
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Matches" }).click();
+    await expect(page.getByText(/^1 match(es)? • 1-0 \(100%\)$/)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Foxglove/ })).toBeVisible();
+  });
+});
+
+test.describe("one-off log check", () => {
+  test.use({ serverOptions: { arenaLog: logHeader() + matchWon("import-1", "Thistledown") } });
+
+  test("imports matches from the log, once", async ({ page }) => {
+    const check = section(page, "Tracking").getByRole("button", { name: "Check now" });
+    await page.getByText("Advanced", { exact: true }).click();
+    await expect(page.getByText("No manual checks yet.")).toBeVisible();
+    await check.click();
+    await expect(page.getByText(/Last checked/)).toBeVisible();
+    await check.click();
+    await expect(check).toBeEnabled();
+    await page.goto("/matches");
+    await expect(page.getByText("15 matches • 10-5 (67%)")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Thistledown win/ })).toHaveCount(1);
+  });
+});
+
+test.describe("overlay", () => {
+  test("hidden panels leave the preview, and Reset can be undone", async ({ page }) => {
+    const overlay = section(page, "Overlay");
+    const mana = overlay.getByRole("switch", { name: "Mana summary" });
+    await expect(overlay.getByRole("complementary", { name: "Your mana" })).toBeVisible();
+    await mana.click();
+    await expect(overlay.getByRole("complementary", { name: "Your mana" })).toHaveCount(0);
+    await overlay.getByRole("radio", { name: "Large" }).click();
+    await page.reload();
+    await expect(mana).not.toBeChecked();
+    await expect(overlay.getByRole("radio", { name: "Large" })).toBeChecked();
+    await overlay.getByRole("button", { name: "Reset to defaults" }).click();
+    await expect(mana).toBeChecked();
+    await overlay.getByRole("button", { name: "Undo reset" }).click();
+    await expect(mana).not.toBeChecked();
+    await expect(overlay.getByRole("radio", { name: "Large" })).toBeChecked();
+  });
+
+  test("records a new shortcut, and needs a modifier", async ({ page }) => {
+    const overlay = section(page, "Overlay");
+    await overlay.getByRole("button", { name: /^Change shortcut/ }).click();
+    await page.keyboard.press("j");
+    await expect(overlay.getByText("Add a modifier key…")).toBeVisible();
+    await page.keyboard.press("Alt+Shift+j");
+    await expect(overlay.getByRole("button", { name: "Change shortcut, currently Alt Shift J" })).toBeVisible();
+    await page.reload();
+    await expect(overlay.getByRole("button", { name: "Change shortcut, currently Alt Shift J" })).toBeVisible();
+  });
+
+  test("the opacity slider saves when released", async ({ page }) => {
+    const slider = section(page, "Overlay").getByRole("slider", { name: "Background opacity" });
+    await slider.focus();
+    await slider.press("ArrowLeft");
+    await expect(slider).toHaveValue("85");
+    await expect(page.getByText("Release slider to save")).toHaveCount(0);
+    await page.reload();
+    await expect(slider).toHaveValue("85");
+  });
+});
+
+test.describe("AI", () => {
+  test("shows which providers are ready and remembers the model", async ({ page }) => {
+    const ai = section(page, "AI");
+    await expect(ai.getByRole("radio", { name: /^Claude Code/ })).toContainText("Ready");
+    await expect(ai.getByRole("radio", { name: /^OpenAI/ })).toContainText("CLI error");
+    await choose(ai, "Model", "Sonnet");
+    await expect(page.getByText("All changes saved")).toBeVisible();
+    await page.reload();
+    await expect(combobox(ai, "Model")).toContainText("Sonnet");
+  });
+
+  test("a provider that isn't ready turns generation off", async ({ page }) => {
+    await section(page, "AI").getByRole("radio", { name: /^OpenAI/ }).click();
+    await expect(page.getByText(/AI generation stays off until the selected provider is ready/)).toBeVisible();
+    await expect(page.getByText("All changes saved")).toBeVisible();
+    await page.goto("/matches/12");
+    await page.getByRole("tab", { name: "AI review" }).click();
+    await expect(page.getByRole("button", { name: "Review game" })).toBeDisabled();
+  });
+});
+
+test("appearance changes at once and is remembered", async ({ page }) => {
+  const appearance = section(page, "Appearance");
+  await appearance.getByRole("radio", { name: "Light" }).click();
+  await appearance.getByRole("radio", { name: "Ember" }).click();
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(root).toHaveAttribute("data-scheme", "ember");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-scheme", "ember");
+  await appearance.getByRole("radio", { name: "System" }).click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+});
+
+test("opening at login adds a login item, and unlocks starting hidden", async ({ page, server }) => {
+  const atLogin = page.getByRole("switch", { name: "Open Ponder at login" });
+  const hidden = page.getByRole("switch", { name: "Start hidden in the menu bar" });
+  const agents = () => {
+    try {
+      return readdirSync(path.join(server.home, "Library/LaunchAgents")).length;
+    } catch {
+      return 0;
+    }
+  };
+  await expect(hidden).toBeDisabled();
+  await atLogin.click();
+  await expect(hidden).toBeEnabled();
+  await expect.poll(agents).toBe(1);
+  await atLogin.click();
+  await expect(hidden).toBeDisabled();
+  await expect.poll(agents).toBe(0);
+});
+
+test.describe("your data", () => {
+  test("downloads the chosen dataset and format", async ({ page }) => {
+    const download = async () => {
+      const event = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Download" }).click();
+      const file = await event;
+      return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
+    };
+    const matches = await download();
+    expect(matches.name).toMatch(/^Ponder .*\.csv$/);
+    expect(matches.text.trim().split("\n")).toHaveLength(15); // Header and 14 matches.
+    expect(matches.text).toContain("Moonbright");
+
+    await choose(page, "Export$", /Draft/);
+    await choose(page, "Export format", "JSON");
+    const drafts = await download();
+    expect(drafts.name).toMatch(/\.json$/);
+    expect(JSON.parse(drafts.text)).toHaveLength(42 + 39); // One row per pick.
+  });
+
+  test("deleting asks first, keeps a copy and empties the app", async ({ page, server }) => {
+    await page.getByRole("button", { name: "Delete all data…" }).click();
+    const confirm = page.getByRole("group", { name: "Delete all tracked data?" });
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Delete all data…" }).click();
+    await confirm.getByRole("button", { name: "Delete all data" }).click();
+    await expect(page.getByText("Data deleted. A copy was saved to")).toBeVisible();
+    expect(readdirSync(path.join(server.supportDir, "backups"))).toHaveLength(1);
+    await page.goto("/matches");
+    await expect(page.getByText("0 matches • 0-0 (-)")).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Let.s get you tracking/ })).toBeVisible();
+  });
+});

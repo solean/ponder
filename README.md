@@ -279,6 +279,22 @@ wails3 task fmt:check   # fails if any Go file needs gofmt
 cd web && bun test && bun run typecheck
 ```
 
+The browser tests in `web/e2e` run the real server and frontend together. They
+need Node.js as well as Bun, because Playwright doesn't run under Bun:
+
+```bash
+cd web
+bunx playwright install chromium   # once
+bun run test:e2e
+bun run test:e2e decks -g notes    # one file, tests matching "notes"
+```
+
+Each test starts its own server on a copy of a database built by
+`web/e2e/seed`, with a temporary home folder and no internet access, so your
+own data, settings, and Arena logs are never touched. Set `E2E_REUSE_BUILD=1`
+to skip rebuilding the app when only the tests changed. The HTML report is
+written to `web/e2e/.tmp/report`.
+
 ### Project layout
 
 | Path | Contents |

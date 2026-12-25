@@ -1,152 +1,255 @@
-//go:build darwin
+//go:build darwin && cgo
 
 package appstate
 
+/*
+#cgo CFLAGS: -fobjc-arc
+#cgo LDFLAGS: -framework Foundation -framework ServiceManagement
+#include <stdlib.h>
+#include "autostart_darwin.h"
+*/
+import "C"
+
 import (
+	"errors"
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
+	"unsafe"
 )
 
-const launchAgentLabel = "dev.ixianlabs.ponder"
+// loginAgentPlistName is the agent bundled at
+// Ponder.app/Contents/Library/LaunchAgents. Its BundleProgram is relative to
+// the bundle, so the login item survives the app being moved or renamed, and
+// the system drops it when the app is deleted. It needs a Developer ID
+// signature: the system pins an ad-hoc signature's hash at first registration,
+// so every later build fails with a launch constraint violation.
+const loginAgentPlistName = "dev.ixianlabs.ponder.login.plist"
 
-func launchAgentPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
-	}
-	return filepath.Join(home, "Library", "LaunchAgents", launchAgentLabel+".plist"), nil
+// legacyAgentLabel names the LaunchAgent that older builds wrote to
+// ~/Library/LaunchAgents with the app's absolute path.
+const legacyAgentLabel = "dev.ixianlabs.ponder"
+
+const approvalNote = "Turn on Ponder in System Settings → General → Login Items."
+
+// loginItemState mirrors SMAppServiceStatus.
+type loginItemState int
+
+const (
+	loginItemNotRegistered    loginItemState = 0
+	loginItemEnabled          loginItemState = 1
+	loginItemRequiresApproval loginItemState = 2
+	// loginItemUnavailable means this build has no bundled agent: `go run`,
+	// tests, and dev bundles. SMAppService reports its "not found" status for
+	// a bundled agent too until it is first registered, so serviceAgent
+	// checks the bundle itself.
+	loginItemUnavailable loginItemState = 3
+)
+
+type loginItem interface {
+	status() loginItemState
+	register() error
+	unregister() error
+	openSettings()
 }
 
-// autostartExecutable resolves the binary a LaunchAgent should point at and
-// rejects transient binaries (`go run`, test builds) that would leave a
-// dangling agent behind.
-func autostartExecutable() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", fmt.Errorf("resolve executable: %w", err)
+type serviceAgent struct{}
+
+func (serviceAgent) status() loginItemState {
+	if _, err := os.Stat(bundledAgentPath(currentExecutable())); err != nil {
+		return loginItemUnavailable
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return "", fmt.Errorf("resolve executable symlinks: %w", err)
+	name := C.CString(loginAgentPlistName)
+	defer C.free(unsafe.Pointer(name))
+	state := loginItemState(C.ponderLoginAgentStatus(name))
+	if state == loginItemUnavailable {
+		return loginItemNotRegistered
 	}
-	tempDir, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		tempDir = os.TempDir()
-	}
-	if strings.HasPrefix(exe, tempDir) || strings.Contains(exe, string(filepath.Separator)+"go-build") {
-		return "", fmt.Errorf("launch at login requires an installed app build (current binary is temporary: %s)", exe)
-	}
-	return exe, nil
+	return state
 }
 
-func xmlEscape(value string) string {
-	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
-	return replacer.Replace(value)
+// bundledAgentPath is where the app bundle holding exe keeps its login agent.
+func bundledAgentPath(exe string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(exe)), "Library", "LaunchAgents", loginAgentPlistName)
+}
+
+func (serviceAgent) register() error {
+	name := C.CString(loginAgentPlistName)
+	defer C.free(unsafe.Pointer(name))
+	var message *C.char
+	if C.ponderLoginAgentRegister(name, &message) {
+		return nil
+	}
+	return cError(message)
+}
+
+func (serviceAgent) unregister() error {
+	name := C.CString(loginAgentPlistName)
+	defer C.free(unsafe.Pointer(name))
+	var message *C.char
+	if C.ponderLoginAgentUnregister(name, &message) {
+		return nil
+	}
+	return cError(message)
+}
+
+func (serviceAgent) openSettings() { C.ponderOpenLoginItemsSettings() }
+
+func cError(message *C.char) error {
+	if message == nil {
+		return errors.New("unknown error")
+	}
+	defer C.free(unsafe.Pointer(message))
+	return errors.New(C.GoString(message))
 }
 
 func GetAutostartStatus() AutostartStatus {
-	status := AutostartStatus{Supported: true}
-	agentPath, err := launchAgentPath()
-	if err != nil {
-		status.Note = err.Error()
-		return status
+	return autostartStatus(serviceAgent{})
+}
+
+func autostartStatus(item loginItem) AutostartStatus {
+	switch item.status() {
+	case loginItemEnabled:
+		return AutostartStatus{Supported: true, Enabled: true}
+	case loginItemRequiresApproval:
+		return AutostartStatus{Supported: true, RequiresApproval: true, Note: approvalNote}
+	case loginItemNotRegistered:
+		return AutostartStatus{Supported: true}
+	default:
+		return AutostartStatus{Note: "launch at login works in the installed app"}
 	}
-	status.AgentPath = agentPath
-	if _, err := os.Stat(agentPath); err == nil {
-		status.Enabled = true
-	}
-	if exe, err := autostartExecutable(); err == nil {
-		status.Executable = exe
-	} else {
-		status.Note = err.Error()
-	}
-	return status
 }
 
 func SetAutostart(enabled bool) (AutostartStatus, error) {
-	agentPath, err := launchAgentPath()
-	if err != nil {
-		return GetAutostartStatus(), err
+	item := serviceAgent{}
+	if err := setAutostart(item, enabled); err != nil {
+		return autostartStatus(item), err
 	}
-
-	if !enabled {
-		if err := os.Remove(agentPath); err != nil && !os.IsNotExist(err) {
-			return GetAutostartStatus(), fmt.Errorf("remove launch agent: %w", err)
+	if agentPath, err := legacyAgentPath(); err == nil {
+		if err := removeLegacyAgent(agentPath, currentExecutable()); err != nil {
+			return autostartStatus(item), err
 		}
-		return GetAutostartStatus(), nil
 	}
-
-	exe, err := autostartExecutable()
-	if err != nil {
-		return GetAutostartStatus(), err
-	}
-
-	if err := writeLaunchAgent(agentPath, exe); err != nil {
-		return GetAutostartStatus(), err
-	}
-	return GetAutostartStatus(), nil
+	return autostartStatus(item), nil
 }
 
-func launchAgentPlist(exe string) string {
-	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
-	<string>%s</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>%s</string>
-		<string>%s</string>
-	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>ProcessType</key>
-	<string>Interactive</string>
-</dict>
-</plist>
-`, launchAgentLabel, xmlEscape(exe), LoginLaunchFlag)
-}
-
-func writeLaunchAgent(agentPath, exe string) error {
-	if err := os.MkdirAll(filepath.Dir(agentPath), 0o755); err != nil {
-		return fmt.Errorf("create LaunchAgents dir: %w", err)
+func setAutostart(item loginItem, enabled bool) error {
+	state := item.status()
+	if state == loginItemUnavailable {
+		return errors.New("launch at login works in the installed app")
 	}
-	if err := os.WriteFile(agentPath, []byte(launchAgentPlist(exe)), 0o644); err != nil {
-		return fmt.Errorf("write launch agent: %w", err)
+	if !enabled {
+		if state == loginItemNotRegistered {
+			return nil
+		}
+		if err := item.unregister(); err != nil {
+			return fmt.Errorf("remove login item: %w", err)
+		}
+		return nil
+	}
+	if state != loginItemEnabled {
+		// Registering an item the user switched off in System Settings fails
+		// and leaves it waiting for approval, which only the user can give.
+		if err := item.register(); err != nil && item.status() != loginItemRequiresApproval {
+			return fmt.Errorf("add login item: %w", err)
+		}
+	}
+	if item.status() == loginItemRequiresApproval {
+		item.openSettings()
 	}
 	return nil
 }
 
-// RefreshAutostart rewrites an existing launch agent that points at this
-// binary but predates the current agent format (agents written before the
-// login launch flag existed). Agents that point at another copy of the app
-// are left alone, so a dev build never takes over the installed app's agent.
-func RefreshAutostart() error {
-	agentPath, err := launchAgentPath()
+// RepairAutostart moves an agent written by an older build to the system
+// login item. It runs at startup, so an agent left pointing at a moved or
+// renamed copy of the app is repaired the next time the app opens. Agents for
+// another copy of the app that still exists are left alone, so a second copy
+// never takes over the other's login item.
+func RepairAutostart() error {
+	agentPath, err := legacyAgentPath()
 	if err != nil {
 		return err
 	}
-	exe, err := autostartExecutable()
-	if err != nil {
-		return nil
-	}
-	return refreshLaunchAgent(agentPath, exe)
+	return repairLegacyAgent(serviceAgent{}, agentPath, currentExecutable())
 }
 
-func refreshLaunchAgent(agentPath, exe string) error {
+func repairLegacyAgent(item loginItem, agentPath, exe string) error {
+	ours, err := legacyAgentIsOurs(agentPath, exe)
+	if err != nil || !ours {
+		return err
+	}
+	switch item.status() {
+	case loginItemUnavailable:
+		// This build cannot hold a login item, so leave the agent for the
+		// installed app to move.
+		return nil
+	case loginItemNotRegistered:
+		if err := item.register(); err != nil {
+			return fmt.Errorf("add login item: %w", err)
+		}
+	}
+	return removeLegacyAgent(agentPath, exe)
+}
+
+// removeLegacyAgent deletes the legacy agent when it launches this binary or
+// a binary that no longer exists.
+func removeLegacyAgent(agentPath, exe string) error {
+	ours, err := legacyAgentIsOurs(agentPath, exe)
+	if err != nil || !ours {
+		return err
+	}
+	if err := os.Remove(agentPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove legacy launch agent: %w", err)
+	}
+	return nil
+}
+
+func legacyAgentIsOurs(agentPath, exe string) (bool, error) {
 	raw, err := os.ReadFile(agentPath)
 	if os.IsNotExist(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("read launch agent: %w", err)
+		return false, fmt.Errorf("read legacy launch agent: %w", err)
 	}
-	current := string(raw)
-	if current == launchAgentPlist(exe) || !strings.Contains(current, "<string>"+xmlEscape(exe)+"</string>") {
-		return nil
+	program, ok := legacyAgentProgram(raw)
+	if !ok {
+		return true, nil
 	}
-	return writeLaunchAgent(agentPath, exe)
+	if exe != "" && program == exe {
+		return true, nil
+	}
+	_, err = os.Stat(program)
+	return os.IsNotExist(err), nil
+}
+
+var legacyProgramPattern = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>`)
+
+func legacyAgentProgram(raw []byte) (string, bool) {
+	match := legacyProgramPattern.FindSubmatch(raw)
+	if match == nil {
+		return "", false
+	}
+	return html.UnescapeString(string(match[1])), true
+}
+
+func legacyAgentPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home dir: %w", err)
+	}
+	return filepath.Join(home, "Library", "LaunchAgents", legacyAgentLabel+".plist"), nil
+}
+
+func currentExecutable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		return resolved
+	}
+	return exe
 }

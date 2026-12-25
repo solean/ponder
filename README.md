@@ -169,11 +169,14 @@ buttons for both, and the diagnostics contain no match data.
 
 ### Uninstalling
 
-1. Quit Ponder and drag it from Applications to the Trash.
-2. To remove your data too, delete `~/Library/Application Support/ponder/`.
-3. If you turned on launch at login, delete
-   `~/Library/LaunchAgents/dev.ixianlabs.ponder.plist`.
+1. If you turned on launch at login, turn it off in Ponder's Settings first.
+   macOS also drops the login item once the app is gone.
+2. Quit Ponder and drag it from Applications to the Trash.
+3. To remove your data too, delete `~/Library/Application Support/ponder/`.
 4. To remove Ponder's logs, delete `~/Library/Logs/Ponder/`.
+5. Versions before launch at login moved to a system login item wrote
+   `~/Library/LaunchAgents/dev.ixianlabs.ponder.plist`. Delete it if it is
+   still there.
 
 ---
 

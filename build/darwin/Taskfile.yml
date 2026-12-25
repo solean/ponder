@@ -147,6 +147,10 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
+      # Launch at login registers this agent with SMAppService. Dev bundles
+      # leave it out so they never take over the installed app's login item.
+      - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Library/LaunchAgents"
+      - cp build/darwin/LaunchAgents/dev.ixianlabs.ponder.login.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Library/LaunchAgents"
       - task: stamp:plist:version
         vars:
           PLIST: "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"

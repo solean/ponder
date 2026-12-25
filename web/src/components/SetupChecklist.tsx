@@ -183,7 +183,7 @@ function LaunchAtLoginRow() {
   });
   const status = query.data;
   const enabled = mutation.isPending ? Boolean(mutation.variables) : Boolean(status?.enabled);
-  const unavailable = !status?.supported || (Boolean(status.note) && !enabled);
+  const unavailable = !status?.supported;
 
   return (
     <li className="setup-extra">
@@ -194,7 +194,9 @@ function LaunchAtLoginRow() {
             ? "Checking…"
             : unavailable
               ? "Works in the installed app."
-              : `${APP_NAME} starts quietly in the menu bar, so every match is caught.`}
+              : status?.requiresApproval && status.note
+                ? status.note
+                : `${APP_NAME} starts quietly in the menu bar, so every match is caught.`}
         </p>
         {mutation.error ? (
           <ErrorState size="inline" title="Couldn’t change launch at login" detail={rejectionReason(mutation.error)} />

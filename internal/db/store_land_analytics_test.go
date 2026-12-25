@@ -1,9 +1,12 @@
 package db
 
 import (
+	"context"
 	"fmt"
-	"github.com/solean/ponder/internal/model"
+	"reflect"
 	"testing"
+
+	"github.com/solean/ponder/internal/model"
 )
 
 func landFrame(id, turn, owner int64, phase string, cards map[int64]int64, annotations string) model.MatchReplayFrameRow {
@@ -137,5 +140,164 @@ func TestLandAnalyticsExcludesMulliganAndInheritedSetupTurns(t *testing.T) {
 	got := deriveLandAnalytics(normalizeReplayGameFrames(frames), "play", map[int64]bool{100: true, 102: false}).Turns
 	if len(got) != 1 || got[0].LandsDrawn != 1 || got[0].SpellsDrawn != 0 {
 		t.Fatalf("setup draws=%#v", got)
+	}
+}
+
+const landStatsTestMatch = "land-stats"
+
+// addLandStatsFrame records one of the player's turns the way live tracking
+// does, without the card plays or draws that would list its cards elsewhere.
+func addLandStatsFrame(t *testing.T, store *Store, stateID, turn int64, phase string, objects ...model.MatchReplayFrameObjectRow) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := store.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	annotations := `{"annotations":[{"type":["AnnotationType_PhaseOrStepModified"],"affectedIds":[1]}]}`
+	if _, err := store.ReplaceMatchReplayFrame(ctx, tx, landStatsTestMatch, 1, stateID, stateID-1, turn,
+		"GameStateType_Full", "GameStage_Play", phase, "", "", "2026-07-18T00:00:01Z", "test",
+		nil, nil, []byte(annotations), objects); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func selfObject(instanceID, cardID int64, zone string) model.MatchReplayFrameObjectRow {
+	return model.MatchReplayFrameObjectRow{InstanceID: instanceID, CardID: cardID, OwnerSeatID: pointerInt64(1), PlayerSide: "self", ZoneType: zone}
+}
+
+// newLandStatsMatch saves a match whose own turn 2 holds spell 102 while card
+// 200 arrives on the battlefield without being played.
+func newLandStatsMatch(t *testing.T) (*Store, int64) {
+	t.Helper()
+	ctx := context.Background()
+	database := openTempSQLiteDB(t)
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(database)
+	if err := store.UpsertCardTypeLines(ctx, map[int64]string{102: "Instant"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matchID, err := store.UpsertMatchStart(ctx, tx, landStatsTestMatch, "Ladder", 1, "2026-07-18T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	hand := selfObject(1, 102, "hand")
+	addLandStatsFrame(t, store, 1, 1, "ending", hand)
+	addLandStatsFrame(t, store, 2, 2, "beginning", hand)
+	addLandStatsFrame(t, store, 3, 2, "main1", hand, selfObject(2, 200, "battlefield"))
+	addLandStatsFrame(t, store, 4, 3, "beginning", hand)
+	return store, matchID
+}
+
+func ensuredLandTurns(t *testing.T, store *Store, matchID int64) []model.GameLandTurn {
+	t.Helper()
+	ctx := context.Background()
+	if err := store.EnsureMatchAnalytics(ctx, matchID); err != nil {
+		t.Fatal(err)
+	}
+	games, err := store.ListMatchGames(ctx, matchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(games) != 1 || games[0].LandAnalytics == nil {
+		t.Fatalf("games = %+v, want one with land stats", games)
+	}
+	return games[0].LandAnalytics.Turns
+}
+
+// ageAnalytics moves the match and its derivation into the past, so only what
+// a test changes next is newer.
+func ageAnalytics(t *testing.T, store *Store) {
+	t.Helper()
+	for _, statement := range []string{
+		`UPDATE matches SET updated_at = '2026-07-18T00:00:00Z'`,
+		`UPDATE match_replay_frames SET created_at = '2026-07-18T00:00:00Z'`,
+		`UPDATE card_types SET updated_at = '2026-07-18T00:00:00Z'`,
+		`UPDATE match_analytics_coverage SET derived_at = '2026-07-19T00:00:00Z'`,
+	} {
+		mustExec(t, store.db, statement)
+	}
+}
+
+func TestSavedLandStatsNeedNoReplay(t *testing.T) {
+	t.Parallel()
+	store, matchID := newLandStatsMatch(t)
+	want := ensuredLandTurns(t, store, matchID)
+	ageAnalytics(t, store)
+	mustExec(t, store.db, `DELETE FROM match_replay_frames`)
+
+	if got := ensuredLandTurns(t, store, matchID); len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("land turns without a replay = %+v, want the saved %+v", got, want)
+	}
+}
+
+func TestLandStatsRefreshWhenCalculationChanges(t *testing.T) {
+	t.Parallel()
+	store, matchID := newLandStatsMatch(t)
+	want := ensuredLandTurns(t, store, matchID)
+	ageAnalytics(t, store)
+	mustExec(t, store.db, `UPDATE games SET land_stats = '{"turns":[]}'`)
+	if got := ensuredLandTurns(t, store, matchID); len(got) != 0 {
+		t.Fatalf("land turns = %+v, want the saved value while the version matches", got)
+	}
+
+	mustExec(t, store.db, `UPDATE match_analytics_coverage SET land_stats_version = 0`)
+	if got := ensuredLandTurns(t, store, matchID); !reflect.DeepEqual(got, want) {
+		t.Fatalf("land turns after a version change = %+v, want %+v", got, want)
+	}
+}
+
+// Card 200 is only ever seen on the battlefield, so neither game_card_stats
+// nor match_card_plays lists it.
+func TestLandStatsRefreshWhenCardTypeIsLearned(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, matchID := newLandStatsMatch(t)
+	if got := ensuredLandTurns(t, store, matchID)[1].LandDropStatus; got != "unobserved" {
+		t.Fatalf("status with an unknown card = %s, want unobserved", got)
+	}
+	cardIDs, err := store.ListMatchAnalyticsCardIDs(ctx, matchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range cardIDs {
+		if id == 200 {
+			t.Fatal("card 200 is listed elsewhere, so this test no longer covers the saved card list")
+		}
+	}
+	ageAnalytics(t, store)
+
+	if err := store.UpsertCardTypeLines(ctx, map[int64]string{200: "Creature"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ensuredLandTurns(t, store, matchID)[1].LandDropStatus; got != "no_land_available" {
+		t.Fatalf("status once the card is known = %s, want no_land_available", got)
+	}
+}
+
+func TestLandStatsFollowLiveMatch(t *testing.T) {
+	t.Parallel()
+	store, matchID := newLandStatsMatch(t)
+	if got := len(ensuredLandTurns(t, store, matchID)); got != 3 {
+		t.Fatalf("land turns = %d, want 3", got)
+	}
+	ageAnalytics(t, store)
+
+	addLandStatsFrame(t, store, 5, 4, "beginning", selfObject(1, 102, "hand"))
+	if got := len(ensuredLandTurns(t, store, matchID)); got != 4 {
+		t.Fatalf("land turns after a new turn = %d, want 4", got)
 	}
 }

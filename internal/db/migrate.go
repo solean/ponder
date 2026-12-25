@@ -29,6 +29,7 @@ var migrations = []migrationStep{
 	addCardPreviews,             // 1 → 2
 	addCardPreviewColorIdentity, // 2 → 3
 	addDeckNotes,                // 3 → 4
+	addSavedLandStats,           // 4 → 5
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -228,6 +229,22 @@ func addDeckNotes(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX idx_deck_notes_deck ON deck_notes(deck_id);
 	`); err != nil {
 		return fmt.Errorf("create deck_notes: %w", err)
+	}
+	return nil
+}
+
+// addSavedLandStats keeps each game's land stats, so opening a match doesn't
+// decode its replay. land_stats is a model.GameLandAnalytics as JSON, or NULL
+// for a game without replay frames. The coverage row records which version of
+// the calculation saved them and, as a JSON array, the cards whose types it
+// used. Existing matches get version 0, so each is derived again when opened.
+func addSavedLandStats(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		ALTER TABLE games ADD COLUMN land_stats TEXT;
+		ALTER TABLE match_analytics_coverage ADD COLUMN land_stats_version INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE match_analytics_coverage ADD COLUMN land_stats_card_ids TEXT;
+	`); err != nil {
+		return fmt.Errorf("add saved land stats: %w", err)
 	}
 	return nil
 }

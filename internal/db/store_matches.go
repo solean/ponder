@@ -652,8 +652,9 @@ func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []
 }
 
 // GetMatchDetail returns everything the match detail page shows. Its per-game
-// data is rebuilt from every replay frame, so callers that poll and need only
-// the match and the opponent's cards should use GetMatchOverview.
+// data is what the last analytics refresh saved, so call EnsureMatchAnalytics
+// first. Callers that poll and need only the match and the opponent's cards
+// should use GetMatchOverview, which needs no refresh.
 func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchDetail, error) {
 	var out model.MatchDetail
 	var err error

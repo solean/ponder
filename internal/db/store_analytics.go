@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -50,6 +51,7 @@ type derivedGame struct {
 	OpeningHands          []derivedOpeningHand
 	CardStats             map[int64]*derivedCardStat
 	TurnStats             []derivedTurnStat
+	LandStats             *model.GameLandAnalytics
 	// frames retains this game's replay frames so turn stats can be derived
 	// after play/draw has been merged in from card-play facts.
 	frames []model.MatchReplayFrameRow
@@ -690,6 +692,8 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 			}
 		}
 	}
+	landStatsCards := landStatsCardIDs(frames)
+	landCardIDs = append(landCardIDs, landStatsCards...)
 	landByCard, err := s.loadLandKnowledge(ctx, landCardIDs)
 	if err != nil {
 		return err
@@ -702,6 +706,13 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 		games[index].TurnStats = deriveGameTurnStats(
 			games[index].frames, playsByGame[games[index].GameNumber],
 			games[index].PlayDraw, landByCard)
+		if len(games[index].frames) > 0 {
+			games[index].LandStats = deriveLandAnalytics(games[index].frames, games[index].PlayDraw, landByCard)
+		}
+	}
+	landStatsCardsJSON, err := json.Marshal(landStatsCards)
+	if err != nil {
+		return fmt.Errorf("encode land stats cards: %w", err)
 	}
 
 	var matchResult, matchReason string
@@ -736,6 +747,14 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 		if result == "" {
 			result = "unknown"
 		}
+		var landStats any
+		if game.LandStats != nil {
+			encoded, err := json.Marshal(game.LandStats)
+			if err != nil {
+				return fmt.Errorf("encode land stats: %w", err)
+			}
+			landStats = string(encoded)
+		}
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO games (
 				match_id, game_number, result, win_reason, play_draw,
@@ -743,8 +762,8 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 				mulligan_count, kept_hand_size, min_self_life, min_opponent_life,
 				result_source, result_confidence,
 				play_draw_source, play_draw_confidence, opening_hand_source,
-				opening_hand_confidence, derived_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				opening_hand_confidence, land_stats, derived_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(match_id, game_number) DO UPDATE SET
 				result = excluded.result,
 				win_reason = excluded.win_reason,
@@ -764,6 +783,7 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 				play_draw_confidence = excluded.play_draw_confidence,
 				opening_hand_source = excluded.opening_hand_source,
 				opening_hand_confidence = excluded.opening_hand_confidence,
+				land_stats = excluded.land_stats,
 				derived_at = excluded.derived_at
 		`, matchID, game.GameNumber, result, nullIfEmpty(game.WinReason), nullIfEmpty(game.PlayDraw),
 			nullIfEmpty(game.StartedAt), nullIfEmpty(game.EndedAt), nullableDerivedInt(game.TurnCount),
@@ -771,7 +791,7 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 			nullableDerivedInt(game.MulliganCount), nullableDerivedInt(game.KeptHandSize),
 			nullableDerivedInt(game.MinSelfLife), nullableDerivedInt(game.MinOpponentLife),
 			nullIfEmpty(game.ResultSource), game.ResultConfidence, nullIfEmpty(game.PlayDrawSource),
-			game.PlayDrawConfidence, nullIfEmpty(game.OpeningHandSource), game.OpeningHandConfidence, now)
+			game.PlayDrawConfidence, nullIfEmpty(game.OpeningHandSource), game.OpeningHandConfidence, landStats, now)
 		if err != nil {
 			return fmt.Errorf("insert derived game: %w", err)
 		}
@@ -906,8 +926,9 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 			match_id, replay_available, replay_frame_count, game_count,
 			games_with_result, games_with_opening_hand, games_with_play_draw,
 			games_with_turn_stats,
-			deck_snapshot_available, deck_version_available, overall_confidence, derived_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			deck_snapshot_available, deck_version_available, overall_confidence,
+			land_stats_version, land_stats_card_ids, derived_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(match_id) DO UPDATE SET
 			replay_available = excluded.replay_available,
 			replay_frame_count = excluded.replay_frame_count,
@@ -919,10 +940,12 @@ func (s *Store) RefreshMatchAnalytics(ctx context.Context, matchID int64) error 
 			deck_snapshot_available = excluded.deck_snapshot_available,
 			deck_version_available = excluded.deck_version_available,
 			overall_confidence = excluded.overall_confidence,
+			land_stats_version = excluded.land_stats_version,
+			land_stats_card_ids = excluded.land_stats_card_ids,
 			derived_at = excluded.derived_at
 	`, matchID, boolToInt(len(frames) > 0), int64(len(frames)), int64(len(games)), gamesWithResult,
 		gamesWithOpeningHand, gamesWithPlayDraw, gamesWithTurnStats, boolToInt(deckSnapshotCount > 0),
-		boolToInt(deckVersionCount > 0), overallConfidence, now); err != nil {
+		boolToInt(deckVersionCount > 0), overallConfidence, landStatsVersion, string(landStatsCardsJSON), now); err != nil {
 		return fmt.Errorf("upsert analytics coverage: %w", err)
 	}
 
@@ -997,6 +1020,7 @@ func (s *Store) EnsureMatchAnalytics(ctx context.Context, matchID int64) error {
 	err := s.db.QueryRowContext(ctx, `
 		SELECT CASE
 			WHEN c.match_id IS NULL THEN 1
+			WHEN c.land_stats_version <> ? THEN 1
 			WHEN julianday(COALESCE(a.updated_at, '')) > julianday(c.derived_at) THEN 1
 			WHEN julianday(COALESCE(m.updated_at, '')) > julianday(c.derived_at) THEN 1
 			WHEN julianday(COALESCE((
@@ -1004,13 +1028,15 @@ func (s *Store) EnsureMatchAnalytics(ctx context.Context, matchID int64) error {
 			), '')) > julianday(c.derived_at) THEN 1
 			WHEN julianday(COALESCE((
 				-- Newly cached type lines refine land/spell classification, so a
-				-- fresher card_types row for any card this match played or held
-				-- re-derives its analytics once.
+				-- fresher card_types row for any card this match played or held, or
+				-- that its land stats used, re-derives its analytics once.
 				SELECT MAX(ct.updated_at) FROM card_types ct
 				WHERE ct.arena_id IN (
 					SELECT s.card_id FROM game_card_stats s WHERE s.match_id = m.id
 					UNION
 					SELECT cp.card_id FROM match_card_plays cp WHERE cp.match_id = m.id
+					UNION
+					SELECT land_card.value FROM json_each(c.land_stats_card_ids) land_card
 				)
 			), '')) > julianday(c.derived_at) THEN 1
 			ELSE 0
@@ -1019,7 +1045,7 @@ func (s *Store) EnsureMatchAnalytics(ctx context.Context, matchID int64) error {
 		LEFT JOIN match_analytics_coverage c ON c.match_id = m.id
 		LEFT JOIN match_replay_archives a ON a.match_id = m.id
 		WHERE m.id = ?
-	`, matchID).Scan(&refreshNeeded)
+	`, landStatsVersion, matchID).Scan(&refreshNeeded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -1048,7 +1074,8 @@ func (s *Store) ListMatchGames(ctx context.Context, matchID int64) ([]model.Game
 			min_self_life, min_opponent_life,
 			COALESCE(result_source, ''), result_confidence,
 			COALESCE(play_draw_source, ''), play_draw_confidence,
-			COALESCE(opening_hand_source, ''), opening_hand_confidence
+			COALESCE(opening_hand_source, ''), opening_hand_confidence,
+			COALESCE(land_stats, '')
 		FROM games
 		WHERE match_id = ?
 		ORDER BY game_number
@@ -1061,6 +1088,7 @@ func (s *Store) ListMatchGames(ctx context.Context, matchID int64) ([]model.Game
 	games := make([]model.GameRow, 0)
 	for rows.Next() {
 		var game model.GameRow
+		var landStats string
 		if err := rows.Scan(
 			&game.ID, &game.GameNumber, &game.Result, &game.WinReason, &game.PlayDraw,
 			&game.StartedAt, &game.EndedAt, &game.TurnCount, &game.OpeningLifeTotal,
@@ -1068,8 +1096,14 @@ func (s *Store) ListMatchGames(ctx context.Context, matchID int64) ([]model.Game
 			&game.MinSelfLife, &game.MinOpponentLife,
 			&game.ResultSource, &game.ResultConfidence, &game.PlayDrawSource,
 			&game.PlayDrawConfidence, &game.OpeningHandSource, &game.OpeningHandConfidence,
+			&landStats,
 		); err != nil {
 			return nil, fmt.Errorf("scan match game: %w", err)
+		}
+		if landStats != "" {
+			if err := json.Unmarshal([]byte(landStats), &game.LandAnalytics); err != nil {
+				return nil, fmt.Errorf("decode land stats: %w", err)
+			}
 		}
 		games = append(games, game)
 	}
@@ -1146,10 +1180,6 @@ func (s *Store) ListMatchGames(ctx context.Context, matchID int64) ([]model.Game
 		// Turn stats and flags retain Arena's per-player turn ordinals. Project
 		// only the game's headline count after all raw-dependent derivation.
 		games[gameIndex].TurnCount = model.ArenaTurnPtrToFullTurn(games[gameIndex].TurnCount)
-	}
-
-	if err := s.attachMatchLandAnalytics(ctx, matchID, games); err != nil {
-		return nil, err
 	}
 
 	if err := s.attachMatchGameSideboardChanges(ctx, matchID, games); err != nil {

@@ -1,14 +1,18 @@
 package db
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/solean/ponder/internal/model"
 )
+
+// landStatsVersion identifies the calculation behind the saved land stats.
+// Raise it whenever deriveLandAnalytics, normalizeReplayGameFrames or the JSON
+// shape of model.GameLandAnalytics changes; EnsureMatchAnalytics then derives
+// each match again the next time it is opened.
+const landStatsVersion = 1
 
 // These metrics deliberately use explicit draw/land-play annotations rather
 // than treating every new hand ID or battlefield arrival as a draw/land drop.
@@ -215,32 +219,22 @@ func deriveLandAnalytics(frames []model.MatchReplayFrameRow, playDraw string, ty
 	return out
 }
 
-func (s *Store) attachMatchLandAnalytics(ctx context.Context, matchID int64, games []model.GameRow) error {
-	frames, err := s.ListMatchReplayFrames(ctx, matchID)
-	if err != nil {
-		if strings.Contains(err.Error(), "decode match replay archive") {
-			return nil
-		}
-		return err
-	}
+// landStatsCardIDs lists the cards whose types deriveLandAnalytics can look up:
+// the player's own cards seen in hand or on the battlefield.
+func landStatsCardIDs(frames []model.MatchReplayFrameRow) []int64 {
+	seen := map[int64]bool{}
 	ids := []int64{}
-	byGame := map[int64][]model.MatchReplayFrameRow{}
 	for _, frame := range frames {
-		byGame[replayFrameGameNumber(frame)] = append(byGame[replayFrameGameNumber(frame)], frame)
 		for _, object := range frame.Objects {
-			if object.PlayerSide == "self" {
+			if object.PlayerSide != "self" || object.CardID <= 0 || seen[object.CardID] {
+				continue
+			}
+			if strings.EqualFold(object.ZoneType, "hand") || strings.EqualFold(object.ZoneType, "battlefield") {
+				seen[object.CardID] = true
 				ids = append(ids, object.CardID)
 			}
 		}
 	}
-	types, err := s.loadLandKnowledge(ctx, ids)
-	if err != nil {
-		return fmt.Errorf("load land analytics types: %w", err)
-	}
-	for index := range games {
-		if gameFrames := byGame[games[index].GameNumber]; len(gameFrames) > 0 {
-			games[index].LandAnalytics = deriveLandAnalytics(normalizeReplayGameFrames(gameFrames), games[index].PlayDraw, types)
-		}
-	}
-	return nil
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
 }

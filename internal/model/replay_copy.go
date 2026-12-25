@@ -1,10 +1,17 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ReplayObjectIsCopy recovers copy identity from legacy replay details. Missing
 // details are not evidence of a copy; callers retain any previously known flag.
 func ReplayObjectIsCopy(details string) bool {
+	// Runs for every object of every frame, and few objects mention the field.
+	if !strings.Contains(details, `"isCopy"`) {
+		return false
+	}
 	var object struct {
 		IsCopy bool `json:"isCopy"`
 	}

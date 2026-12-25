@@ -1,5 +1,6 @@
 import { ApiError, BACKEND_UNREACHABLE_MESSAGE, apiErrorFromResponse, requestJSON } from "./apiError";
 import type { OverlaySettings } from "./overlaySettings";
+import { expandCompactReplay, type CompactReplay } from "./replay/compact";
 import { waitForBackend } from "./startup";
 import type {
   AiStatus,
@@ -117,8 +118,8 @@ export const api = {
   matches: (limit = 500) => getJSON<MatchList>(`/api/matches?limit=${limit}`),
   matchDetail: (matchId: number) => getJSON<MatchDetail>(`/api/matches/${matchId}`),
   matchTimeline: (matchId: number) => getJSON<MatchCardPlay[]>(`/api/matches/${matchId}/timeline`),
-  matchReplay: (matchId: number, signal?: AbortSignal) =>
-    getJSON<MatchReplayFrame[]>(`/api/matches/${matchId}/replay`, signal),
+  matchReplay: async (matchId: number, signal?: AbortSignal): Promise<MatchReplayFrame[]> =>
+    expandCompactReplay(await getJSON<CompactReplay>(`/api/matches/${matchId}/replay`, signal)),
   matchReplayStatus: (matchId: number, signal?: AbortSignal) =>
     getJSON<MatchReplayStatus>(`/api/matches/${matchId}/replay-status`, signal),
   gameReview: (matchId: number, gameNumber: number) =>

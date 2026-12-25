@@ -164,6 +164,15 @@ bool ponderOverlayTargetRunning(const char *rawTargetBundleID) {
     return [[NSRunningApplication runningApplicationsWithBundleIdentifier:bundleID] count] > 0;
 }
 
+bool ponderOverlayTargetFrontmost(const char *rawTargetBundleID) {
+    if (rawTargetBundleID == NULL) {
+        return false;
+    }
+    NSString *bundleID = [NSString stringWithUTF8String:rawTargetBundleID];
+    NSString *frontmost = [[[NSWorkspace sharedWorkspace] frontmostApplication] bundleIdentifier];
+    return frontmost != nil && [frontmost isEqualToString:bundleID];
+}
+
 bool ponderOverlayAttach(
     void *rawWindow,
     const char *rawTargetBundleID,

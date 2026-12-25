@@ -110,6 +110,19 @@ func trackingMenuBarStatus(status *appstate.Status, startupErr string, live *men
 	return menuBarStatus{status: "On", activity: lastActivityLabel(status.LastLiveActivity, now), on: true, canToggle: true, detail: detail}
 }
 
+// overlayMenuBarStatus is the line under "Game Overlay". It describes the
+// setting, not the screen: most of the time there is no match to show.
+func overlayMenuBarStatus(hidden bool, shortcut string) string {
+	status := "Shown in matches and drafts"
+	if hidden {
+		status = "Hidden"
+	}
+	if shortcut == "" {
+		return status + " · shortcut taken"
+	}
+	return status + " · " + overlayShortcutText(shortcut)
+}
+
 // updateMenuLabel names the release the dropdown offers, or "" when there is
 // nothing to open. The item links to the release page, so it needs a URL.
 func updateMenuLabel(status *appstate.Status) string {
@@ -178,7 +191,7 @@ func loadMenuBarLiveMatch(ctx context.Context, store *db.Store) (*menuBarLiveMat
 // side invokes them on their own goroutine, never on the main thread.
 type menuBarCallbacks struct {
 	toggle     func(on bool)
-	overlay    func()
+	overlay    func(show bool)
 	openUpdate func()
 	open       func()
 	quit       func()
@@ -234,7 +247,7 @@ func (a *App) startMenuBar() {
 				log.Printf("menu bar live tracking toggle failed: %v", err)
 			}
 		},
-		overlay: a.toggleOverlay,
+		overlay: func(show bool) { a.setOverlayHidden(!show) },
 		// Reads the current result rather than the rendered one, so a click
 		// never opens a release that a newer check has replaced.
 		openUpdate: func() {
@@ -257,7 +270,7 @@ func (a *App) startMenuBar() {
 		quit: func() { a.wailsApp.Quit() },
 	}
 	application.InvokeSync(func() {
-		menuBarCreate(menuBarIcon(true), menuBarIcon(false), "Live Tracking", "Open "+appDisplayName, "Quit "+appDisplayName)
+		menuBarCreate(menuBarIcon(true), menuBarIcon(false), "Live Tracking", "Game Overlay", "Open "+appDisplayName, "Quit "+appDisplayName)
 	})
 	a.mu.RLock()
 	hidden := a.overlayHidden

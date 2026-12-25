@@ -10,6 +10,7 @@ void ponderMenuBarCreate(
     const void *offIconPNG,
     int offIconLength,
     const char *title,
+    const char *overlayTitle,
     const char *openLabel,
     const char *quitLabel
 );
@@ -21,6 +22,6 @@ void ponderMenuBarRender(
     const char *tooltip,
     const char *update
 );
-void ponderMenuBarRenderOverlay(const char *label);
+void ponderMenuBarRenderOverlay(bool on, const char *status);
 
 #endif

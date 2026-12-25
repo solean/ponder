@@ -1,6 +1,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Cocoa/Cocoa.h>
 
+#import "overlay_button_darwin.h"
 #import "overlay_native_darwin.h"
 
 // The overlay is a HUD for one foreign application, so it may only ever be on
@@ -16,7 +17,17 @@
 static NSWindow *ponderOverlayWindow = nil;
 static NSString *ponderOverlayTargetBundleID = nil;
 static NSMutableArray *ponderWorkspaceObservers = nil;
-static CGWindowLevel ponderOverlayLevel = 0;
+// The show/hide button outlives the overlay window, which is detached while the
+// overlay is hidden, but follows the same target.
+static bool ponderOverlayButtonEnabled = false;
+
+// ponderOverlayWindowLevel clears the shielding level Arena's fullscreen window
+// can use, and leaves one level above it for the button.
+static CGWindowLevel ponderOverlayWindowLevel(void) {
+    CGWindowLevel highest = CGWindowLevelForKey(kCGMaximumWindowLevelKey) - 1;
+    CGWindowLevel shielding = CGShieldingWindowLevel();
+    return shielding < highest ? shielding + 1 : highest;
+}
 
 // ponderFrontmostTarget returns the tracked application only while it owns the
 // active session. Any other frontmost app (including Ponder itself) yields nil.
@@ -89,7 +100,7 @@ static bool ponderTargetWindowFrame(pid_t pid, NSRect *frame) {
 
 static void ponderOverlayApplyVisibility(void) {
     NSWindow *window = ponderOverlayWindow;
-    if (window == nil) {
+    if (window == nil && !ponderOverlayButtonEnabled) {
         return;
     }
 
@@ -98,6 +109,7 @@ static void ponderOverlayApplyVisibility(void) {
         if ([window isVisible]) {
             [window orderOut:nil];
         }
+        ponderOverlayButtonOrderOut();
         return;
     }
 
@@ -111,11 +123,17 @@ static void ponderOverlayApplyVisibility(void) {
         }
         frame = [screen frame];
     }
-    if (!NSEqualRects(frame, [window frame])) {
-        [window setFrame:frame display:YES animate:NO];
+    if (window != nil) {
+        if (!NSEqualRects(frame, [window frame])) {
+            [window setFrame:frame display:YES animate:NO];
+        }
+        [window setLevel:ponderOverlayWindowLevel()];
+        [window orderFrontRegardless];
     }
-    [window setLevel:ponderOverlayLevel];
-    [window orderFrontRegardless];
+    // One level up, so raising the overlay never covers the button or its tooltip.
+    if (ponderOverlayButtonEnabled) {
+        ponderOverlayButtonPlace(frame, ponderOverlayWindowLevel() + 1);
+    }
 }
 
 static void ponderInstallWorkspaceObservers(void) {
@@ -151,6 +169,33 @@ static void ponderRemoveWorkspaceObservers(void) {
         [center removeObserver:observer];
     }
     ponderWorkspaceObservers = nil;
+}
+
+static void ponderReleaseTargetIfUnused(void) {
+    if (ponderOverlayWindow == nil && !ponderOverlayButtonEnabled) {
+        ponderRemoveWorkspaceObservers();
+        ponderOverlayTargetBundleID = nil;
+    }
+}
+
+void ponderOverlaySetButton(
+    const char *rawTargetBundleID,
+    bool enabled,
+    bool overlayHidden,
+    bool draft,
+    bool inHeader,
+    const char *tooltip
+) {
+    ponderOverlayButtonEnabled = enabled;
+    if (!enabled) {
+        ponderOverlayButtonOrderOut();
+        ponderReleaseTargetIfUnused();
+        return;
+    }
+    ponderOverlayTargetBundleID = [NSString stringWithUTF8String:rawTargetBundleID];
+    ponderOverlayButtonConfigure(overlayHidden, draft, inHeader, [NSString stringWithUTF8String:tooltip]);
+    ponderInstallWorkspaceObservers();
+    ponderOverlayApplyVisibility();
 }
 
 bool ponderOverlayTargetRunning(const char *rawTargetBundleID) {
@@ -197,10 +242,7 @@ bool ponderOverlayAttach(
         NSWindowCollectionBehaviorCanJoinAllSpaces |
         NSWindowCollectionBehaviorFullScreenAuxiliary |
         NSWindowCollectionBehaviorCanJoinAllApplications;
-    CGWindowLevel maximumLevel = CGWindowLevelForKey(kCGMaximumWindowLevelKey);
-    CGWindowLevel shieldingLevel = CGShieldingWindowLevel();
-    CGWindowLevel overlayLevel =
-        shieldingLevel < maximumLevel ? shieldingLevel + 1 : maximumLevel;
+    CGWindowLevel overlayLevel = ponderOverlayWindowLevel();
     // Transient (not Stationary) so Mission Control hides the HUD along with
     // the game window instead of leaving it floating over the Spaces grid.
     [window setCollectionBehavior:
@@ -214,7 +256,6 @@ bool ponderOverlayAttach(
 
     ponderOverlayWindow = window;
     ponderOverlayTargetBundleID = targetBundleID;
-    ponderOverlayLevel = overlayLevel;
     ponderInstallWorkspaceObservers();
     ponderOverlayApplyVisibility();
 
@@ -248,9 +289,8 @@ bool ponderOverlaySync(void) {
 
 void ponderOverlayDetach(void *rawWindow) {
     NSWindow *window = rawWindow != NULL ? (__bridge NSWindow *)rawWindow : ponderOverlayWindow;
-    ponderRemoveWorkspaceObservers();
     ponderOverlayWindow = nil;
-    ponderOverlayTargetBundleID = nil;
+    ponderReleaseTargetIfUnused();
     if (window != nil) {
         [window orderOut:nil];
     }

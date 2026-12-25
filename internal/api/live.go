@@ -72,7 +72,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := s.store.GetMatchDetail(ctx, id)
+	match, opponentCards, err := s.store.GetMatchOverview(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
 		return
@@ -82,11 +82,10 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.enrichOpponentObservedCardNames(ctx, detail.OpponentObservedCards)
-	matchRows := []model.MatchRow{detail.Match}
+	s.enrichOpponentObservedCardNames(ctx, opponentCards)
+	matchRows := []model.MatchRow{match}
 	s.enrichMatchDeckColors(ctx, matchRows)
 
-	opponentCards := detail.OpponentObservedCards
 	if opponentCards == nil {
 		opponentCards = []model.OpponentObservedCardRow{}
 	}
@@ -109,8 +108,8 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 	deckSource := "submitted"
 	if !submitted {
 		deckSource = "unavailable"
-		if detail.Match.DeckID != nil && *detail.Match.DeckID > 0 {
-			deckCards, err = s.store.ListDeckCards(ctx, *detail.Match.DeckID)
+		if match.DeckID != nil && *match.DeckID > 0 {
+			deckCards, err = s.store.ListDeckCards(ctx, *match.DeckID)
 			if err != nil {
 				writeInternalError(w, "load the live match", err)
 				return

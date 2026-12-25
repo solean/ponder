@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -260,6 +262,98 @@ func TestLiveEndpointUsesSubmittedDeckAndLatestKnownZones(t *testing.T) {
 	}
 	if _, found := remaining[999]; found {
 		t.Fatal("linked-deck card leaked into submitted game deck")
+	}
+}
+
+// The overlay polls /api/live every couple of seconds, so it must not load the
+// per-game data only the match detail page shows. Dropping the tables behind
+// that data makes any such load fail, and the exact body pins what the overlay
+// receives.
+func TestLiveEndpointResponseWithoutMatchDetailTables(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	store := db.NewStore(database)
+	if err := store.UpsertCardNames(ctx, map[int64]string{
+		101: "Alpha", 102: "Beta", 103: "Sideboard Card", 201: "Enemy One", 202: "Enemy Two",
+	}); err != nil {
+		t.Fatalf("upsert card names: %v", err)
+	}
+
+	const arenaID = "live-overview"
+	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	tx, err := store.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	if _, err := store.UpsertMatchStart(ctx, tx, arenaID, "Ladder", 1, observedAt); err != nil {
+		t.Fatalf("upsert match: %v", err)
+	}
+	if err := store.ReplaceMatchGameDeckSnapshot(ctx, tx, arenaID, 1, observedAt, "gre_submit_deck",
+		[]int64{101, 101, 102}, []int64{103}); err != nil {
+		t.Fatalf("replace submitted deck snapshot: %v", err)
+	}
+	if err := store.UpsertMatchCardPlay(ctx, tx, arenaID, 1, 101, 1, 1, 3,
+		"main1", "battlefield", observedAt, "test"); err != nil {
+		t.Fatalf("upsert card play: %v", err)
+	}
+	selfSeat, opponentSeat := int64(1), int64(2)
+	if _, err := store.ReplaceMatchReplayFrame(ctx, tx, arenaID, 1, 10, 0, 3, "full", "play", "main1",
+		"", "", observedAt, "test", nil, nil, nil, []model.MatchReplayFrameObjectRow{
+			{InstanceID: 1, CardID: 101, OwnerSeatID: &selfSeat, ZoneType: "graveyard"},
+			{InstanceID: 2, CardID: 201, OwnerSeatID: &opponentSeat, ZoneType: "graveyard"},
+			{InstanceID: 3, CardID: 201, OwnerSeatID: &opponentSeat, ZoneType: "graveyard"},
+			{InstanceID: 4, CardID: 202, OwnerSeatID: &opponentSeat, ZoneType: "exile"},
+		}); err != nil {
+		t.Fatalf("replace replay frame: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		DROP TABLE match_analytics_coverage;
+		DROP TABLE game_opening_hand_cards;
+		DROP TABLE game_opening_hands;
+	`); err != nil {
+		t.Fatalf("drop match detail tables: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	NewServer(store, "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/live", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	want := strings.ReplaceAll(`{"live":{
+		"mana":{"landsKnown":true,"lands":0,"available":0,"byColor":{},"floating":0,"poolKnown":false,"unresolved":0},
+		"match":{"id":1,"arenaMatchId":"live-overview","eventName":"Ladder","format":"","bestOf":"bo1","playDraw":"play",
+			"opponent":"","startedAt":"OBSERVED_AT","endedAt":"","result":"unknown","winReason":"","turnCount":2,
+			"secondsCount":null,"deckId":null,"deckName":null,"deckColors":null,"deckColorsKnown":false,
+			"opponentDeckColors":null,"opponentDeckColorsKnown":false,"saved":false,"tags":[]},
+		"opponentObservedCards":[
+			{"cardId":201,"quantity":2,"cardName":"Enemy One"},
+			{"cardId":202,"quantity":1,"cardName":"Enemy Two"}],
+		"deck":[
+			{"section":"main","cardId":101,"quantity":2,"remaining":1,"cardName":"Alpha"},
+			{"section":"main","cardId":102,"quantity":1,"remaining":1,"cardName":"Beta"},
+			{"section":"sideboard","cardId":103,"quantity":1,"cardName":"Sideboard Card"}],
+		"deckTotal":3,"libraryCount":2,"deckSource":"submitted","gameNumber":1,"turnNumber":2}}`, "OBSERVED_AT", observedAt)
+	var got, wanted any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+		t.Fatalf("decode wanted response: %v", err)
+	}
+	if !reflect.DeepEqual(got, wanted) {
+		t.Fatalf("live response = %s\nwant %s", rec.Body.String(), want)
 	}
 }
 

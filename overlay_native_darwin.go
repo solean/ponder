@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -fobjc-arc
-#cgo LDFLAGS: -framework Cocoa -framework ApplicationServices
+#cgo LDFLAGS: -framework Cocoa -framework ApplicationServices -framework QuartzCore
 #include <stdlib.h>
 #include "overlay_native_darwin.h"
 */
@@ -43,7 +43,7 @@ func overlayTargetFrontmost(targetBundleID string) (frontmost bool) {
 // application. The window is only ordered in while that application is
 // frontmost, so attaching does not necessarily make the overlay visible. The
 // app runs under the accessory activation policy (no Dock icon) while the
-// overlay is attached.
+// overlay is attached and not hidden.
 func attachOverlayWindow(
 	window application.Window,
 	targetBundleID string,
@@ -95,6 +95,24 @@ func detachOverlayWindow(window application.Window) {
 		appActivationPolicy.setOverlayAttached(false)
 	})
 }
+
+// overlayHidesInPlace: a hidden overlay stays attached with its page loaded.
+const overlayHidesInPlace = true
+
+// setNativeOverlayHidden hides or shows the overlay at once, ahead of the
+// monitor's next refresh. Main thread only.
+func setNativeOverlayHidden(hidden bool) {
+	if !hidden {
+		appActivationPolicy.setOverlayHidden(false)
+	}
+	C.ponderOverlaySetHidden(C.bool(hidden))
+}
+
+// The overlay floats over a fullscreen game only under the accessory policy, so
+// the Dock icon waits for the fade-out to finish.
+//
+//export ponderOverlayDidHide
+func ponderOverlayDidHide() { appActivationPolicy.setOverlayHidden(true) }
 
 func overlayPointerPosition(window application.Window) (x, y float64, supported bool) {
 	if window == nil {

@@ -16,39 +16,32 @@ func TestOverlayButtonStateFor(t *testing.T) {
 	noDraft.DraftCardBadges = false
 
 	tests := []struct {
-		name                         string
-		settings                     appstate.OverlaySettings
-		matchLive, draftLive, hidden bool
-		want                         overlayButtonState
+		name                 string
+		settings             appstate.OverlaySettings
+		matchLive, draftLive bool
+		want                 overlayButtonState
 	}{
 		{name: "nothing live", settings: all},
-		{name: "nothing live while hidden", settings: all, hidden: true},
-		{name: "match", settings: all, matchLive: true,
-			want: overlayButtonState{enabled: true, inHeader: true, tooltip: "Hide overlay"}},
-		{name: "hidden match keeps a way back", settings: all, matchLive: true, hidden: true,
-			want: overlayButtonState{enabled: true, overlayHidden: true, inHeader: true, tooltip: "Show overlay"}},
-		{name: "match without the deck panel", settings: noDeck, matchLive: true,
-			want: overlayButtonState{enabled: true, tooltip: "Hide overlay"}},
-		{name: "draft", settings: all, draftLive: true,
-			want: overlayButtonState{enabled: true, draft: true, inHeader: true, tooltip: "Hide overlay"}},
-		{name: "draft wins over a stale match", settings: noDeck, matchLive: true, draftLive: true,
-			want: overlayButtonState{enabled: true, draft: true, inHeader: true, tooltip: "Hide overlay"}},
+		{name: "match", settings: all, matchLive: true, want: overlayButtonState{enabled: true}},
+		{name: "match without the deck panel", settings: noDeck, matchLive: true, want: overlayButtonState{enabled: true}},
+		{name: "draft", settings: all, draftLive: true, want: overlayButtonState{enabled: true, draft: true}},
+		{name: "draft wins over a stale match", settings: all, matchLive: true, draftLive: true,
+			want: overlayButtonState{enabled: true, draft: true}},
 		{name: "draft with only card ratings", settings: onlyBadges, draftLive: true,
-			want: overlayButtonState{enabled: true, draft: true, tooltip: "Hide overlay"}},
+			want: overlayButtonState{enabled: true, draft: true}},
 		{name: "draft with nothing to show", settings: noDraft, draftLive: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := overlayButtonStateFor(tt.settings, tt.matchLive, tt.draftLive, tt.hidden, ""); got != tt.want {
+			if got := overlayButtonStateFor(tt.settings, tt.matchLive, tt.draftLive, ""); got != tt.want {
 				t.Fatalf("overlayButtonStateFor() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 
 	const shortcut = "CmdOrCtrl+Shift+O"
-	want := "Hide overlay  " + overlayShortcutText(shortcut)
-	if got := overlayButtonStateFor(all, true, false, false, shortcut).tooltip; got != want {
-		t.Fatalf("tooltip = %q, want %q", got, want)
+	if got, want := overlayButtonStateFor(all, true, false, shortcut).shortcut, overlayShortcutText(shortcut); got != want {
+		t.Fatalf("shortcut = %q, want %q", got, want)
 	}
 }
 

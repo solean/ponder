@@ -2,41 +2,27 @@ package main
 
 import "github.com/solean/ponder/internal/appstate"
 
-// overlayButtonState is everything the native show/hide button renders.
+// overlayButtonState is what the native show/hide button renders, besides
+// whether the overlay is hidden: setNativeOverlayHidden switches that at once.
 type overlayButtonState struct {
-	enabled       bool // The overlay has something to show or hide.
-	overlayHidden bool
-	draft         bool // Sits below Arena's draft navigation.
-	inHeader      bool // A panel header leaves room for it in the corner.
-	tooltip       string
+	enabled  bool   // The overlay has something to show or hide.
+	draft    bool   // Sits below Arena's draft navigation.
+	shortcut string // Named in the tooltip, as the platform spells it.
 }
 
 // overlayButtonClicked is assigned before the button first renders and never
 // changes. hide is what the clicked button offered to do.
 var overlayButtonClicked func(hide bool)
 
-// overlayButtonStateFor mirrors the overlay page, which puts the draft panel
-// or the deck panel in the top-left corner and lets a live draft win over a
-// match. When that panel is turned off, the button stands alone.
-func overlayButtonStateFor(settings appstate.OverlaySettings, matchLive, draftLive, hidden bool, shortcut string) overlayButtonState {
+// overlayButtonStateFor mirrors the overlay page, which lets a live draft win
+// over a match.
+func overlayButtonStateFor(settings appstate.OverlaySettings, matchLive, draftLive bool, shortcut string) overlayButtonState {
 	if !overlayHasContent(settings, matchLive, draftLive) {
 		return overlayButtonState{}
 	}
-	state := overlayButtonState{
-		enabled:       true,
-		overlayHidden: hidden,
-		draft:         draftLive,
-		inHeader:      settings.ShowDeck,
-		tooltip:       "Hide overlay",
-	}
-	if draftLive {
-		state.inHeader = settings.ShowDraft
-	}
-	if hidden {
-		state.tooltip = "Show overlay"
-	}
+	state := overlayButtonState{enabled: true, draft: draftLive}
 	if shortcut != "" {
-		state.tooltip += "  " + overlayShortcutText(shortcut)
+		state.shortcut = overlayShortcutText(shortcut)
 	}
 	return state
 }

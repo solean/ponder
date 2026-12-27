@@ -16,10 +16,13 @@ type activationPolicyInputs struct {
 	// overlayAttached holds while the game overlay is bound to Arena, which
 	// needs the accessory policy to float over Arena's fullscreen Space.
 	overlayAttached bool
+	// overlayHidden holds once the user has hidden the overlay, which brings
+	// the Dock icon back even though the overlay stays attached.
+	overlayHidden bool
 }
 
 func (in activationPolicyInputs) accessory() bool {
-	return in.hiddenAtLogin || in.overlayAttached
+	return in.hiddenAtLogin || (in.overlayAttached && !in.overlayHidden)
 }
 
 // activationPolicyArbiter owns the app's activation policy. Callers report
@@ -66,6 +69,12 @@ func (p *activationPolicyArbiter) mainWindowShown() {
 // inline.
 func (p *activationPolicyArbiter) setOverlayAttached(attached bool) {
 	p.update(func(in *activationPolicyInputs) { in.overlayAttached = attached })
+}
+
+// setOverlayHidden records whether the user has hidden the overlay. Call it
+// before the overlay comes back and after it has gone.
+func (p *activationPolicyArbiter) setOverlayHidden(hidden bool) {
+	p.update(func(in *activationPolicyInputs) { in.overlayHidden = hidden })
 }
 
 // update changes the inputs and applies the resulting policy in one

@@ -14,6 +14,8 @@ bool ponderOverlayAttach(
 );
 bool ponderOverlaySync(void);
 void ponderOverlayDetach(void *window);
+// Fades the overlay out or in and switches the button with it.
+void ponderOverlaySetHidden(bool hidden);
 bool ponderOverlayPointerPosition(void *window, double *x, double *y);
 
 #endif

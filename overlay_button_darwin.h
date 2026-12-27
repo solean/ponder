@@ -10,16 +10,15 @@
 void ponderOverlaySetButton(
     const char *targetBundleID,
     bool enabled,
-    bool overlayHidden,
     bool draft,
-    bool inHeader,
-    const char *tooltip
+    const char *shortcut
 );
 
 #ifdef __OBJC__
 #import <Cocoa/Cocoa.h>
 
-void ponderOverlayButtonConfigure(bool overlayHidden, bool draft, bool inHeader, NSString *tooltip);
+void ponderOverlayButtonConfigure(bool overlayHidden, bool draft, NSString *shortcut);
+void ponderOverlayButtonSetOverlayHidden(bool hidden);
 void ponderOverlayButtonPlace(NSRect gameFrame, CGWindowLevel level);
 void ponderOverlayButtonOrderOut(void);
 #endif

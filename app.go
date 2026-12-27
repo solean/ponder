@@ -568,6 +568,13 @@ func (a *App) overlayHiddenChanged(hidden bool) {
 		state = "hidden"
 	}
 	log.Printf("overlay %s by user", state)
+	application.InvokeSync(func() {
+		// Read again: a later toggle may have got here first.
+		a.mu.RLock()
+		hidden := a.overlayHidden
+		a.mu.RUnlock()
+		setNativeOverlayHidden(hidden)
+	})
 	a.syncOverlayMenuItem(hidden)
 	a.wakeOverlayMonitor()
 }
@@ -582,7 +589,8 @@ func (a *App) wakeOverlayMonitor() {
 type overlayWindowStep int
 
 const (
-	// overlayWindowDetach: nothing to show, or the user hid the overlay.
+	// overlayWindowDetach: nothing to show, or the user hid an overlay that
+	// cannot hide in place.
 	overlayWindowDetach overlayWindowStep = iota
 	// overlayWindowKeep: leave the attached window as it is.
 	overlayWindowKeep
@@ -622,6 +630,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 
 		attached := false
 		visible := false
+		wasHidden := false
 		hadReadError := false
 		var previousDraft *model.LiveDraft
 		matchLive, arenaFrontmost := false, false
@@ -633,7 +642,8 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 				return
 			}
 			visible = next
-			// Attaching reloads the page, which starts with no pointer.
+			// The page has no pointer after a reload, and an old one after a
+			// while off screen.
 			pointerFeed.reset()
 			if next {
 				a.overlayWindow.ExecJS(overlayShownScript)
@@ -649,8 +659,8 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 			log.Printf("overlay window detached")
 		}
 		// syncShortcut runs after every state refresh, whether or not the overlay
-		// is attached: hiding it detaches the window, and the shortcut has to
-		// bring it back. Only the tick asks for the frontmost app.
+		// is attached or hidden: the shortcut has to bring it back. Only the tick
+		// asks for the frontmost app.
 		syncShortcut := func(windowTick bool) {
 			if ctx.Err() != nil {
 				return // Wails releases every shortcut on quit.
@@ -664,18 +674,17 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 			a.overlayShortcut.sync(hasContent, arenaFrontmost)
 		}
 		// syncButton runs after syncShortcut, which settles the shortcut named in
-		// the tooltip. An attached overlay window places the button on every tick;
-		// while the overlay is hidden, nothing else would follow the game window.
+		// the tooltip. The attached overlay window keeps the button in place.
 		var button overlayButtonState
-		syncButton := func(windowTick bool) {
+		syncButton := func() {
 			if ctx.Err() != nil {
 				return
 			}
 			a.mu.RLock()
-			hidden, shortcut := a.overlayHidden, a.overlayShortcutLabel
+			shortcut := a.overlayShortcutLabel
 			a.mu.RUnlock()
-			next := overlayButtonStateFor(overlaySettings(), matchLive, previousDraft != nil, hidden, shortcut)
-			if next == button && !(windowTick && next.enabled && !attached) {
+			next := overlayButtonStateFor(overlaySettings(), matchLive, previousDraft != nil, shortcut)
+			if next == button {
 				return
 			}
 			button = next
@@ -686,7 +695,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 		updateState := func(windowTick bool) {
 			defer func() {
 				syncShortcut(windowTick)
-				syncButton(windowTick)
+				syncButton()
 			}()
 			now := time.Now()
 			_, isLive, err := store.GetLiveMatchID(ctx)
@@ -717,7 +726,10 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlayS
 			hidden := a.overlayHidden
 			a.mu.RUnlock()
 
-			switch overlayWindowStepFor(isLive, hidden, attached, windowTick) {
+			// Showing or hiding changes the window, so it counts as a tick.
+			checkWindow := windowTick || hidden != wasHidden
+			wasHidden = hidden
+			switch overlayWindowStepFor(isLive, hidden && !overlayHidesInPlace, attached, checkWindow) {
 			case overlayWindowDetach:
 				detach()
 				return

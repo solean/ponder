@@ -1,26 +1,27 @@
+#import <QuartzCore/QuartzCore.h>
 #import "_cgo_export.h"
 #import "overlay_button_darwin.h"
 
 // The show/hide button is the one part of the overlay that takes clicks. The
-// overlay window lets every click through and is gone while the overlay is
+// overlay window lets every click through and is off screen while the overlay is
 // hidden, so the button lives in its own window, exactly as large as the
 // button. That window is a non-activating panel: a click must leave Arena
 // frontmost, or the overlay would vanish with the focus change.
 //
 // Everything here runs on the main thread.
 
-// While the overlay shows, the button sits in the space the overlay page
-// leaves at the start of a panel header (.has-corner-button in styles.css).
-static const CGFloat ponderHeaderButtonSize = 32;
-static const CGFloat ponderHeaderButtonLeft = 9;
-static const CGFloat ponderHeaderButtonTop = 11;
-// Otherwise it is a tile of its own, flush with the corner.
-static const CGFloat ponderTileSize = 44;
+// The button sits in the space the overlay page leaves at the start of a panel
+// header (.has-corner-button in styles.css). It stays exactly there while the
+// overlay is hidden, so a second click undoes the first.
+static const CGFloat ponderButtonSize = 32;
+static const CGFloat ponderButtonLeft = 9;
+static const CGFloat ponderButtonTop = 11;
 // Arena's top navigation on the draft screen; .overlay-panel-draft in
 // styles.css starts at the same height.
 static const CGFloat ponderDraftTop = 0.0675;
 static const CGFloat ponderTooltipGap = 8;
 static const NSTimeInterval ponderTooltipDelay = 0.3;
+static const NSTimeInterval ponderButtonFade = 0.16; // As long as the overlay takes to appear.
 
 static NSPanel *ponderButtonPanel = nil;
 static NSPanel *ponderTooltipPanel = nil;
@@ -92,9 +93,8 @@ static NSPanel *ponderMakePanel(NSView *content) {
 
 @interface PonderOverlayButton : NSButton
 @property(nonatomic) BOOL overlayHidden;
-@property(nonatomic) BOOL inHeader;
 @property(nonatomic) BOOL hovered;
-@property(nonatomic, copy) NSString *tooltipText;
+@property(nonatomic, copy) NSString *shortcut;
 @end
 
 @implementation PonderOverlayButton
@@ -102,6 +102,8 @@ static NSPanel *ponderMakePanel(NSView *content) {
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self != nil) {
+        self.wantsLayer = YES;
+        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         self.bordered = NO;
         self.title = @"";
         self.target = self;
@@ -125,21 +127,42 @@ static NSPanel *ponderMakePanel(NSView *content) {
 }
 
 - (void)clicked:(id)sender {
-    // Both states share the corner, so the second half of a double-click would
-    // undo the first.
-    NSEvent *event = NSApp.currentEvent;
-    if (event.type == NSEventTypeLeftMouseUp && event.clickCount > 1) {
-        return;
-    }
     [self hideTooltip];
     ponderOverlayButtonDidClick(!self.overlayHidden);
 }
 
 - (void)setHovered:(BOOL)hovered {
-    _hovered = hovered;
-    // The tile is dimmed at rest so it stays out of the way of the game.
-    self.alphaValue = self.overlayHidden && !hovered ? 0.72 : 1;
+    if (_hovered != hovered) {
+        _hovered = hovered;
+        [self lookChanged];
+    }
+}
+
+- (void)setOverlayHidden:(BOOL)overlayHidden {
+    if (_overlayHidden != overlayHidden) {
+        _overlayHidden = overlayHidden;
+        [self hideTooltip];
+        [self lookChanged];
+    }
+}
+
+- (NSString *)actionTitle {
+    return self.overlayHidden ? @"Show overlay" : @"Hide overlay";
+}
+
+// Dissolves to the new icon and highlight.
+- (void)lookChanged {
+    CATransition *dissolve = [CATransition animation];
+    dissolve.type = kCATransitionFade;
+    dissolve.duration = ponderButtonFade;
+    [self.layer addAnimation:dissolve forKey:kCATransition];
     self.needsDisplay = YES;
+    // The orbs are dimmed at rest so they stay out of the way of the game.
+    CGFloat alpha = self.overlayHidden && !self.hovered ? 0.72 : 1;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = ponderButtonFade;
+        self.animator.alphaValue = alpha;
+    } completionHandler:nil];
 }
 
 - (void)mouseEntered:(NSEvent *)event {
@@ -153,7 +176,7 @@ static NSPanel *ponderMakePanel(NSView *content) {
 }
 
 - (void)showTooltip {
-    if (!self.window.visible || self.tooltipText.length == 0) {
+    if (!self.window.visible) {
         return;
     }
     if (ponderTooltipPanel == nil) {
@@ -161,7 +184,9 @@ static NSPanel *ponderMakePanel(NSView *content) {
         ponderTooltipPanel.ignoresMouseEvents = YES;
     }
     PonderTooltipView *view = (PonderTooltipView *)ponderTooltipPanel.contentView;
-    view.text = self.tooltipText;
+    view.text = self.shortcut.length == 0
+        ? self.actionTitle
+        : [NSString stringWithFormat:@"%@  %@", self.actionTitle, self.shortcut];
     NSSize size = view.fittingSize;
     NSRect button = self.window.frame;
     [ponderTooltipPanel setFrame:NSMakeRect(
@@ -183,33 +208,13 @@ static NSPanel *ponderMakePanel(NSView *content) {
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect bounds = self.bounds;
     BOOL lit = self.hovered || self.highlighted;
-    if (self.inHeader && !self.overlayHidden) {
-        NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
-                                                            xRadius:6
-                                                            yRadius:6];
-        [ponderColor(lit ? 0x3a3c40 : 0x202226, 1) setFill];
-        [box fill];
-        [ponderColor(0xffffff, 0.16) setStroke];
-        [box stroke];
-    } else {
-        // Only the corner facing the game is rounded, like the panels.
-        CGFloat right = NSMaxX(bounds) - 0.5, bottom = NSMaxY(bounds) - 0.5, radius = 10;
-        NSBezierPath *tile = [NSBezierPath bezierPath];
-        [tile moveToPoint:NSMakePoint(-1, -1)];
-        [tile lineToPoint:NSMakePoint(right, -1)];
-        [tile lineToPoint:NSMakePoint(right, bottom - radius)];
-        [tile appendBezierPathWithArcFromPoint:NSMakePoint(right, bottom)
-                                       toPoint:NSMakePoint(right - radius, bottom)
-                                        radius:radius];
-        [tile lineToPoint:NSMakePoint(-1, bottom)];
-        [tile closePath];
-        [ponderColor(lit ? 0x1c1f25 : 0x080a0e, 0.92) setFill];
-        [tile fill];
-        [ponderColor(0xffffff, 0.2) setStroke];
-        [tile stroke];
-        [ponderColor(0xf0a45b, 0.66) setFill];
-        NSRectFillUsingOperation(NSMakeRect(0, 0, right, 1), NSCompositingOperationSourceOver);
-    }
+    NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
+                                                        xRadius:6
+                                                        yRadius:6];
+    [ponderColor(lit ? 0x3a3c40 : 0x202226, 1) setFill];
+    [box fill];
+    [ponderColor(0xffffff, 0.16) setStroke];
+    [box stroke];
 
     CGFloat x = NSMidX(bounds), y = NSMidY(bounds);
     if (self.overlayHidden) {
@@ -259,36 +264,32 @@ static CGFloat ponderTitleBarHeight(NSRect gameFrame) {
 }
 
 static NSRect ponderButtonFrame(NSRect gameFrame) {
-    PonderOverlayButton *button = ponderButton();
-    CGFloat titleBar = ponderTitleBarHeight(gameFrame);
     CGFloat top = ponderButtonDraft ? round(NSHeight(gameFrame) * ponderDraftTop) : 0;
-    CGFloat left = 0, size = ponderTileSize;
-    if (button.inHeader && !button.overlayHidden) {
-        left = ponderHeaderButtonLeft;
-        size = ponderHeaderButtonSize;
-        top += ponderHeaderButtonTop;
-    }
-    top = MAX(top, titleBar);
-    return NSMakeRect(NSMinX(gameFrame) + left, NSMaxY(gameFrame) - top - size, size, size);
+    top = MAX(top + ponderButtonTop, ponderTitleBarHeight(gameFrame));
+    return NSMakeRect(
+        NSMinX(gameFrame) + ponderButtonLeft,
+        NSMaxY(gameFrame) - top - ponderButtonSize,
+        ponderButtonSize,
+        ponderButtonSize);
 }
 
-void ponderOverlayButtonConfigure(bool overlayHidden, bool draft, bool inHeader, NSString *tooltip) {
+void ponderOverlayButtonConfigure(bool overlayHidden, bool draft, NSString *shortcut) {
     if (ponderButtonPanel == nil) {
         ponderButtonPanel = ponderMakePanel(
-            [[PonderOverlayButton alloc] initWithFrame:NSMakeRect(0, 0, ponderTileSize, ponderTileSize)]);
+            [[PonderOverlayButton alloc] initWithFrame:NSMakeRect(0, 0, ponderButtonSize, ponderButtonSize)]);
         // Not redundant: a see-through window left at the default takes clicks
         // only where its pixels are opaque enough. Once set, all of it does.
         ponderButtonPanel.ignoresMouseEvents = NO;
     }
-    PonderOverlayButton *button = ponderButton();
-    if (button.overlayHidden != overlayHidden) {
-        [button hideTooltip];
-    }
     ponderButtonDraft = draft;
-    button.overlayHidden = overlayHidden;
-    button.inHeader = inHeader;
-    button.tooltipText = tooltip;
-    button.accessibilityLabel = overlayHidden ? @"Show overlay" : @"Hide overlay";
+    ponderButton().shortcut = shortcut;
+    ponderOverlayButtonSetOverlayHidden(overlayHidden);
+}
+
+void ponderOverlayButtonSetOverlayHidden(bool hidden) {
+    PonderOverlayButton *button = ponderButton();
+    button.overlayHidden = hidden;
+    button.accessibilityLabel = button.actionTitle;
 }
 
 void ponderOverlayButtonPlace(NSRect gameFrame, CGWindowLevel level) {

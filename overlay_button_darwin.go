@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -fobjc-arc
-#cgo LDFLAGS: -framework Cocoa
+#cgo LDFLAGS: -framework Cocoa -framework QuartzCore
 #include <stdlib.h>
 #include "overlay_button_darwin.h"
 */
@@ -22,17 +22,15 @@ const overlayButtonSupported = true
 // overlay, the button is only on screen while the target app is frontmost, and
 // follows focus changes natively.
 func renderOverlayButton(targetBundleID string, s overlayButtonState) {
-	cBundleID, cTooltip := C.CString(targetBundleID), C.CString(s.tooltip)
+	cBundleID, cShortcut := C.CString(targetBundleID), C.CString(s.shortcut)
 	defer C.free(unsafe.Pointer(cBundleID))
-	defer C.free(unsafe.Pointer(cTooltip))
+	defer C.free(unsafe.Pointer(cShortcut))
 	application.InvokeSync(func() {
 		C.ponderOverlaySetButton(
 			cBundleID,
 			C.bool(s.enabled),
-			C.bool(s.overlayHidden),
 			C.bool(s.draft),
-			C.bool(s.inHeader),
-			cTooltip,
+			cShortcut,
 		)
 	})
 }

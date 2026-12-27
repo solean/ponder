@@ -113,12 +113,12 @@ The overlay only appears while Arena is the frontmost app and a match or draft
 is in progress. Apart from the button in its top-left corner, it never captures
 clicks or scrolling, so everything passes through to Arena.
 
-Click that button to hide the overlay. Ponder's orbs stay in the corner; click
-them to bring it back. You can also press **⌘⇧O** in Arena while the overlay is
-available (the rest of the time, Ponder leaves that shortcut to other apps), or
-use the **Game Overlay** switch in the menu bar. Hiding lasts until you show the
-overlay again or restart Ponder. You can change the
-shortcut, panel size, opacity, and card previews under **Settings → Overlay**.
+Click that button to hide the overlay. It turns into Ponder's orbs; click again
+in the same spot to bring the overlay back. You can also press **⌘⇧O** in Arena
+while the overlay is available (the rest of the time, Ponder leaves that shortcut
+to other apps), or use the **Game Overlay** switch in the menu bar. Hiding lasts
+until you show the overlay again or restart Ponder. You can change the shortcut,
+panel size, opacity, and card previews under **Settings → Overlay**.
 
 ## 17Lands draft ratings
 

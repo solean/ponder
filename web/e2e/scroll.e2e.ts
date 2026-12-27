@@ -78,7 +78,9 @@ test("Back returns to the same rows of the match table", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/matches");
   await expect(page.getByText("14 matches • 9-5 (64%)")).toBeVisible();
-  const table = await wheelTo(page, MATCH_TABLE, 200);
+  // Far enough to show the row clicked below. Playwright would otherwise scroll
+  // to it, and change the position to return to.
+  const table = await wheelTo(page, MATCH_TABLE, 450);
   const row = page.getByRole("table").getByRole("link", { name: /^(Save|Unsave) match.*Foxglove/ });
   // Relative to the table, which slides in when the app first loads.
   const rowTop = () =>
@@ -86,6 +88,7 @@ test("Back returns to the same rows of the match table", async ({ page }) => {
       const top = element.closest(selector)!.getBoundingClientRect().top;
       return Math.round(element.getBoundingClientRect().top - top);
     }, MATCH_TABLE);
+  await expect(row).toBeInViewport({ ratio: 1 });
   const before = await rowTop();
 
   await row.getByText("Foxglove").click();

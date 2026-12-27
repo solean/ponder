@@ -99,3 +99,8 @@ type CardPrices struct {
 	EURFoil   string `json:"eurFoil,omitempty"`
 	Tix       string `json:"tix,omitempty"`
 }
+
+// FaceDownCardID is the card id Arena reports for a face-down card you can't
+// look at, such as your own card exiled face down by the opponent. Its object
+// also has isFacedown set. It is not a card in Arena's database.
+const FaceDownCardID int64 = 3

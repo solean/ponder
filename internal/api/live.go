@@ -11,6 +11,9 @@ import (
 	"github.com/solean/ponder/internal/model"
 )
 
+// projectLiveDeck adds remaining-library counts to a decklist and totals them.
+// Face-down cards outside the library lower only the total, because nothing
+// says which card they are. The per-card counts can then add up to more.
 func projectLiveDeck(
 	cards []model.DeckCardRow,
 	knownOutsideLibrary map[int64]int64,
@@ -49,6 +52,7 @@ func projectLiveDeck(
 	if !stateAvailable || deckTotal == 0 {
 		return deck, deckTotal, nil
 	}
+	libraryCount = max(int64(0), libraryCount-knownOutsideLibrary[model.FaceDownCardID])
 	return deck, deckTotal, &libraryCount
 }
 

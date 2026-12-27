@@ -112,6 +112,51 @@ test.describe("replay", () => {
   });
 });
 
+test("an attachment label stays on its card at any size", async ({ page }) => {
+  // No seeded card attaches to another, so add it to the final frame of game 1.
+  await page.route("**/api/matches/12/replay", async (route) => {
+    const response = await route.fetch();
+    const replay = await response.json();
+    const frame = replay.frames.filter((entry: { gameNumber: number }) => entry.gameNumber === 1).at(-1);
+    const idOf = (name: string) =>
+      frame.objects
+        .map((index: number) => replay.objects[index])
+        .find((object: { cardName: string; zoneType: string }) => object.cardName === name && object.zoneType === "battlefield")
+        .instanceId;
+    const annotations = [
+      { type: ["AnnotationType_Attachment"], affectorId: idOf("Mountain"), affectedIds: [idOf("Ember Duelist")] },
+    ];
+    frame.annotationsJson = JSON.stringify({ annotations });
+    await route.fulfill({ response, json: replay });
+  });
+  await page.goto("/matches/12");
+
+  const labels = page.locator(".match-replay-relationship-pill");
+  const measure = () =>
+    labels.evaluateAll((pills) =>
+      pills.map((pill) => {
+        const card = pill.closest(".match-replay-object")!.getBoundingClientRect();
+        const text = pill.querySelector(".match-replay-relationship-copy")!.getBoundingClientRect();
+        const box = pill.getBoundingClientRect();
+        return {
+          iconOnly: text.width <= 1,
+          onCard: Math.min(box.left, text.left) >= card.left && Math.max(box.right, text.right) <= card.right,
+        };
+      }),
+    );
+  for (const [width, height, iconOnly] of [
+    [1024, 700, true],
+    [1900, 1600, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(labels).toHaveCount(2);
+    await expect.poll(async () => (await measure()).every((label) => label.onCard)).toBe(true);
+    // The creature is the larger of the two cards.
+    await expect.poll(async () => (await measure()).some((label) => !label.iconOnly)).toBe(!iconOnly);
+  }
+  await expect(page.getByTitle("Attached to Ember Duelist", { exact: true })).toHaveCount(1);
+});
+
 test("a match without frames falls back to first sightings", async ({ page }) => {
   await page.goto("/matches/1");
   await expect(page.getByText("Game 1 · First-sighting fallback")).toBeVisible();

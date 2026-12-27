@@ -21,8 +21,16 @@ import (
 // zstd-compressed JSON blob per match once the match completes. Consecutive
 // frames are nearly identical, so whole-match compression reclaims an order
 // of magnitude of space compared to the row form.
-
-const replayArchiveSchemaVersion = 1
+//
+// Version 1 archives list every object in full in every frame. Version 2 lists
+// each distinct object state once and frames refer to it by position, so a
+// load decodes far less. New archives are version 2, and maintenance converts
+// the rest (see replay_archive_convert.go). Reading version 1 has to keep
+// working: a database may still hold some, and so may a restored backup.
+const (
+	replayArchiveVersionFullFrames    = 1
+	replayArchiveVersionSharedObjects = 2
+)
 
 // staleness cutoff for matches that never received an end-of-match event;
 // their replay rows are still safe to compact because reads merge the
@@ -30,32 +38,41 @@ const replayArchiveSchemaVersion = 1
 const replayArchiveStaleMatchAge = 48 * time.Hour
 
 type replayArchivePayload struct {
-	SchemaVersion int64                `json:"schemaVersion"`
-	Frames        []replayArchiveFrame `json:"frames"`
+	SchemaVersion int64 `json:"schemaVersion"`
+	// Objects holds the distinct object states ObjectRefs point into. Version 1
+	// has none.
+	Objects []replayArchiveObject `json:"objects,omitempty"`
+	Frames  []replayArchiveFrame  `json:"frames"`
 }
 
 type replayArchiveFrame struct {
-	ID                   int64                 `json:"id"`
-	GameNumber           *int64                `json:"gameNumber,omitempty"`
-	GameStateID          *int64                `json:"gameStateId,omitempty"`
-	PrevGameStateID      *int64                `json:"prevGameStateId,omitempty"`
-	GameStateType        string                `json:"gameStateType,omitempty"`
-	GameStage            string                `json:"gameStage,omitempty"`
-	TurnNumber           *int64                `json:"turnNumber,omitempty"`
-	Phase                string                `json:"phase,omitempty"`
-	PlayerLifeTotalsJSON string                `json:"playerLifeTotalsJson,omitempty"`
-	WinningPlayerSide    string                `json:"winningPlayerSide,omitempty"`
-	WinReason            string                `json:"winReason,omitempty"`
-	Source               string                `json:"source,omitempty"`
-	RecordedAt           string                `json:"recordedAt,omitempty"`
-	ActionsJSON          string                `json:"actionsJson,omitempty"`
-	AnnotationsJSON      string                `json:"annotationsJson,omitempty"`
-	CreatedAt            string                `json:"createdAt,omitempty"`
-	Objects              []replayArchiveObject `json:"objects,omitempty"`
+	ID                   int64  `json:"id"`
+	GameNumber           *int64 `json:"gameNumber,omitempty"`
+	GameStateID          *int64 `json:"gameStateId,omitempty"`
+	PrevGameStateID      *int64 `json:"prevGameStateId,omitempty"`
+	GameStateType        string `json:"gameStateType,omitempty"`
+	GameStage            string `json:"gameStage,omitempty"`
+	TurnNumber           *int64 `json:"turnNumber,omitempty"`
+	Phase                string `json:"phase,omitempty"`
+	PlayerLifeTotalsJSON string `json:"playerLifeTotalsJson,omitempty"`
+	WinningPlayerSide    string `json:"winningPlayerSide,omitempty"`
+	WinReason            string `json:"winReason,omitempty"`
+	Source               string `json:"source,omitempty"`
+	RecordedAt           string `json:"recordedAt,omitempty"`
+	ActionsJSON          string `json:"actionsJson,omitempty"`
+	AnnotationsJSON      string `json:"annotationsJson,omitempty"`
+	CreatedAt            string `json:"createdAt,omitempty"`
+	// Objects is how version 1 stores a frame's objects, and ObjectRefs how
+	// version 2 does: indexes into replayArchivePayload.Objects, in the same
+	// order.
+	Objects    []replayArchiveObject `json:"objects,omitempty"`
+	ObjectRefs []int                 `json:"objectRefs,omitempty"`
 }
 
 type replayArchiveObject struct {
-	ID                   int64  `json:"id"`
+	// ID is the row id version 1 stored. Nothing reads it, and it differs in
+	// every frame, so it is cleared on load and never written.
+	ID                   int64  `json:"id,omitempty"`
 	InstanceID           int64  `json:"instanceId"`
 	CardID               int64  `json:"cardId"`
 	OwnerSeatID          *int64 `json:"ownerSeatId,omitempty"`
@@ -90,7 +107,12 @@ func getZstdEncoder() *zstd.Encoder {
 	zstdEncoderOnce.Do(func() {
 		// Archives are written once per completed match, so encode speed is
 		// irrelevant; best level measured ~30% smaller than BetterCompression.
-		enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+		// One encoder, because the library keeps each one's tables (about 50 MB
+		// at this level) for good and would otherwise make one per CPU.
+		enc, err := zstd.NewWriter(nil,
+			zstd.WithEncoderLevel(zstd.SpeedBestCompression),
+			zstd.WithEncoderConcurrency(1),
+		)
 		if err != nil {
 			panic(fmt.Sprintf("init zstd encoder: %v", err))
 		}
@@ -101,7 +123,10 @@ func getZstdEncoder() *zstd.Encoder {
 
 func getZstdDecoder() *zstd.Decoder {
 	zstdDecoderOnce.Do(func() {
-		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(0))
+		// One decoder, because each keeps the last replay it decompressed in
+		// memory. Decompressing is a small part of a load, so loads that
+		// overlap barely wait.
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
 		if err != nil {
 			panic(fmt.Sprintf("init zstd decoder: %v", err))
 		}
@@ -154,15 +179,10 @@ func (s *Store) archiveMatchReplayRows(ctx context.Context, q querier, matchID i
 	}
 	frames = mergeReplayArchiveFrames(existing, frames)
 
-	payload := replayArchivePayload{
-		SchemaVersion: replayArchiveSchemaVersion,
-		Frames:        frames,
-	}
-	raw, err := json.Marshal(payload)
+	compressed, err := encodeReplayArchive(frames)
 	if err != nil {
-		return false, fmt.Errorf("marshal replay archive payload: %w", err)
+		return false, err
 	}
-	compressed := getZstdEncoder().EncodeAll(raw, nil)
 
 	objectCount := int64(0)
 	for i := range frames {
@@ -180,7 +200,7 @@ func (s *Store) archiveMatchReplayRows(ctx context.Context, q querier, matchID i
 			object_count = excluded.object_count,
 			payload_zstd = excluded.payload_zstd,
 			updated_at = excluded.updated_at
-	`, matchID, replayArchiveSchemaVersion, int64(len(frames)), objectCount, compressed, now, now); err != nil {
+	`, matchID, replayArchiveVersionSharedObjects, int64(len(frames)), objectCount, compressed, now, now); err != nil {
 		return false, fmt.Errorf("upsert match replay archive: %w", err)
 	}
 
@@ -271,7 +291,6 @@ func loadReplayArchiveRowFrames(ctx context.Context, q querier, matchID int64) (
 
 	objectRows, err := q.QueryContext(ctx, `
 		SELECT
-			o.id,
 			o.frame_id,
 			o.instance_id,
 			o.card_id,
@@ -324,7 +343,6 @@ func loadReplayArchiveRowFrames(ctx context.Context, q querier, matchID int64) (
 			isToken              int64
 		)
 		if err := objectRows.Scan(
-			&obj.ID,
 			&frameID,
 			&obj.InstanceID,
 			&obj.CardID,
@@ -372,28 +390,140 @@ func loadReplayArchiveRowFrames(ctx context.Context, q querier, matchID int64) (
 	return frames, nil
 }
 
+// loadReplayArchivePayload returns a match's archived frames with their
+// objects in full, whichever version they were stored in. Each frame has its
+// own copies, so callers may change them.
 func loadReplayArchivePayload(ctx context.Context, q querier, matchID int64) ([]replayArchiveFrame, bool, error) {
+	payload, found, err := loadReplayArchive(ctx, q, matchID)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	return payload.expandedFrames(), true, nil
+}
+
+func loadReplayArchive(ctx context.Context, q querier, matchID int64) (replayArchivePayload, bool, error) {
 	var compressed []byte
 	err := q.QueryRowContext(ctx, `
 		SELECT payload_zstd FROM match_replay_archives WHERE match_id = ?
 	`, matchID).Scan(&compressed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
+		return replayArchivePayload{}, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("load match replay archive: %w", err)
+		return replayArchivePayload{}, false, fmt.Errorf("load match replay archive: %w", err)
+	}
+	payload, err := decodeReplayArchive(compressed)
+	if err != nil {
+		return replayArchivePayload{}, false, err
+	}
+	return payload, true, nil
+}
+
+// encodeReplayArchive writes frames in the newest format, storing each
+// distinct object state once.
+func encodeReplayArchive(frames []replayArchiveFrame) ([]byte, error) {
+	payload := replayArchivePayload{
+		SchemaVersion: replayArchiveVersionSharedObjects,
+		Frames:        make([]replayArchiveFrame, len(frames)),
+	}
+	// Keyed on the stored form, so objects are shared only when every field
+	// that gets stored is equal.
+	indexByObject := make(map[string]int)
+	for i, frame := range frames {
+		objects := frame.Objects
+		frame.Objects = nil
+		if len(objects) > 0 {
+			frame.ObjectRefs = make([]int, 0, len(objects))
+		}
+		for _, object := range objects {
+			object.ID = 0
+			key, err := json.Marshal(object)
+			if err != nil {
+				return nil, fmt.Errorf("marshal replay archive object: %w", err)
+			}
+			index, seen := indexByObject[string(key)]
+			if !seen {
+				index = len(payload.Objects)
+				indexByObject[string(key)] = index
+				payload.Objects = append(payload.Objects, object)
+			}
+			frame.ObjectRefs = append(frame.ObjectRefs, index)
+		}
+		payload.Frames[i] = frame
 	}
 
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshal replay archive payload: %w", err)
+	}
+	return getZstdEncoder().EncodeAll(raw, nil), nil
+}
+
+func decodeReplayArchive(compressed []byte) (replayArchivePayload, error) {
 	raw, err := getZstdDecoder().DecodeAll(compressed, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("decompress match replay archive: %w", err)
+		return replayArchivePayload{}, fmt.Errorf("decompress match replay archive: %w", err)
 	}
-
 	var payload replayArchivePayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, false, fmt.Errorf("decode match replay archive: %w", err)
+		return replayArchivePayload{}, fmt.Errorf("decode match replay archive: %w", err)
 	}
-	return payload.Frames, true, nil
+	if err := payload.validate(); err != nil {
+		return replayArchivePayload{}, fmt.Errorf("decode match replay archive: %w", err)
+	}
+	return payload, nil
+}
+
+func (p *replayArchivePayload) validate() error {
+	switch p.SchemaVersion {
+	case replayArchiveVersionFullFrames:
+		return nil
+	case replayArchiveVersionSharedObjects:
+		for i := range p.Frames {
+			for _, ref := range p.Frames[i].ObjectRefs {
+				if ref < 0 || ref >= len(p.Objects) {
+					return fmt.Errorf("frame %d refers to object %d of %d", i, ref, len(p.Objects))
+				}
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown archive version %d", p.SchemaVersion)
+	}
+}
+
+func (p *replayArchivePayload) objectCount(frame *replayArchiveFrame) int {
+	if p.SchemaVersion == replayArchiveVersionFullFrames {
+		return len(frame.Objects)
+	}
+	return len(frame.ObjectRefs)
+}
+
+// object returns a frame's nth object. Frames share it in version 2, so it
+// must not be changed.
+func (p *replayArchivePayload) object(frame *replayArchiveFrame, n int) *replayArchiveObject {
+	if p.SchemaVersion == replayArchiveVersionFullFrames {
+		return &frame.Objects[n]
+	}
+	return &p.Objects[frame.ObjectRefs[n]]
+}
+
+func (p *replayArchivePayload) expandedFrames() []replayArchiveFrame {
+	frames := make([]replayArchiveFrame, len(p.Frames))
+	for i := range p.Frames {
+		src := &p.Frames[i]
+		frame := *src
+		frame.Objects, frame.ObjectRefs = nil, nil
+		if count := p.objectCount(src); count > 0 {
+			frame.Objects = make([]replayArchiveObject, count)
+			for j := range frame.Objects {
+				frame.Objects[j] = *p.object(src, j)
+				frame.Objects[j].ID = 0
+			}
+		}
+		frames[i] = frame
+	}
+	return frames
 }
 
 func replayArchiveFrameKey(gameNumber, gameStateID *int64) string {
@@ -463,11 +593,11 @@ func sortReplayArchiveFrames(frames []replayArchiveFrame) {
 // match's archive blob, recomputing the fields ListMatchReplayFrames derives
 // in SQL for live rows (card names, player side, life totals).
 func (s *Store) loadArchivedMatchReplayFrames(ctx context.Context, matchID int64) ([]model.MatchReplayFrameRow, error) {
-	archived, found, err := loadReplayArchivePayload(ctx, s.db, matchID)
+	archive, found, err := loadReplayArchive(ctx, s.db, matchID)
 	if err != nil {
 		return nil, err
 	}
-	if !found || len(archived) == 0 {
+	if !found || len(archive.Frames) == 0 {
 		return nil, nil
 	}
 
@@ -479,9 +609,12 @@ func (s *Store) loadArchivedMatchReplayFrames(ctx context.Context, matchID int64
 	selfSeatID := replayPtrFromNullInt64(playerSeatID)
 
 	cardIDSet := make(map[int64]bool)
-	for i := range archived {
-		for j := range archived[i].Objects {
-			cardIDSet[archived[i].Objects[j].CardID] = true
+	for i := range archive.Objects {
+		cardIDSet[archive.Objects[i].CardID] = true
+	}
+	for i := range archive.Frames {
+		for j := range archive.Frames[i].Objects {
+			cardIDSet[archive.Frames[i].Objects[j].CardID] = true
 		}
 	}
 	cardIDs := make([]int64, 0, len(cardIDSet))
@@ -493,9 +626,9 @@ func (s *Store) loadArchivedMatchReplayFrames(ctx context.Context, matchID int64
 		return nil, err
 	}
 
-	frames := make([]model.MatchReplayFrameRow, 0, len(archived))
-	for i := range archived {
-		src := &archived[i]
+	frames := make([]model.MatchReplayFrameRow, 0, len(archive.Frames))
+	for i := range archive.Frames {
+		src := &archive.Frames[i]
 		frame := model.MatchReplayFrameRow{
 			ID:                src.ID,
 			GameNumber:        src.GameNumber,
@@ -515,13 +648,13 @@ func (s *Store) loadArchivedMatchReplayFrames(ctx context.Context, matchID int64
 			parseReplayPlayerLifeTotalsJSON(src.PlayerLifeTotalsJSON),
 			selfSeatID,
 		)
-		if len(src.Objects) > 0 {
-			frame.Objects = make([]model.MatchReplayFrameObjectRow, 0, len(src.Objects))
+		objectCount := archive.objectCount(src)
+		if objectCount > 0 {
+			frame.Objects = make([]model.MatchReplayFrameObjectRow, 0, objectCount)
 		}
-		for j := range src.Objects {
-			obj := &src.Objects[j]
+		for j := range objectCount {
+			obj := archive.object(src, j)
 			frame.Objects = append(frame.Objects, model.MatchReplayFrameObjectRow{
-				ID:                   obj.ID,
 				FrameID:              src.ID,
 				InstanceID:           obj.InstanceID,
 				CardID:               obj.CardID,

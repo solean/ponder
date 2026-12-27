@@ -417,11 +417,14 @@ func runMaintenanceLoop(ctx context.Context, store *db.Store) {
 		case !ran:
 			delay = maintenanceRetryInterval
 		default:
-			if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
-				log.Printf("db maintenance: archived %d replays, recompressed %d archives, pruned %d raw events, refreshed %d analytics records, vacuumed %t",
-					result.ReplaysArchived, result.ArchivesRecompressed, result.RawEventsPruned, result.AnalyticsRefreshed, result.Vacuumed)
+			if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.ArchivesConverted > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
+				log.Printf("db maintenance: archived %d replays, recompressed %d archives, converted %d archives, pruned %d raw events, refreshed %d analytics records, vacuumed %t",
+					result.ReplaysArchived, result.ArchivesRecompressed, result.ArchivesConverted, result.RawEventsPruned, result.AnalyticsRefreshed, result.Vacuumed)
 			}
 			delay = maintenanceInterval
+			if result.Paused {
+				delay = maintenanceRetryInterval
+			}
 		}
 	}
 }

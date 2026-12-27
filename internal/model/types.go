@@ -97,7 +97,7 @@ type MatchReplayChangeRow struct {
 }
 
 type MatchReplayFrameObjectRow struct {
-	ID                   int64  `json:"-"` // Row identity; the web app keys on instanceId.
+	ID                   int64  `json:"-"` // Row identity, 0 for archived frames; the web app keys on instanceId.
 	FrameID              int64  `json:"-"`
 	InstanceID           int64  `json:"instanceId"`
 	CardID               int64  `json:"cardId"`

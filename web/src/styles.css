@@ -14853,6 +14853,33 @@ html.overlay-document .card-preview-popover {
   width: var(--match-replay-board-card-height);
 }
 
+/* Cards are sized to the board, so the relationship label adapts to the card:
+   below the width its text needs, only the link icon shows. The full text stays
+   in the card's tooltip and for screen readers. */
+.match-replay-game.is-board-first .match-replay-arena .match-replay-card-statusrow.has-relationship {
+  container-type: inline-size;
+  width: auto;
+}
+
+@container (max-width: 7rem) {
+  .match-replay-game.is-board-first .match-replay-arena .match-replay-relationship-pill {
+    display: inline-grid;
+    grid-template-columns: auto;
+    width: auto;
+    min-height: 0;
+    padding: 0.12rem;
+    border-radius: 999px;
+  }
+
+  .match-replay-game.is-board-first .match-replay-arena .match-replay-relationship-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* Identical lands and tokens: a tight pile with a count, not a fan. */
 .match-replay-game.is-board-first .match-replay-land-stack {
   --land-stack-peek: 3px;

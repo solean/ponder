@@ -37,6 +37,11 @@ func detachOverlayWindow(window application.Window) {
 	}
 }
 
+// Here the monitor hides the overlay by detaching it.
+const overlayHidesInPlace = false
+
+func setNativeOverlayHidden(bool) {}
+
 func overlayPointerPosition(window application.Window) (x, y float64, supported bool) {
 	return 0, 0, false
 }

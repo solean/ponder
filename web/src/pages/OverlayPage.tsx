@@ -360,7 +360,13 @@ function DraftPackPanel({ draft, hoveredCard, shortcut }: { draft: LiveDraft; ho
   );
 }
 
+/** The desktop app draws its show/hide button over the first panel's header. */
+function hasCornerButton() {
+  return new URLSearchParams(window.location.search).has("cornerButton");
+}
+
 export function OverlayPage() {
+  const cornerClass = hasCornerButton() ? " has-corner-button" : "";
   const hudRef = useRef<HTMLElement | null>(null);
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
   const settingsQuery = useQuery({
@@ -488,7 +494,7 @@ export function OverlayPage() {
 
   if (draft) {
     return (
-      <main className="overlay-hud" aria-label="Ponder draft overlay" ref={hudRef}>
+      <main className={`overlay-hud${cornerClass}`} aria-label="Ponder draft overlay" ref={hudRef}>
         {settings.showDraft && <DraftPackPanel key={draft.sessionId} draft={draft} hoveredCard={activePreview} shortcut={settings.shortcut} />}
         {settings.draftCardBadges && !draftQuery.isError &&
           <DraftCardBadges draft={draft} settings={settings} />}
@@ -510,7 +516,7 @@ export function OverlayPage() {
   const showMana = settings.showMana && !(live.mana?.landsKnown && live.mana.lands === 0);
 
   return (
-    <main className={`overlay-hud${showMana ? " has-mana-panel" : ""}`} aria-label="Ponder game overlay" ref={hudRef}>
+    <main className={`overlay-hud${cornerClass}${showMana ? " has-mana-panel" : ""}`} aria-label="Ponder game overlay" ref={hudRef}>
       {showMana && <OverlayManaPanel mana={live.mana} />}
       {settings.showDeck && <DeckPanel key={`${live.match.id}:${live.gameNumber}`} live={live} hoveredCard={activePreview} shortcut={settings.shortcut} />}
       {settings.showOpponent && <OpponentPanel live={live} hoveredCard={activePreview} />}

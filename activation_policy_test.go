@@ -35,6 +35,8 @@ func TestActivationPolicySequences(t *testing.T) {
 	shown := func(p *activationPolicyArbiter) { p.mainWindowShown() }
 	attach := func(p *activationPolicyArbiter) { p.setOverlayAttached(true) }
 	detach := func(p *activationPolicyArbiter) { p.setOverlayAttached(false) }
+	hide := func(p *activationPolicyArbiter) { p.setOverlayHidden(true) }
+	unhide := func(p *activationPolicyArbiter) { p.setOverlayHidden(false) }
 
 	tests := []struct {
 		name            string
@@ -58,6 +60,18 @@ func TestActivationPolicySequences(t *testing.T) {
 				// IXN-81: the overlay still needs accessory while attached.
 				{"window opened from menu bar", shown, true},
 				{"match ends", detach, false},
+			},
+		},
+		{
+			name: "hiding the overlay brings the Dock icon back",
+			steps: []step{
+				{"window shown", shown, false},
+				{"match starts", attach, true},
+				{"overlay hidden", hide, false},
+				{"overlay shown again", unhide, true},
+				{"overlay hidden again", hide, false},
+				{"match ends", detach, false},
+				{"next match starts still hidden", attach, false},
 			},
 		},
 		{

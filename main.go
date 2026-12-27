@@ -92,7 +92,7 @@ func main() {
 		Width:             1440,
 		Height:            900,
 		AlwaysOnTop:       true,
-		URL:               "/overlay",
+		URL:               overlayPageURL(),
 		DisableResize:     true,
 		Frameless:         true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -126,7 +126,7 @@ func main() {
 		event.Cancel()
 	})
 	overlayWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		desktop.hideOverlay()
+		desktop.setOverlayHidden(true)
 		event.Cancel()
 	})
 	// ExecJS only queues until the page announces the Wails runtime, so the

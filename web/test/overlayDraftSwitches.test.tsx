@@ -83,3 +83,11 @@ test("with both draft switches off, nothing is shown or fetched, even when the w
   expect(shown()).toEqual({ panel: false, badges: false });
   expect(fetchDraft).not.toHaveBeenCalled();
 });
+
+for (const [query, reserved] of [["?cornerButton=1", true], ["", false]] as const) {
+  test(`${reserved ? "leaves" : "does not leave"} room for the native corner button at /overlay${query}`, async () => {
+    dom.location.href = `http://localhost/overlay${query}`;
+    await render(true, false);
+    expect(document.querySelector(".overlay-hud.has-corner-button .overlay-panel-draft") !== null).toBe(reserved);
+  });
+}

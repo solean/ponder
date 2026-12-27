@@ -13777,6 +13777,13 @@ html.overlay-document .card-preview-popover {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* The desktop app's show/hide button is a native window over the overlay, since
+   this page never receives clicks. Leave room for it at the start of the panel
+   in its corner; overlay_button_darwin.m has the matching 32px at 9px, 11px. */
+.overlay-hud.has-corner-button :is(.overlay-panel-deck, .overlay-panel-draft) > .overlay-panel-head {
+  padding-left: calc(9px + 32px + 0.6rem);
+}
+
 .overlay-panel-heading {
   min-width: 0;
 }

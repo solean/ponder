@@ -36,6 +36,27 @@ func TestProjectLiveDeckSubtractsKnownCards(t *testing.T) {
 	}
 }
 
+func TestProjectLiveDeckCountsFaceDownCards(t *testing.T) {
+	t.Parallel()
+
+	cards := []model.DeckCardRow{
+		{Section: "main", CardID: 101, Quantity: 2, CardName: "Alpha"},
+		{Section: "main", CardID: 102, Quantity: 3, CardName: "Beta"},
+	}
+	deck, total, library := projectLiveDeck(cards, map[int64]int64{101: 1, model.FaceDownCardID: 2}, true)
+	if total != 5 || library == nil || *library != 2 {
+		t.Fatalf("projected totals = %d, %v; want 5, 2", total, library)
+	}
+	if *deck[0].Remaining != 1 || *deck[1].Remaining != 3 {
+		t.Fatalf("remaining = %d, %d; want 1, 3, as nobody knows which cards are face down",
+			*deck[0].Remaining, *deck[1].Remaining)
+	}
+
+	if _, _, library = projectLiveDeck(cards, map[int64]int64{model.FaceDownCardID: 9}, true); *library != 0 {
+		t.Fatalf("library = %d, want it never below 0", *library)
+	}
+}
+
 func TestProjectLiveDeckKeepsSideboardSeparateFromLibrary(t *testing.T) {
 	t.Parallel()
 	cards := []model.DeckCardRow{

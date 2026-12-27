@@ -230,7 +230,8 @@ func (s *Store) ListMatchGameDeckCards(
 // GetLiveKnownSelfCardCounts counts the player's non-token cards in every
 // tracked zone outside the library and Limbo in the latest frame for a game. available
 // is false until a frame with a known player seat has been captured. Alternate
-// faces count as the card in the decklist.
+// faces count as the card in the decklist. Face-down cards the player can't
+// identify are counted under model.FaceDownCardID.
 func (s *Store) GetLiveKnownSelfCardCounts(
 	ctx context.Context,
 	matchID, gameNumber int64,

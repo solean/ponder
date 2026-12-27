@@ -48,12 +48,14 @@ export function matchListSummary({
   record: MatchRecord;
 }): string {
   const truncated = fetched < total;
+  // Agrees with the number right before it. A capped fetch is never of one match.
+  const noun = fetched === 1 ? "match" : "matches";
   const scope = filtersActive
     ? truncated
       ? `${shown} of ${fetched} shown (${total.toLocaleString()} total)`
-      : `${shown} of ${fetched} matches`
+      : `${shown} of ${fetched} ${noun}`
     : truncated
       ? `showing ${fetched} of ${total.toLocaleString()} matches`
-      : `${fetched} matches`;
+      : `${fetched} ${noun}`;
   return `${scope} • ${formatRecord(record)} (${formatWinRate(record)})`;
 }

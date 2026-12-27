@@ -67,7 +67,7 @@ test.describe("tracking", () => {
     await choose(page, "Arena account", /Altmage/);
     await expect(page.getByText("All changes saved")).toBeVisible();
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Matches" }).click();
-    await expect(page.getByText(/^1 match(es)? • 1-0 \(100%\)$/)).toBeVisible();
+    await expect(page.getByText("1 match • 1-0 (100%)", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: /Foxglove/ })).toBeVisible();
   });
 });

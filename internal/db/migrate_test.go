@@ -344,6 +344,33 @@ func TestVersion2DatabaseGainsCardPreviewColorIdentity(t *testing.T) {
 	}
 }
 
+func TestVersion5DatabaseSyncsCardPreviewsAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database, _ := openMigrationTestDB(t)
+	if err := migrateTo(ctx, database, migrations[:5]); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(database)
+	if err := store.UpsertCardPreviews(ctx, []CardPreview{{ArenaID: 101, Name: "Island", ImageURL: "island"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCardPreviewsSyncedAt(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	if syncedAt, err := store.CardPreviewsSyncedAt(ctx); err != nil || !syncedAt.IsZero() {
+		t.Fatalf("synced_at after upgrade = %v, %v; want cleared", syncedAt, err)
+	}
+	// Previews keep working until the download finishes.
+	if stored, err := store.LookupCardPreviews(ctx, []int64{101}); err != nil || len(stored) != 1 {
+		t.Fatalf("stored previews after upgrade = %v, %v; want the row kept", stored, err)
+	}
+}
+
 func TestVersion4DatabaseDerivesLandStatsAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

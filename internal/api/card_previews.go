@@ -107,7 +107,8 @@ func (s *Server) handleCardPreviews(w http.ResponseWriter, r *http.Request) {
 
 // resolveCardPreviews returns a preview (or nil) per request. It reads the
 // stored copy first, so cards already seen work offline, then asks Scryfall by
-// Arena ID, then by name, and stores what it finds under the requested ID.
+// Arena ID, then by set and collector number, then by name, and stores what it
+// finds under the requested ID.
 func (s *Server) resolveCardPreviews(ctx context.Context, requests []cardPreviewRequest) []*db.CardPreview {
 	out := make([]*db.CardPreview, len(requests))
 	ids := make([]int64, 0, len(requests))
@@ -181,6 +182,33 @@ func (s *Server) resolveCardPreviews(ctx context.Context, requests []cardPreview
 			if _, ok := byID[id]; !ok {
 				if _, errored := failedSet[id]; !errored {
 					s.recordCardPreviewMiss(fmt.Sprintf("id:%d", id))
+				}
+			}
+		}
+	}
+
+	// Scryfall has no Arena ID for some printings; Arena's set and collector
+	// number still give the exact one.
+	askIDs = askIDs[:0]
+	for _, i := range unanswered() {
+		if id := requests[i].CardID; id > 0 && !s.cardPreviewMissedRecently(fmt.Sprintf("printing:%d", id)) {
+			askIDs = append(askIDs, id)
+		}
+	}
+	if askIDs = uniqueCardIDs(askIDs); len(askIDs) > 0 {
+		byPrinting, err := s.fetchCardPreviewsByPrinting(ctx, askIDs)
+		if err != nil {
+			logScryfallError("card preview printing lookup failed: %v", err)
+		}
+		for _, i := range unanswered() {
+			if p, ok := byPrinting[requests[i].CardID]; ok {
+				answer(i, p)
+			}
+		}
+		if err == nil {
+			for _, id := range askIDs {
+				if _, ok := byPrinting[id]; !ok {
+					s.recordCardPreviewMiss(fmt.Sprintf("printing:%d", id))
 				}
 			}
 		}
@@ -300,6 +328,41 @@ func (s *Server) fetchCardPreviewsByArenaID(ctx context.Context, cardIDs []int64
 	return out, failed, firstErr
 }
 
+// fetchCardPreviewsByPrinting asks /cards/collection for the set and collector
+// number Arena's card database gives each ID. After an error it still returns
+// what the other batches found.
+func (s *Server) fetchCardPreviewsByPrinting(ctx context.Context, cardIDs []int64) (map[int64]db.CardPreview, error) {
+	printings, err := readArenaPrintings(ctx, cardIDs)
+	if err != nil {
+		return nil, err
+	}
+	identifiers := make([]scryfallIdentifier, 0, len(printings))
+	for key := range printings {
+		identifiers = append(identifiers, scryfallIdentifier{Set: key.set, CollectorNumber: key.number})
+	}
+
+	out := make(map[int64]db.CardPreview, len(cardIDs))
+	var firstErr error
+	for start := 0; start < len(identifiers); start += scryfallCollectionMax {
+		batch := identifiers[start:min(start+scryfallCollectionMax, len(identifiers))]
+		cards, _, err := s.postScryfallCollection(ctx, batch)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, card := range cards {
+			if p, ok := card.preview(); ok {
+				for _, id := range printings.arenaIDs(card) {
+					out[id] = p
+				}
+			}
+		}
+	}
+	return out, firstErr
+}
+
 // fetchCardPreviewsByName asks /cards/collection, keyed by
 // NormalizeCardPreviewName. Scryfall picks the printing.
 func (s *Server) fetchCardPreviewsByName(ctx context.Context, names []string) (map[string]db.CardPreview, []string, error) {
@@ -328,23 +391,25 @@ func (s *Server) fetchCardPreviewsByName(ctx context.Context, names []string) (m
 	return out, failed, firstErr
 }
 
-// fetchScryfallCollection returns one card (or nil) per name, in order.
-// Scryfall leaves unknown names out of data and lists them in not_found.
-func (s *Server) fetchScryfallCollection(ctx context.Context, names []string) ([]*scryfallPreviewCard, error) {
-	type identifier struct {
-		Name string `json:"name"`
-	}
-	identifiers := make([]identifier, len(names))
-	for i, name := range names {
-		identifiers[i] = identifier{Name: name}
-	}
+// scryfallIdentifier names a card for /cards/collection, by name or by set and
+// collector number.
+type scryfallIdentifier struct {
+	Name            string `json:"name,omitempty"`
+	Set             string `json:"set,omitempty"`
+	CollectorNumber string `json:"collector_number,omitempty"`
+}
+
+// postScryfallCollection asks for up to scryfallCollectionMax cards. Scryfall
+// answers in request order, leaving unknown cards out of data and listing them
+// in not_found.
+func (s *Server) postScryfallCollection(ctx context.Context, identifiers []scryfallIdentifier) (data []scryfallPreviewCard, notFound []scryfallIdentifier, err error) {
 	payload, err := json.Marshal(map[string]any{"identifiers": identifiers})
 	if err != nil {
-		return nil, fmt.Errorf("encode scryfall collection request: %w", err)
+		return nil, nil, fmt.Errorf("encode scryfall collection request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scryfallCollectionURL, bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("build scryfall collection request: %w", err)
+		return nil, nil, fmt.Errorf("build scryfall collection request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
@@ -352,24 +417,37 @@ func (s *Server) fetchScryfallCollection(ctx context.Context, names []string) ([
 
 	res, err := s.doScryfallRequest(req)
 	if err != nil {
-		return nil, fmt.Errorf("request scryfall collection: %w", err)
+		return nil, nil, fmt.Errorf("request scryfall collection: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
-		return nil, fmt.Errorf("scryfall collection status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+		return nil, nil, fmt.Errorf("scryfall collection status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var decoded struct {
 		Data     []scryfallPreviewCard `json:"data"`
-		NotFound []identifier          `json:"not_found"`
+		NotFound []scryfallIdentifier  `json:"not_found"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("decode scryfall collection: %w", err)
+		return nil, nil, fmt.Errorf("decode scryfall collection: %w", err)
+	}
+	return decoded.Data, decoded.NotFound, nil
+}
+
+// fetchScryfallCollection returns one card (or nil) per name, in order.
+func (s *Server) fetchScryfallCollection(ctx context.Context, names []string) ([]*scryfallPreviewCard, error) {
+	identifiers := make([]scryfallIdentifier, len(names))
+	for i, name := range names {
+		identifiers[i] = scryfallIdentifier{Name: name}
+	}
+	data, notFound, err := s.postScryfallCollection(ctx, identifiers)
+	if err != nil {
+		return nil, err
 	}
 
-	missing := make(map[string]int, len(decoded.NotFound))
-	for _, id := range decoded.NotFound {
+	missing := make(map[string]int, len(notFound))
+	for _, id := range notFound {
 		missing[strings.ToLower(strings.TrimSpace(id.Name))]++
 	}
 	out := make([]*scryfallPreviewCard, len(names))
@@ -380,8 +458,8 @@ func (s *Server) fetchScryfallCollection(ctx context.Context, names []string) ([
 			missing[key]--
 			continue
 		}
-		if next < len(decoded.Data) {
-			out[i] = &decoded.Data[next]
+		if next < len(data) {
+			out[i] = &data[next]
 			next++
 		}
 	}
@@ -469,6 +547,10 @@ func (s *Server) StartCardPreviewSync(ctx context.Context) {
 // every card with an Arena ID, a batch at a time, so an interrupted download
 // keeps what it got. Only a finished download counts as a sync.
 //
+// Arena IDs Scryfall doesn't know are matched by set and collector number, and
+// stored last: Scryfall's own Arena ID wins, wherever it is in the file. That
+// also replaces art an earlier name lookup took from another printing.
+//
 // Scryfall requires the bulk files, not paged searches, for loading this many
 // cards: the files come from data.scryfall.io, which has no rate limit, so
 // this costs one API request.
@@ -501,6 +583,13 @@ func (s *Server) syncAllCardPreviews(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read bulk cards: %w", err)
 	}
+	printings, err := readArenaPrintings(ctx, nil)
+	if err != nil {
+		log.Printf("card preview sync: arena printings unavailable: %v", err)
+	}
+	knownIDs := make(map[int64]struct{})
+	byPrinting := make(map[int64]db.CardPreview)
+
 	stored := 0
 	batch := make([]db.CardPreview, 0, cardPreviewBulkBatch)
 	flush := func() error {
@@ -511,6 +600,13 @@ func (s *Server) syncAllCardPreviews(ctx context.Context) error {
 		batch = batch[:0]
 		return nil
 	}
+	add := func(p db.CardPreview) error {
+		batch = append(batch, p)
+		if len(batch) < cardPreviewBulkBatch {
+			return nil
+		}
+		return flush()
+	}
 	// The file is JSON Lines; a json.Decoder reads one card per Decode.
 	decoder := json.NewDecoder(cards)
 	for {
@@ -520,20 +616,35 @@ func (s *Server) syncAllCardPreviews(ctx context.Context) error {
 		} else if err != nil {
 			return fmt.Errorf("decode bulk cards after %d stored: %w", stored, err)
 		}
-		if p, ok := card.preview(); ok && card.ArenaID > 0 {
-			batch = append(batch, p)
-			if len(batch) == cardPreviewBulkBatch {
-				if err := flush(); err != nil {
-					return err
-				}
+		p, ok := card.preview()
+		if !ok {
+			continue
+		}
+		for _, id := range printings.arenaIDs(card) {
+			p := p
+			p.ArenaID = id
+			byPrinting[id] = p
+		}
+		if card.ArenaID > 0 {
+			knownIDs[card.ArenaID] = struct{}{}
+			if err := add(p); err != nil {
+				return err
 			}
+		}
+	}
+	if len(knownIDs) == 0 {
+		return errors.New("bulk card file had no Arena cards")
+	}
+	for id, p := range byPrinting {
+		if _, known := knownIDs[id]; known {
+			continue
+		}
+		if err := add(p); err != nil {
+			return err
 		}
 	}
 	if err := flush(); err != nil {
 		return err
-	}
-	if stored == 0 {
-		return errors.New("bulk card file had no Arena cards")
 	}
 	if err := s.store.SetCardPreviewsSyncedAt(ctx, time.Now()); err != nil {
 		return err
@@ -619,16 +730,18 @@ type scryfallPreviewFace struct {
 }
 
 type scryfallPreviewCard struct {
-	ArenaID     int64                 `json:"arena_id"`
-	Name        string                `json:"name"`
-	ScryfallURI string                `json:"scryfall_uri"`
-	ImageURIs   *scryfallImageURIs    `json:"image_uris"`
-	CardFaces   []scryfallPreviewFace `json:"card_faces"`
-	ManaCost    *string               `json:"mana_cost"`
-	CMC         *float64              `json:"cmc"`
-	TypeLine    string                `json:"type_line"`
-	Rarity      string                `json:"rarity"`
-	Colors      []string              `json:"colors"`
+	ArenaID         int64                 `json:"arena_id"`
+	Name            string                `json:"name"`
+	ScryfallURI     string                `json:"scryfall_uri"`
+	Set             string                `json:"set"`
+	CollectorNumber string                `json:"collector_number"`
+	ImageURIs       *scryfallImageURIs    `json:"image_uris"`
+	CardFaces       []scryfallPreviewFace `json:"card_faces"`
+	ManaCost        *string               `json:"mana_cost"`
+	CMC             *float64              `json:"cmc"`
+	TypeLine        string                `json:"type_line"`
+	Rarity          string                `json:"rarity"`
+	Colors          []string              `json:"colors"`
 	// ColorIdentity is nil when Scryfall left the field out.
 	ColorIdentity *[]string `json:"color_identity"`
 }

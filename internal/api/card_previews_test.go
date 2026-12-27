@@ -23,6 +23,9 @@ type scryfallStub func(req *http.Request) (int, string, error)
 // respond, with the request pacing removed so tests don't wait between calls.
 func newCardPreviewTestServer(t *testing.T, respond scryfallStub) (*Server, *db.Store, *[]*http.Request) {
 	t.Helper()
+	// Keep the real MTGA client's card database out of the lookup chain.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(mtgaRawCardDBEnvVar, "")
 	database, err := db.Open(filepath.Join(t.TempDir(), "ponder.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -307,10 +310,6 @@ func TestHandleCardPreviews(t *testing.T) {
 // color-identity lookups without Scryfall, so they work offline.
 func TestStoredCardPreviewsAnswerCardLookupsOffline(t *testing.T) {
 	ctx := context.Background()
-	// Keep the real MTGA client's card database out of the lookup chain.
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv(mtgaRawCardDBEnvVar, "")
-
 	server, store, requests := newCardPreviewTestServer(t, offline)
 	one, three := 1.0, 3.0
 	red, colorless := "R", ""

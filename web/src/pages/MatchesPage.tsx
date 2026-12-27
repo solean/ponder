@@ -22,6 +22,14 @@ import { useQueryError } from "../lib/useQueryError";
 import { eventCategory, parseEventName } from "../lib/events";
 import { formatCompactDateTime, formatDuration, formatGameFormat } from "../lib/format";
 import {
+  EMPTY_MATCH_FILTERS,
+  MATCH_FILTER_COLORS,
+  hasActiveMatchFilters,
+  matchFilterParams,
+  parseMatchFilters,
+  type MatchFilters,
+} from "../lib/matchFilters";
+import {
   formatRecord,
   matchListSummary,
   tallyRecord,
@@ -34,21 +42,7 @@ const columnHelper = createColumnHelper<Match>();
 const ROW_INTERACTIVE_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link']";
 
-const FILTER_COLORS = ["W", "U", "B", "R", "G"] as const;
-
 const NO_DECK_LABEL = "No deck";
-
-type MatchFilters = {
-  opponent: string;
-  event: string;
-  deck: string;
-  result: string;
-  colors: string[];
-  dateFrom: string;
-  dateTo: string;
-  savedOnly: boolean;
-  tags: string[];
-};
 
 const RESULT_OPTIONS: SelectOption[] = [
   { value: "", label: "All results" },
@@ -56,27 +50,6 @@ const RESULT_OPTIONS: SelectOption[] = [
   { value: "loss", label: "Loss" },
   { value: "unknown", label: "Unknown" },
 ];
-
-const EMPTY_FILTERS: MatchFilters = {
-  opponent: "",
-  event: "",
-  deck: "",
-  result: "",
-  colors: [],
-  dateFrom: "",
-  dateTo: "",
-  savedOnly: false,
-  tags: [],
-};
-
-// The date range lives in the URL (?from=YYYY-MM-DD&to=YYYY-MM-DD) so other
-// pages, such as the Overview activity graph, can link to a filtered list.
-const DATE_PARAM_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-function dateParam(params: URLSearchParams, key: string): string {
-  const value = params.get(key) ?? "";
-  return DATE_PARAM_PATTERN.test(value) ? value : "";
-}
 
 function formatBestOf(value?: Match["bestOf"]): string {
   if (value === "bo3") return "Bo3";
@@ -120,20 +93,6 @@ function normalizedDeckColors(match: Match): string[] {
 function matchStartedTime(match: Match): number {
   const time = Date.parse(match.startedAt);
   return Number.isFinite(time) ? time : 0;
-}
-
-function hasActiveFilters(filters: MatchFilters): boolean {
-  return (
-    filters.opponent.trim() !== "" ||
-    filters.event !== "" ||
-    filters.deck !== "" ||
-    filters.result !== "" ||
-    filters.colors.length > 0 ||
-    filters.dateFrom !== "" ||
-    filters.dateTo !== "" ||
-    filters.savedOnly ||
-    filters.tags.length > 0
-  );
 }
 
 function applyFilters(matches: Match[], filters: MatchFilters): Match[] {
@@ -253,13 +212,7 @@ export function MatchesPage() {
   const pageError = useQueryError(pageQuery);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const [localFilters, setFilters] = useState<MatchFilters>(EMPTY_FILTERS);
-  const dateFrom = dateParam(searchParams, "from");
-  const dateTo = dateParam(searchParams, "to");
-  const filters = useMemo(
-    () => ({ ...localFilters, dateFrom, dateTo }),
-    [localFilters, dateFrom, dateTo],
-  );
+  const filters = useMemo(() => parseMatchFilters(searchParams), [searchParams]);
   const [groupByEvent, setGroupByEvent] = useState(true);
 
   const matches = useMemo(() => data?.matches ?? [], [data]);
@@ -286,56 +239,35 @@ export function MatchesPage() {
   const matchesByDay = useMemo(
     () =>
       countByDay(
-        applyFilters(matches, { ...localFilters, dateFrom: "", dateTo: "" }).map((match) => match.startedAt),
+        applyFilters(matches, { ...filters, dateFrom: "", dateTo: "" }).map((match) => match.startedAt),
       ),
-    [matches, localFilters],
+    [matches, filters],
   );
   const filteredRecord = useMemo(() => tallyRecord(filtered), [filtered]);
 
-  function setDateRange(range: { dateFrom?: string; dateTo?: string }) {
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const [key, value] of [["from", range.dateFrom], ["to", range.dateTo]] as const) {
-          if (value === undefined) continue;
-          if (value) next.set(key, value);
-          else next.delete(key);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  }
-
+  // Replace rather than push, so Back skips individual keystrokes.
   function updateFilters(patch: Partial<MatchFilters>) {
-    const { dateFrom: nextFrom, dateTo: nextTo, ...rest } = patch;
-    if (nextFrom !== undefined || nextTo !== undefined) setDateRange({ dateFrom: nextFrom, dateTo: nextTo });
-    setFilters((current) => ({ ...current, ...rest }));
+    setSearchParams(matchFilterParams({ ...filters, ...patch }), { replace: true });
   }
 
   function clearFilters() {
-    setFilters(EMPTY_FILTERS);
-    setDateRange({ dateFrom: "", dateTo: "" });
+    updateFilters(EMPTY_MATCH_FILTERS);
   }
 
   function addTagFilter(tag: string) {
-    if (!tag) return;
-    setFilters((current) =>
-      current.tags.includes(tag) ? current : { ...current, tags: [...current.tags, tag] },
-    );
+    if (tag && !filters.tags.includes(tag)) updateFilters({ tags: [...filters.tags, tag] });
   }
 
   function removeTagFilter(tag: string) {
-    setFilters((current) => ({ ...current, tags: current.tags.filter((value) => value !== tag) }));
+    updateFilters({ tags: filters.tags.filter((value) => value !== tag) });
   }
 
   function toggleColor(color: string) {
-    setFilters((current) => ({
-      ...current,
-      colors: current.colors.includes(color)
-        ? current.colors.filter((value) => value !== color)
-        : [...current.colors, color],
-    }));
+    updateFilters({
+      colors: filters.colors.includes(color)
+        ? filters.colors.filter((value) => value !== color)
+        : [...filters.colors, color],
+    });
   }
 
   const columns = useMemo(
@@ -509,7 +441,7 @@ export function MatchesPage() {
   }
   if (isLoading) return <LoadingMessage page>Loading matches…</LoadingMessage>;
 
-  const filtersActive = hasActiveFilters(filters);
+  const filtersActive = hasActiveMatchFilters(filters);
   const summary = matchListSummary({
     shown: filtered.length,
     fetched: matches.length,
@@ -677,7 +609,7 @@ export function MatchesPage() {
         <div className="match-filter-field">
           <span>Your Colors</span>
           <div className="match-filter-colors" role="group" aria-label="Filter by deck colors">
-            {FILTER_COLORS.map((color) => (
+            {MATCH_FILTER_COLORS.map((color) => (
               <button
                 key={color}
                 type="button"

@@ -86,6 +86,43 @@ test.describe("filters", () => {
   });
 });
 
+test.describe("filters in the URL", () => {
+  test("survive opening a match and going back, and a reload", async ({ page }) => {
+    const colors = page.getByRole("group", { name: "Filter by deck colors" });
+    const green = colors.getByRole("button", { name: "{G}" });
+    const search = page.getByRole("searchbox", { name: "Opponent" });
+    const expectFiltered = async () => {
+      await expectOpponents(page, ["Marigold"]);
+      await expect(combobox(page, "Event")).toContainText("Premier Draft");
+      await expect(combobox(page, "Result")).toContainText("Loss");
+      await expect(green).toHaveAttribute("aria-pressed", "true");
+      await expect(search).toHaveValue("mari");
+    };
+    await choose(page, "Event", /Premier Draft/);
+    await choose(page, "Result", "Loss");
+    await green.click();
+    await search.pressSequentially("mari");
+    await expectFiltered();
+
+    await row(page, "Marigold").getByText("Marigold").click();
+    await expect(page.getByRole("heading", { name: "vs Marigold" })).toBeVisible();
+    await page.goBack();
+    await expectFiltered();
+    await page.reload();
+    await expectFiltered();
+  });
+
+  test("changing filters adds no history entries", async ({ page }) => {
+    await page.goto("/decks");
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Matches" }).click();
+    await page.getByRole("searchbox", { name: "Opponent" }).pressSequentially("river");
+    await choose(page, "Result", "Loss");
+    await expect(page).toHaveURL("/matches?opponent=river&result=loss");
+    await page.goBack();
+    await expect(page).toHaveURL("/decks");
+  });
+});
+
 test.describe("dates", () => {
   test("a preset limits the list to recent days", async ({ page }) => {
     await page.getByRole("button", { name: /^Date/ }).click();
@@ -132,6 +169,8 @@ test.describe("saved matches", () => {
     await page.reload();
     await page.getByRole("button", { name: "Show saved matches only" }).click();
     await expectOpponents(page, ["Copperfield"]);
+    await page.reload();
+    await expectOpponents(page, ["Copperfield"]);
     await row(page, "Copperfield").getByRole("button", { name: "Unsave match" }).click();
     await expect(page.getByText("No matches found for the current filters.")).toBeVisible();
   });
@@ -150,6 +189,8 @@ test.describe("tags", () => {
 
     await page.reload();
     await choose(page, "Filter by tag", /^misplay/);
+    await expectOpponents(page, ["Larkspur"]);
+    await page.reload();
     await expectOpponents(page, ["Larkspur"]);
     await page.getByRole("button", { name: "Remove tag filter misplay" }).click();
     await expect(page.getByText("14 matches • 9-5 (64%)")).toBeVisible();

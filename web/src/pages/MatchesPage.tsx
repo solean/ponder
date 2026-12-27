@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type Row } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 
 import { LoadingMessage } from "../components/LoadingMessage";
 import { ContextualLink } from "../components/Breadcrumbs";
@@ -243,8 +243,16 @@ const ESTIMATED_MATCH_ROW_HEIGHT = 42;
 // the whole corpus client-side, so it asks for all of it. The server clamps.
 const MATCH_FETCH_LIMIT = 20000;
 
+/**
+ * Where the table was left, by history entry, so Back returns there. The table
+ * scrolls itself, so the layout's scroll restoration doesn't cover it. Measured
+ * row heights are kept too: estimates would put other rows at the same offset.
+ */
+const tablePositions = new Map<string, { offset: number; rows: VirtualItem[] }>();
+
 export function MatchesPage() {
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
   const pageQuery = useQuery({
     queryKey: ["matches"],
     queryFn: () => api.matches(MATCH_FETCH_LIMIT),
@@ -459,13 +467,31 @@ export function MatchesPage() {
   const virtualRows = useMemo(() => buildVirtualRows(rows, groupByEvent), [rows, groupByEvent]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [restored] = useState(() => tablePositions.get(locationKey));
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ESTIMATED_MATCH_ROW_HEIGHT,
     overscan: 12,
     getItemKey: (index) => virtualRows[index].key,
+    initialOffset: restored?.offset,
+    initialMeasurementsCache: restored?.rows,
   });
+
+  // Filters replace the history entry, so save under the key current on leaving.
+  const locationKeyRef = useRef(locationKey);
+  locationKeyRef.current = locationKey;
+  useEffect(
+    () => () => {
+      // No rows yet: keep what was saved before.
+      if (rowVirtualizer.options.count === 0 || rowVirtualizer.scrollOffset === null) return;
+      tablePositions.set(locationKeyRef.current, {
+        offset: rowVirtualizer.scrollOffset,
+        rows: rowVirtualizer.takeSnapshot(),
+      });
+    },
+    [rowVirtualizer],
+  );
 
   function openMatchDetails(matchId: Match["id"], newTab = false) {
     const href = `/matches/${matchId}`;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import {
   MODE_STORAGE_KEY,
@@ -15,6 +15,7 @@ import {
 } from "../lib/theme";
 import { APP_NAME } from "../lib/branding";
 import { useArenaAccountRefresh } from "../lib/useArenaAccounts";
+import { useScrollRestoration } from "../lib/useScrollRestoration";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
 import { CommandPalette } from "./CommandPalette";
 import { ConfigResetNotice } from "./ConfigResetNotice";
@@ -36,7 +37,6 @@ const tabs = [
 
 // Temporary kill switch while investigating frontend jank from the fixed WebGL background.
 const ENABLE_BACKGROUND_ANIMATION = false;
-const scrollPositions = new Map<string, number>();
 
 /* Matches is locked to the window's height; Drafts fills it but can outgrow it. */
 const SHELL_LAYOUT_CLASS: Record<string, string> = {
@@ -47,7 +47,6 @@ const SHELL_LAYOUT_CLASS: Record<string, string> = {
 export function Layout() {
   useArenaAccountRefresh();
   const location = useLocation();
-  const navigationType = useNavigationType();
   // The content pane, not the document, scrolls so the titlebar and scrollbar
   // never overlap.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -86,25 +85,7 @@ export function Layout() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    return () => {
-      if (scroller) scrollPositions.set(location.key, scroller.scrollTop);
-    };
-  }, [location.key]);
-
-  // Query-only changes (filters, sorts, tabs) update the page in place, so
-  // they keep the scroll position; a new pathname starts at the top.
-  const previousPathnameRef = useRef(location.pathname);
-  useEffect(() => {
-    const samePage = previousPathnameRef.current === location.pathname;
-    previousPathnameRef.current = location.pathname;
-    if (navigationType === "POP") {
-      scrollRef.current?.scrollTo({ top: scrollPositions.get(location.key) ?? 0, left: 0, behavior: "auto" });
-    } else if (!samePage) {
-      scrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
-    }
-  }, [location.key, location.pathname, navigationType]);
+  useScrollRestoration(scrollRef);
 
   return (
     <ThemeContext.Provider value={themeContextValue}>

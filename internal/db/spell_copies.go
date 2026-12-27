@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -106,11 +105,13 @@ func (s *Store) reconcileMatchCopyFacts(ctx context.Context, matchID int64, fram
 		}
 	}
 	if found && changed {
-		raw, err := json.Marshal(replayArchivePayload{SchemaVersion: replayArchiveSchemaVersion, Frames: archived})
+		compressed, err := encodeReplayArchive(archived)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE match_replay_archives SET payload_zstd = ?, updated_at = ? WHERE match_id = ?`, getZstdEncoder().EncodeAll(raw, nil), nowUTC(), matchID); err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE match_replay_archives SET schema_version = ?, payload_zstd = ?, updated_at = ? WHERE match_id = ?
+		`, replayArchiveVersionSharedObjects, compressed, nowUTC(), matchID); err != nil {
 			return fmt.Errorf("backfill archived copy flags: %w", err)
 		}
 	}

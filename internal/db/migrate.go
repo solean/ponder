@@ -31,6 +31,7 @@ var migrations = []migrationStep{
 	addDeckNotes,                // 3 → 4
 	addSavedLandStats,           // 4 → 5
 	resyncCardPreviews,          // 5 → 6
+	allowSharedReplayObjects,    // 6 → 7
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -261,6 +262,12 @@ func resyncCardPreviews(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// allowSharedReplayObjects changes no tables. It marks a database whose replay
+// archives may be in the shared-object format (see replay_archive.go), which
+// earlier builds would read as replays with no cards. Maintenance converts the
+// existing archives in the background, so the upgrade itself stays quick.
+func allowSharedReplayObjects(context.Context, *sql.Tx) error { return nil }
 
 type queryRower interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row

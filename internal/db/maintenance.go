@@ -22,81 +22,110 @@ const replayEncoderLevelBest = "best"
 type MaintenanceResult struct {
 	ReplaysArchived      int
 	ArchivesRecompressed int
+	ArchivesConverted    int
 	RawEventsPruned      int64
 	AnalyticsRefreshed   int
 	Vacuumed             bool
-}
-
-func (r MaintenanceResult) reclaimedAnything() bool {
-	return r.ReplaysArchived > 0 || r.ArchivesRecompressed > 0 || r.RawEventsPruned > 0
+	// Paused means a match began before every archive was converted, so another
+	// pass should follow soon.
+	Paused bool
 }
 
 // RunMaintenance performs the periodic space and hygiene work in one pass:
 // compacts finished-match replay rows into archives, recompresses archives
 // written at the old zstd level (once), prunes raw events nothing reads,
-// backfills draft metadata, and — when anything was reclaimed — truncates the
-// WAL and, if enough of the file is free pages, VACUUMs so the space returns to
-// the filesystem.
+// backfills draft metadata, converts archives in an old format, then truncates
+// the WAL and, if enough of the file is free pages, VACUUMs so the space
+// returns to the filesystem.
 func (s *Store) RunMaintenance(ctx context.Context) (MaintenanceResult, error) {
-	result := MaintenanceResult{}
+	return s.runMaintenance(ctx, false)
+}
 
+func (s *Store) runMaintenance(ctx context.Context, yieldToMatches bool) (MaintenanceResult, error) {
+	result := MaintenanceResult{}
+	if err := s.tidyRecords(ctx, &result); err != nil {
+		return result, err
+	}
+
+	// Converting every archive of a large database takes minutes, so this step
+	// takes the write slot only while it stores each one.
+	converted, paused, err := s.convertReplayArchives(ctx, yieldToMatches)
+	result.ArchivesConverted = converted
+	result.Paused = paused
+	if err != nil || paused {
+		return result, err
+	}
+
+	// Checked on every pass, because the pass that freed the space may have been
+	// paused before it got here.
+	vacuumed, err := s.returnFreeSpace(ctx)
+	result.Vacuumed = vacuumed
+	return result, err
+}
+
+// tidyRecords does the maintenance steps that hold the write slot throughout.
+func (s *Store) tidyRecords(ctx context.Context, result *MaintenanceResult) error {
 	// Maintenance and log ingest are the two long write workloads; serialize
 	// against ingest so neither aborts the other with SQLITE_BUSY.
 	release, err := s.AcquireWriter(ctx)
 	if err != nil {
-		return result, err
+		return err
 	}
 	defer release()
 
 	archived, err := s.CompactMatchReplays(ctx)
 	result.ReplaysArchived = archived
 	if err != nil {
-		return result, err
+		return err
 	}
 
 	recompressed, err := s.recompressReplayArchivesOnce(ctx)
 	result.ArchivesRecompressed = recompressed
 	if err != nil {
-		return result, err
+		return err
 	}
 
 	pruned, err := s.PruneRawEvents(ctx)
 	result.RawEventsPruned = pruned
 	if err != nil {
-		return result, err
+		return err
 	}
 
 	if err := s.RepairDraftDataFromRawEvents(ctx); err != nil {
-		return result, err
+		return err
 	}
 	if err := s.RepairEventRunInstances(ctx); err != nil {
-		return result, err
+		return err
 	}
 
 	refreshed, err := s.RefreshPendingMatchAnalytics(ctx)
 	result.AnalyticsRefreshed = refreshed
+	return err
+}
+
+// returnFreeSpace hands freed space back to the filesystem, and reports
+// whether that took a VACUUM.
+func (s *Store) returnFreeSpace(ctx context.Context) (vacuumed bool, err error) {
+	release, err := s.AcquireWriter(ctx)
 	if err != nil {
-		return result, err
+		return false, err
 	}
+	defer release()
 
-	if result.reclaimedAnything() {
-		vacuum, err := s.vacuumWorthwhile(ctx)
-		if err != nil {
-			return result, err
-		}
-		if vacuum {
-			if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
-				return result, fmt.Errorf("vacuum after maintenance: %w", err)
-			}
-			result.Vacuumed = true
-		}
-		// Hand freed WAL pages back to the filesystem too; busy is fine, the
-		// next checkpoint will pick it up.
-		var busy, logFrames, checkpointed int64
-		_ = s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed)
+	vacuum, err := s.vacuumWorthwhile(ctx)
+	if err != nil {
+		return false, err
 	}
-
-	return result, nil
+	if vacuum {
+		if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
+			return false, fmt.Errorf("vacuum after maintenance: %w", err)
+		}
+	}
+	// Hand freed WAL pages back to the filesystem too; busy is fine, the
+	// next checkpoint will pick it up.
+	var busy, logFrames, checkpointed int64
+	_ = s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed)
+	return vacuum, nil
 }
 
 // RunMaintenanceIfIdle runs a maintenance pass unless a match may still be in
@@ -110,7 +139,7 @@ func (s *Store) RunMaintenanceIfIdle(ctx context.Context) (result MaintenanceRes
 	if unfinished {
 		return result, false, nil
 	}
-	result, err = s.RunMaintenance(ctx)
+	result, err = s.runMaintenance(ctx, true)
 	return result, true, err
 }
 

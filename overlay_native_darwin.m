@@ -310,6 +310,10 @@ bool ponderOverlayAttach(
         NSWindowCollectionBehaviorIgnoresCycle];
     [window setLevel:overlayLevel];
     [window setHidesOnDeactivate:NO];
+    // macOS draws a transparent window's shadow from its pixels and can keep the
+    // old one after a resize, which left a faint second mana strip on screen.
+    // Wails applies DisableShadow only in its own Show, which never runs here.
+    [window setHasShadow:NO];
     // Display-only even while passive cursor updates show card previews.
     [window setIgnoresMouseEvents:YES];
     [window setAlphaValue:ponderOverlayHidden ? 0 : 1];

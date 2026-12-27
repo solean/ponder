@@ -30,6 +30,7 @@ var migrations = []migrationStep{
 	addCardPreviewColorIdentity, // 2 → 3
 	addDeckNotes,                // 3 → 4
 	addSavedLandStats,           // 4 → 5
+	resyncCardPreviews,          // 5 → 6
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -245,6 +246,18 @@ func addSavedLandStats(ctx context.Context, tx *sql.Tx) error {
 		ALTER TABLE match_analytics_coverage ADD COLUMN land_stats_card_ids TEXT;
 	`); err != nil {
 		return fmt.Errorf("add saved land stats: %w", err)
+	}
+	return nil
+}
+
+// resyncCardPreviews clears the sync time so the next start downloads every
+// card again. Printings Scryfall has no Arena ID for were stored with another
+// printing's art; the sync now finds them by set and collector number.
+func resyncCardPreviews(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM app_metadata WHERE key = 'card_previews_synced_at'
+	`); err != nil {
+		return fmt.Errorf("clear card previews sync time: %w", err)
 	}
 	return nil
 }

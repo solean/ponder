@@ -24,7 +24,13 @@ func TestAppIconPersistenceAndLegacyConfig(t *testing.T) {
 	if s.Config().AppIcon != "white" {
 		t.Fatal("new installs should use white")
 	}
-	for _, choice := range []string{"blue", "charcoal", "white", "charcoal"} {
+	choices := []string{
+		"blue", "charcoal", "white",
+		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
+		"steel-light", "steel-dark", "white-light", "white-dark",
+		"charcoal-light", "charcoal-dark",
+	}
+	for _, choice := range choices {
 		cfg := s.Config()
 		cfg.AppIcon = choice
 		status, err := s.UpdateConfig(cfg)
@@ -42,7 +48,7 @@ func TestAppIconPersistenceAndLegacyConfig(t *testing.T) {
 			t.Fatalf("reloaded icon = %s", reloaded.Config().AppIcon)
 		}
 	}
-	if !reflect.DeepEqual(applied, []string{"blue", "charcoal", "white", "charcoal"}) {
+	if !reflect.DeepEqual(applied, choices) {
 		t.Fatalf("applied = %v", applied)
 	}
 	// An older client saving another preference must not erase the icon choice.
@@ -51,7 +57,7 @@ func TestAppIconPersistenceAndLegacyConfig(t *testing.T) {
 	if _, err := s.UpdateConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if s.Config().AppIcon != "charcoal" || len(applied) != 4 {
+	if s.Config().AppIcon != "charcoal-dark" || len(applied) != len(choices) {
 		t.Fatal("unrelated save replaced the icon")
 	}
 	for _, stored := range []string{"", "unknown"} {

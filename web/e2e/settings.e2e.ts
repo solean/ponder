@@ -224,3 +224,31 @@ test.describe("your data", () => {
     await expect(page.getByRole("heading", { name: /Let.s get you tracking/ })).toBeVisible();
   });
 });
+
+test("the macOS icon picker offers both modes of each scheme and keeps classic icons", async ({ page }) => {
+  // The browser server has no native Dock. Simulate that capability and its saved selection.
+  let appIcon = "blue";
+  const status = await (await page.request.get("/api/runtime/status")).json();
+  status.capabilities = { ...status.capabilities, appIcon: true };
+  await page.route("**/api/runtime/{status,config}", async route => {
+    if (route.request().method() === "POST") appIcon = route.request().postDataJSON().appIcon;
+    status.config.appIcon = appIcon;
+    await route.fulfill({ json: status });
+  });
+  await page.reload();
+  const picker = page.getByRole("radiogroup", { name: "App icon" });
+  await expect(picker.getByRole("radio", { name: "Blue Classic" })).toBeChecked();
+  await expect(picker.locator("img")).toHaveCount(13);
+  await expect.poll(() => picker.locator("img").evaluateAll(images =>
+    images.every(image => image instanceof HTMLImageElement && image.naturalWidth === 128))).toBe(true);
+  for (const mode of ["Light", "Dark"]) {
+    for (const scheme of ["Magic", "Bamboo", "Steel", "Island", "Charcoal"]) {
+      await expect(picker.getByRole("radio", { name: `${scheme} ${mode}` })).toBeVisible();
+    }
+  }
+  await picker.getByRole("radio", { name: "Magic Dark" }).click();
+  await expect.poll(() => appIcon).toBe("ember-dark");
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  await page.reload();
+  await expect(picker.getByRole("radio", { name: "Magic Dark" })).toBeChecked();
+});

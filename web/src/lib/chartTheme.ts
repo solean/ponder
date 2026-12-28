@@ -136,14 +136,6 @@ export const CHART_THEME_TOKENS: Record<`${ColorScheme}-${ThemeMode}`, ChartThem
     accent: "#363635", contrast: "#235cad", axisText: "#3b3b39",
     tooltipBackground: "#ffffff", tooltipText: "#20201f",
   }),
-  "lotus-dark": iconChartTheme({
-    accent: "#d3abff", contrast: "#ffbf78", axisText: "#ded2ef",
-    tooltipBackground: "#2c243d", tooltipText: "#f6efff",
-  }),
-  "lotus-light": iconChartTheme({
-    accent: "#7736ac", contrast: "#9c4e00", axisText: "#493859",
-    tooltipBackground: "#fffcff", tooltipText: "#281a39",
-  }),
   "verdigris-dark": iconChartTheme({
     accent: "#57e0cf", contrast: "#ffb780", axisText: "#c6ddd7",
     tooltipBackground: "#193538", tooltipText: "#e9f6f1",

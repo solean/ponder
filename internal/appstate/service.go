@@ -814,7 +814,7 @@ func validAppIcon(value string) bool {
 	case "white", "blue", "charcoal",
 		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
 		"steel-light", "steel-dark", "white-light", "white-dark",
-		"lotus-light", "lotus-dark", "verdigris-light", "verdigris-dark",
+		"verdigris-light", "verdigris-dark",
 		"charcoal-light", "charcoal-dark":
 		return true
 	}

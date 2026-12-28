@@ -6,7 +6,7 @@ import type { PonderServer } from "./support/server";
 import { logHeader, matchWon } from "./support/arenaLog";
 import { choose, combobox } from "./support/ui";
 
-const schemeNames = ["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris", "Gilt", "Solarized", "Tokyo"];
+const schemeNames = ["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Verdigris", "Solarized", "Tokyo"];
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const savedConfig = (server: PonderServer) =>
   JSON.parse(readFileSync(path.join(server.supportDir, "config.json"), "utf8")) as Record<string, unknown>;
@@ -227,9 +227,7 @@ test.describe("your data", () => {
 });
 
 for (const [name, dark, light] of [
-  ["Lotus", "#d3abff", "#7736ac"],
   ["Verdigris", "#57e0cf", "#006c65"],
-  ["Gilt", "#f7cf72", "#825300"],
   ["Solarized", "#5db7ee", "#11659b"],
   ["Tokyo", "#7aa2f7", "#254ca9"],
 ]) {

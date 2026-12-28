@@ -136,14 +136,6 @@ export const CHART_THEME_TOKENS: Record<`${ColorScheme}-${ThemeMode}`, ChartThem
     accent: "#363635", contrast: "#235cad", axisText: "#3b3b39",
     tooltipBackground: "#ffffff", tooltipText: "#20201f",
   }),
-  "lotus-dark": iconChartTheme({
-    accent: "#d3abff", contrast: "#ffbf78", axisText: "#ded2ef",
-    tooltipBackground: "#2c243d", tooltipText: "#f6efff",
-  }),
-  "lotus-light": iconChartTheme({
-    accent: "#7736ac", contrast: "#9c4e00", axisText: "#493859",
-    tooltipBackground: "#fffcff", tooltipText: "#281a39",
-  }),
   "verdigris-dark": iconChartTheme({
     accent: "#57e0cf", contrast: "#ffb780", axisText: "#c6ddd7",
     tooltipBackground: "#193538", tooltipText: "#e9f6f1",
@@ -151,14 +143,6 @@ export const CHART_THEME_TOKENS: Record<`${ColorScheme}-${ThemeMode}`, ChartThem
   "verdigris-light": iconChartTheme({
     accent: "#006c65", contrast: "#984317", axisText: "#344f4c",
     tooltipBackground: "#fffef6", tooltipText: "#142e2d",
-  }),
-  "gilt-dark": iconChartTheme({
-    accent: "#f7cf72", contrast: "#8ac9ff", axisText: "#d1dae5",
-    tooltipBackground: "#202f40", tooltipText: "#fbf5e6",
-  }),
-  "gilt-light": iconChartTheme({
-    accent: "#825300", contrast: "#305d97", axisText: "#51432b",
-    tooltipBackground: "#fff9e9", tooltipText: "#282634",
   }),
   "solarized-dark": iconChartTheme({
     accent: "#5db7ee", contrast: "#dcb049", axisText: "#b2c5c4",

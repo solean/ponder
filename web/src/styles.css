@@ -675,30 +675,6 @@
   --accent-contrast: #fafaf8;
 }
 
-:root[data-theme="dark"][data-scheme="lotus"] {
-  --bg: #191423;
-  --surface-strong: #2c243d;
-  --surface-faint: #221c30;
-  --text: #f6efff;
-  --muted: #bdb0d0;
-  --muted-strong: #ded2ef;
-  --accent: #d3abff;
-  --accent-strong: #e4caff;
-  --accent-contrast: #27133e;
-}
-
-:root[data-theme="light"][data-scheme="lotus"] {
-  --bg: #f6f2fc;
-  --surface-strong: #fffcff;
-  --surface-faint: #eee7f7;
-  --text: #281a39;
-  --muted: #69587c;
-  --muted-strong: #493859;
-  --accent: #7736ac;
-  --accent-strong: #592585;
-  --accent-contrast: #fffaff;
-}
-
 :root[data-theme="dark"][data-scheme="verdigris"] {
   --bg: #0c2023;
   --surface-strong: #193538;
@@ -723,8 +699,8 @@
   --accent-contrast: #f5fffb;
 }
 
-:root:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="lotus"], [data-scheme="verdigris"],
-  [data-scheme="gilt"], [data-scheme="solarized"], [data-scheme="tokyo"]) {
+:root:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="verdigris"],
+  [data-scheme="solarized"], [data-scheme="tokyo"]) {
   --bg-mid: color-mix(in srgb, var(--bg) 80%, var(--surface-strong));
   --bg-end: var(--surface-faint);
   --bg-orb-a: color-mix(in srgb, var(--accent) 7%, transparent);
@@ -784,30 +760,6 @@
   --shadow-lg: 0 24px 60px color-mix(in srgb, #101318 22%, transparent);
   --shadow-md: 0 12px 30px color-mix(in srgb, #101318 14%, transparent);
   --scan-sweep: var(--veil-line);
-}
-
-:root[data-theme="dark"][data-scheme="gilt"] {
-  --bg: #101923;
-  --surface-strong: #202f40;
-  --surface-faint: #162433;
-  --text: #fbf5e6;
-  --muted: #b0bed0;
-  --muted-strong: #d1dae5;
-  --accent: #f7cf72;
-  --accent-strong: #ffe6a7;
-  --accent-contrast: #261b06;
-}
-
-:root[data-theme="light"][data-scheme="gilt"] {
-  --bg: #f5ebd2;
-  --surface-strong: #fff9e9;
-  --surface-faint: #eee2c5;
-  --text: #282634;
-  --muted: #675b45;
-  --muted-strong: #51432b;
-  --accent: #825300;
-  --accent-strong: #614005;
-  --accent-contrast: #fffbf0;
 }
 
 :root[data-theme="dark"][data-scheme="solarized"] {
@@ -10197,8 +10149,8 @@ button.match-replay-zonechip.is-button {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2370645c' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-:root:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="lotus"], [data-scheme="verdigris"],
-  [data-scheme="gilt"], [data-scheme="solarized"], [data-scheme="tokyo"]),
+:root:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="verdigris"],
+  [data-scheme="solarized"], [data-scheme="tokyo"]),
 :root[data-scheme="steel"] {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9b4c1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
@@ -10207,8 +10159,8 @@ button.match-replay-zonechip.is-button {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b6bda8' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-:root[data-theme="light"]:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="lotus"], [data-scheme="verdigris"],
-  [data-scheme="gilt"], [data-scheme="solarized"], [data-scheme="tokyo"]),
+:root[data-theme="light"]:is([data-scheme="white"], [data-scheme="charcoal"], [data-scheme="verdigris"],
+  [data-scheme="solarized"], [data-scheme="tokyo"]),
 :root[data-theme="light"][data-scheme="steel"] {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23414b58' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
@@ -16672,7 +16624,7 @@ h4.settings-group-label.has-rule {
 .settings-swatches {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
-  width: 43rem;
+  width: 35rem;
   max-width: 100%;
   gap: 0.5rem;
 }
@@ -16709,13 +16661,13 @@ h4.settings-group-label.has-rule {
   display: grid;
   gap: 0.5rem;
   container-type: inline-size;
-  width: 43rem;
+  width: 35rem;
   max-width: 100%;
 }
 
 .settings-icon-row {
   display: grid;
-  grid-template-columns: 4rem repeat(5, minmax(0, 1fr));
+  grid-template-columns: 4rem repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: 0.375rem;
   color: var(--muted);

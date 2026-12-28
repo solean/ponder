@@ -225,7 +225,7 @@ test.describe("your data", () => {
   });
 });
 
-test("the macOS icon picker offers both modes of each scheme and keeps classic icons", async ({ page }) => {
+test("the macOS icon picker offers only light and dark icons for each scheme", async ({ page }) => {
   // The browser server has no native Dock. Simulate that capability and its saved selection.
   let appIcon = "blue";
   const status = await (await page.request.get("/api/runtime/status")).json();
@@ -237,8 +237,9 @@ test("the macOS icon picker offers both modes of each scheme and keeps classic i
   });
   await page.reload();
   const picker = page.getByRole("radiogroup", { name: "App icon" });
-  await expect(picker.getByRole("radio", { name: "Blue Classic" })).toBeChecked();
-  await expect(picker.locator("img")).toHaveCount(13);
+  await expect(picker.getByText("Classic")).toHaveCount(0);
+  await expect(picker.getByRole("radio")).toHaveCount(10);
+  await expect(picker.locator("img")).toHaveCount(10);
   await expect.poll(() => picker.locator("img").evaluateAll(images =>
     images.every(image => image instanceof HTMLImageElement && image.naturalWidth === 128))).toBe(true);
   for (const mode of ["Light", "Dark"]) {

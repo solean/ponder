@@ -2,7 +2,7 @@ import { COLOR_SCHEMES, SCHEME_LABELS, type ThemeMode } from "../lib/theme";
 import type { AppIconAppearance } from "../lib/types";
 import { SettingRow } from "./SettingRow";
 
-const images = import.meta.glob<string>("../assets/app-icons/*.png", { eager: true, import: "default" });
+const images = import.meta.glob<string>("../assets/app-icons/*-*.png", { eager: true, import: "default" });
 
 function themedIcons(mode: ThemeMode) {
   return COLOR_SCHEMES.map(scheme => ({
@@ -14,11 +14,6 @@ function themedIcons(mode: ThemeMode) {
 const rows = [
   { name: "Light", icons: themedIcons("light") },
   { name: "Dark", icons: themedIcons("dark") },
-  { name: "Classic", icons: [
-    { value: "white", label: "White" },
-    { value: "blue", label: "Blue" },
-    { value: "charcoal", label: "Charcoal" },
-  ] },
 ] as const;
 
 /** The Appearance row that picks the Dock icon. */

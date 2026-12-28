@@ -15,7 +15,7 @@
 
 ## Settings icon choices
 
-Settings → Appearance → App icon offers Light and Dark versions of each colour scheme on macOS. The Classic row keeps White, Blue, and Charcoal. The choice is independent of the active theme and stored as `appIcon` in the runtime config. Missing or unknown saved values default to White.
+Settings → Appearance → App icon offers Light and Dark versions of each colour scheme on macOS. Previously saved White, Blue, and Charcoal icons remain active until a themed icon is selected. The choice is independent of the active theme and stored as `appIcon` in the runtime config. Missing or unknown saved values default to White.
 
 Run `bash scripts/render-app-icons.sh` with Bun, the web dependencies, and Xcode installed to regenerate the Dock PNGs and Settings thumbnails. The script builds temporary Icon Composer documents from `Ponder.icon` using the background and accent colours shown in Settings. Themed filenames use the stored scheme and mode, e.g. `ember-dark` for Magic Dark.
 

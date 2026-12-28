@@ -10,7 +10,7 @@ import { DraftCardBadges } from "../components/DraftCardBadges";
 import { CardStatLine, useDraftCardStats, type DraftCardStats } from "../components/CardStats";
 import { api } from "../lib/api";
 import { useLiveDraft } from "../lib/useLiveDraft";
-import { frontFaceIsLand, landDrawOdds, nextDrawOdds } from "../lib/drawOdds";
+import { frontFaceIsLand, landDrawOdds, nextDrawOdds, unseenCopies } from "../lib/drawOdds";
 import { pct } from "../lib/format";
 import { DEFAULT_OVERLAY_SETTINGS, overlayPanelWidth, overlayShortcutLabel } from "../lib/overlaySettings";
 import { useOverlayListFit } from "../lib/overlayListFit";
@@ -156,8 +156,8 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
   const lands = cards.filter((card) => card.section === "main" && card.isLand);
   const sideboard = cards.filter((card) => card.section === "sideboard");
   const libraryCount = live.libraryCount;
-  const oddsLibrary = showDrawOdds && live.deckSource === "submitted" ? libraryCount : undefined;
-  const landOdds = oddsLibrary ? landDrawOdds(cards, oddsLibrary) : undefined;
+  const unseen = showDrawOdds && live.deckSource === "submitted" ? unseenCopies(cards, libraryCount) : undefined;
+  const landOdds = landDrawOdds(cards, unseen);
   const hasLibraryCount = libraryCount != null;
   const sourceLabel =
     live.deckSource === "submitted"
@@ -167,10 +167,10 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
         : "Deck submission unavailable";
 
   const renderCards = (entries: typeof cards) => (
-    <ul className="overlay-card-list">
+    <ul className={`overlay-card-list${unseen != null && entries[0]?.section === "main" ? " has-draw-odds" : ""}`}>
       {entries.map((card) => {
         const name = cardName(card);
-        const odds = card.section === "main" ? nextDrawOdds(card.remaining, oddsLibrary) : undefined;
+        const odds = card.section === "main" ? nextDrawOdds(card.remaining, unseen) : undefined;
         const remainingLabel = card.remaining == null ? "Unknown" : `${card.remaining} of ${card.quantity}`;
         return (
           <li className={card.section === "main" && card.remaining === 0 ? "is-empty" : undefined} key={`${card.section}:${card.cardId}`} data-overlay-card={`deck:${card.section}:${card.cardId}`}>
@@ -181,7 +181,7 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
             <OverlayManaCost cost={card.manaCost} />
             <span className="overlay-card-count" aria-label={card.section === "sideboard" ? `${card.quantity} sideboard copies` : `${remainingLabel} copies left${odds ? `, ${odds} chance of drawing next` : ""}`}>
               <strong>{card.section === "sideboard" ? card.quantity : card.remaining ?? "—"}</strong>
-              {card.section === "main" && <span>/{card.quantity}</span>}
+              {card.section === "main" && <span className="overlay-card-quantity">/{card.quantity}</span>}
               {odds && <small className="overlay-draw-odds">{odds}</small>}
             </span>
           </li>

@@ -247,7 +247,7 @@ function ShortcutField({ value, disabled, onChange }: { value: string; disabled?
 function SamplePanel({ title, opponent, previews, delay, showDrawOdds }: { showDrawOdds?: boolean; title: string; opponent: boolean; previews: boolean; delay: number }) {
   return <div className="overlay-settings-sample">
     <strong>{title}</strong>
-    <small>{opponent ? "3 cards seen" : "Library · 53 cards"}{showDrawOdds && ` · Land on next draw ${nextDrawOdds(22, 53)}`}</small>
+    <small>{opponent ? "3 cards seen" : "Library · 53 cards"}{showDrawOdds && <span className="overlay-settings-sample-odds">Land on next draw {nextDrawOdds(22, 53)}</span>}</small>
     <SampleCard name={opponent ? "Lightning Strike" : "Llanowar Elves"} quantity={4} odds={showDrawOdds ? nextDrawOdds(4, 53) : undefined} mana={opponent ? ["1", "R"] : ["G"]} previews={previews} delay={delay} />
     <SampleCard name={opponent ? "Monastery Swiftspear" : "Elvish Archdruid"} quantity={3} odds={showDrawOdds ? nextDrawOdds(3, 53) : undefined} mana={opponent ? ["R"] : ["1", "G", "G"]} previews={previews} delay={delay} />
     {!opponent ? <div className="overlay-settings-sample-menus"><span>Lands <span>›</span></span><span>Sideboard <span>›</span></span></div> : null}

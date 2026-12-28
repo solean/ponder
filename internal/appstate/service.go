@@ -3,7 +3,9 @@ package appstate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/solean/ponder/internal/ai"
+	"github.com/solean/ponder/internal/applog"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/ingest"
 	"github.com/solean/ponder/internal/model"
@@ -25,43 +28,59 @@ const liveLogCheckInterval = 100 * time.Millisecond
 const supportDirName = "ponder"
 
 type Options struct {
-	Store                  *db.Store
-	DBPath                 string
-	SupportDir             string
-	ConfigPath             string
-	DefaultLogPath         string
-	DefaultPrevLogPath     string
-	DefaultPollInterval    time.Duration
+	Store               *db.Store
+	DBPath              string
+	SupportDir          string
+	ConfigPath          string
+	DefaultLogPath      string
+	DefaultPrevLogPath  string
+	DefaultPollInterval time.Duration
+	// AppLogDir is where the app writes its own log files; empty when it
+	// logs only to stderr (development builds, headless serve).
+	AppLogDir              string
 	Capabilities           Capabilities
 	OverlayShortcutChanged func(string) error
+	AppIconChanged         func(string) error
 	// LiveDataChanged runs after a successful live parse commits new lines.
 	// It must return promptly and is called without holding the service lock.
 	LiveDataChanged func()
 }
 
 // Capabilities advertises native-shell integrations available to the frontend.
-// Both are false in headless serve mode; the desktop app enables them.
+// These are false in headless serve mode; the desktop app enables supported ones.
 type Capabilities struct {
 	PickFile bool `json:"pickFile"`
 	Reveal   bool `json:"reveal"`
+	AppIcon  bool `json:"appIcon"`
 }
 
 type Config struct {
+	AppIcon             string           `json:"appIcon"`
 	Overlay             *OverlaySettings `json:"overlay,omitempty"`
 	LogPath             string           `json:"logPath"`
 	PollIntervalSeconds int              `json:"pollIntervalSeconds"`
 	IncludePrev         bool             `json:"includePrev"`
 	AutoStartLive       bool             `json:"autoStartLive"`
 	AutoCheckUpdates    bool             `json:"autoCheckUpdates"`
-	AIProvider          string           `json:"aiProvider"`
-	AIModel             string           `json:"aiModel"`
+	// StartHiddenAtLogin keeps the main window closed when the launch-at-login
+	// agent starts the app; only the menu bar item appears.
+	StartHiddenAtLogin bool   `json:"startHiddenAtLogin"`
+	AIProvider         string `json:"aiProvider"`
+	AIModel            string `json:"aiModel"`
 	// SeventeenLandsUserGroup limits draft card ratings to one 17Lands player
 	// group ("top", "middle", "bottom"); empty rates across all players.
 	SeventeenLandsUserGroup string `json:"seventeenLandsUserGroup"`
 	// SeventeenLandsFormat pins draft card ratings to one 17Lands event type
 	// (e.g. "PremierDraft"); empty uses the format of the draft being viewed.
 	SeventeenLandsFormat string `json:"seventeenLandsFormat"`
+	// ArenaAccount limits lists and stats to one Arena account: a persona ID,
+	// ArenaAccountAll, or empty for the account the live log shows while
+	// Arena runs (every account otherwise).
+	ArenaAccount string `json:"arenaAccount"`
 }
+
+// ArenaAccountAll is the ArenaAccount setting that shows every account.
+const ArenaAccountAll = "all"
 
 var seventeenLandsUserGroups = map[string]bool{"top": true, "middle": true, "bottom": true}
 
@@ -102,6 +121,7 @@ type OperationResult struct {
 
 type Status struct {
 	Version               string           `json:"version"`
+	OSVersion             string           `json:"osVersion,omitempty"`
 	DBPath                string           `json:"dbPath"`
 	DBSizeBytes           int64            `json:"dbSizeBytes"`
 	SupportDir            string           `json:"supportDir"`
@@ -113,6 +133,10 @@ type Status struct {
 	PreviousLogPath       string           `json:"previousLogPath"`
 	ActiveLogPathExists   bool             `json:"activeLogPathExists"`
 	PreviousLogPathExists bool             `json:"previousLogPathExists"`
+	DetailedLogs          string           `json:"detailedLogs,omitempty"` // DetailedLogsEnabled, DetailedLogsDisabled, or "" if unknown.
+	AppLogDir             string           `json:"appLogDir,omitempty"`
+	AppLogPath            string           `json:"appLogPath,omitempty"`
+	AppLogPathExists      bool             `json:"appLogPathExists"`
 	LiveRunning           bool             `json:"liveRunning"`
 	LiveStartedAt         string           `json:"liveStartedAt,omitempty"`
 	LiveLastTickAt        string           `json:"liveLastTickAt,omitempty"`
@@ -121,6 +145,12 @@ type Status struct {
 	LastError             string           `json:"lastError,omitempty"`
 	Capabilities          Capabilities     `json:"capabilities"`
 	UpdateCheck           *UpdateCheck     `json:"updateCheck,omitempty"`
+	ConfigReset           *ConfigReset     `json:"configReset,omitempty"`
+	// LastDataFile is the last backup or export the user saved, or backup
+	// they restored from, this session.
+	LastDataFile string `json:"lastDataFile,omitempty"`
+	// SafetyBackupPath is the copy of the data a restore or delete replaced.
+	SafetyBackupPath string `json:"safetyBackupPath,omitempty"`
 }
 
 type Service struct {
@@ -131,22 +161,30 @@ type Service struct {
 	defaultLogPath     string
 	defaultPrevLogPath string
 	defaultPoll        time.Duration
+	appLogDir          string
 	capabilities       Capabilities
 
 	updateMu               sync.Mutex
 	overlayShortcutChanged func(string) error
+	appIconChanged         func(string) error
 	liveDataChanged        func()
+	liveMu                 sync.Mutex // Serializes starting and joining the live loop.
+	liveClosed             bool
+	liveCancel             context.CancelFunc
+	liveDone               chan struct{}
 	mu                     sync.RWMutex
 	config                 Config
 	liveRunning            bool
+	liveParser             *ingest.Parser
 	liveStartedAt          time.Time
 	liveLastTickAt         time.Time
-	liveCancel             context.CancelFunc
-	liveDone               chan struct{}
 	lastImport             *OperationResult
 	lastLiveActivity       *OperationResult
 	lastError              string
 	lastUpdateCheck        *UpdateCheck
+	configReset            *ConfigReset
+	lastDataFile           string
+	lastSafetyBackup       string
 }
 
 func NewService(opts Options) (*Service, error) {
@@ -196,10 +234,14 @@ func NewService(opts Options) (*Service, error) {
 		AIModel:             ai.DefaultClaudeModel,
 	}
 
+	var configReset *ConfigReset
 	if raw, err := os.ReadFile(configPath); err == nil {
 		var saved Config
 		if unmarshalErr := json.Unmarshal(raw, &saved); unmarshalErr == nil {
 			cfg = normalizeConfig(saved, poll)
+		} else {
+			configReset = backupCorruptConfig(configPath, raw, unmarshalErr, time.Now())
+			log.Printf("appstate: %s; starting with default settings (backup: %q)", configReset.Reason, configReset.BackupPath)
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read appstate config: %w", err)
@@ -213,10 +255,13 @@ func NewService(opts Options) (*Service, error) {
 		defaultLogPath:         currentLogPath,
 		defaultPrevLogPath:     prevLogPath,
 		defaultPoll:            poll,
+		appLogDir:              strings.TrimSpace(opts.AppLogDir),
 		capabilities:           opts.Capabilities,
 		config:                 normalizeConfig(cfg, poll),
 		overlayShortcutChanged: opts.OverlayShortcutChanged,
+		appIconChanged:         opts.AppIconChanged,
 		liveDataChanged:        opts.LiveDataChanged,
+		configReset:            configReset,
 	}, nil
 }
 
@@ -234,6 +279,13 @@ func (s *Service) Status() Status {
 		cloned := *s.lastUpdateCheck
 		lastUpdateCheck = &cloned
 	}
+	var configReset *ConfigReset
+	if s.configReset != nil {
+		cloned := *s.configReset
+		configReset = &cloned
+	}
+	lastDataFile := s.lastDataFile
+	lastSafetyBackup := s.lastSafetyBackup
 	s.mu.RUnlock()
 
 	activeLogPath := strings.TrimSpace(cfg.LogPath)
@@ -246,8 +298,14 @@ func (s *Service) Status() Status {
 		prevLogPath = s.defaultPrevLogPath
 	}
 
+	appLogPath := ""
+	if s.appLogDir != "" {
+		appLogPath = filepath.Join(s.appLogDir, applog.FileName)
+	}
+
 	return Status{
 		Version:               version.Version,
+		OSVersion:             osVersion(),
 		DBPath:                s.dbPath,
 		DBSizeBytes:           databaseSize(s.dbPath),
 		SupportDir:            s.supportDir,
@@ -259,6 +317,10 @@ func (s *Service) Status() Status {
 		PreviousLogPath:       prevLogPath,
 		ActiveLogPathExists:   fileExists(activeLogPath),
 		PreviousLogPathExists: fileExists(prevLogPath),
+		DetailedLogs:          detectDetailedLogs(activeLogPath),
+		AppLogDir:             s.appLogDir,
+		AppLogPath:            appLogPath,
+		AppLogPathExists:      fileExists(appLogPath),
 		LiveRunning:           liveRunning,
 		LiveStartedAt:         formatTime(liveStartedAt),
 		LiveLastTickAt:        formatTime(liveLastTickAt),
@@ -267,7 +329,19 @@ func (s *Service) Status() Status {
 		LastError:             lastError,
 		Capabilities:          s.capabilities,
 		UpdateCheck:           lastUpdateCheck,
+		ConfigReset:           configReset,
+		LastDataFile:          lastDataFile,
+		SafetyBackupPath:      lastSafetyBackup,
 	}
+}
+
+// DismissConfigReset clears the startup notice about a reset config once the
+// user has seen it. The backup file stays where it is.
+func (s *Service) DismissConfigReset() Status {
+	s.mu.Lock()
+	s.configReset = nil
+	s.mu.Unlock()
+	return s.Status()
 }
 
 // Config returns a snapshot of persisted runtime and AI preferences.
@@ -285,9 +359,8 @@ func (s *Service) SetUpdateCheck(result UpdateCheck) {
 	s.mu.Unlock()
 }
 
-// MaybeAutoStartLive starts the live poller when the saved config asks for it
-// and the active log exists. Called once at app launch; a failure should be
-// logged by the caller, not abort startup.
+// MaybeAutoStartLive starts the live poller when the saved config asks for it.
+// The poller waits if Arena has yet to create the active log.
 func (s *Service) MaybeAutoStartLive() (bool, error) {
 	s.mu.RLock()
 	cfg := s.config
@@ -295,13 +368,6 @@ func (s *Service) MaybeAutoStartLive() (bool, error) {
 	s.mu.RUnlock()
 
 	if !cfg.AutoStartLive || running {
-		return false, nil
-	}
-	activeLogPath := strings.TrimSpace(cfg.LogPath)
-	if activeLogPath == "" {
-		activeLogPath = s.defaultLogPath
-	}
-	if !fileExists(activeLogPath) {
 		return false, nil
 	}
 	if _, err := s.StartLive(); err != nil {
@@ -313,7 +379,7 @@ func (s *Service) MaybeAutoStartLive() (bool, error) {
 // RevealablePaths lists the filesystem paths the UI displays; the desktop
 // reveal endpoint refuses anything outside this set.
 func (s Status) RevealablePaths() []string {
-	return []string{
+	paths := []string{
 		s.DBPath,
 		s.SupportDir,
 		s.ConfigPath,
@@ -321,34 +387,90 @@ func (s Status) RevealablePaths() []string {
 		s.PreviousLogPath,
 		s.DefaultLogPath,
 		s.DefaultPrevLogPath,
+		s.AppLogDir,
+		s.LastDataFile,
+		s.SafetyBackupPath,
 	}
+	if s.ConfigReset != nil {
+		paths = append(paths, s.ConfigReset.BackupPath)
+	}
+	return paths
 }
+
+// ErrInvalidAppIcon means UpdateConfig was asked for an app icon that doesn't
+// exist. It's the caller's mistake, so the API reports it as a bad request.
+var ErrInvalidAppIcon = errors.New("app icon must be white, blue, or charcoal")
 
 func (s *Service) UpdateConfig(next Config) (Status, error) {
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
-	next.Overlay = s.Config().Overlay // Dedicated overlay endpoint owns these settings.
+	previous := s.Config()
+	next.Overlay = previous.Overlay // Dedicated overlay endpoint owns these settings.
+	// Older clients omit this field when saving unrelated preferences.
+	if next.AppIcon == "" {
+		next.AppIcon = previous.AppIcon
+	} else if !validAppIcon(next.AppIcon) {
+		return s.Status(), ErrInvalidAppIcon
+	}
 	cfg := normalizeConfig(next, s.defaultPoll)
+	iconChanged := cfg.AppIcon != previous.AppIcon
+	if iconChanged {
+		if s.appIconChanged == nil {
+			return s.Status(), fmt.Errorf("app icon selection is unavailable")
+		}
+		if err := s.appIconChanged(cfg.AppIcon); err != nil {
+			return s.Status(), err
+		}
+	}
 	if err := s.saveConfig(cfg); err != nil {
+		if iconChanged {
+			if rollbackErr := s.appIconChanged(previous.AppIcon); rollbackErr != nil {
+				return s.Status(), fmt.Errorf("%v; restore app icon: %w", err, rollbackErr)
+			}
+		}
 		return s.Status(), err
 	}
 
+	s.liveMu.Lock()
 	s.mu.Lock()
 	restartLive := s.liveRunning && trackingConfigChanged(s.config, cfg)
 	s.config = cfg
 	s.mu.Unlock()
 
+	var err error
 	if restartLive {
-		if _, err := s.StopLive(); err != nil {
-			return s.Status(), err
-		}
-		if _, err := s.StartLive(); err != nil {
-			return s.Status(), err
+		s.stopLive()
+		if startErr := s.startLive(); startErr != nil {
+			err = fmt.Errorf("%w: %w", ErrLiveRestartFailed, startErr)
+			// startLive records the fixable failures; make sure the status
+			// explains every other one too.
+			s.mu.Lock()
+			if s.lastError == "" {
+				s.lastError = "Live tracking stopped because it couldn't restart with the new settings."
+			}
+			s.mu.Unlock()
 		}
 	}
+	s.liveMu.Unlock()
 
-	return s.Status(), nil
+	return s.Status(), err
 }
+
+// ErrLiveRestartFailed wraps the error when UpdateConfig saved the config but
+// couldn't restart live tracking with it. Live tracking is then stopped, and
+// the status's LastError says why.
+var ErrLiveRestartFailed = errors.New("settings saved, but live tracking couldn't restart")
+
+// Errors from ParseNow and StartLive that users can fix themselves, by stopping
+// live tracking or changing the log path. The API reports them as bad requests
+// with their message; anything else is an internal failure.
+var (
+	ErrLiveTrackingRunning = errors.New("stop live tracking before running a manual import")
+	ErrNoDefaultLogs       = errors.New("no default MTGA logs found in ~/Library/Logs/Wizards Of The Coast/MTGA (use a custom log path)")
+	ErrNoLogPath           = errors.New("no active MTGA log path configured")
+	ErrLogNotFound         = errors.New("log file not found")
+	ErrLogPathIsDirectory  = errors.New("log path is a directory")
+)
 
 func (s *Service) ParseNow(ctx context.Context, resume bool) (OperationResult, error) {
 	s.mu.RLock()
@@ -357,7 +479,7 @@ func (s *Service) ParseNow(ctx context.Context, resume bool) (OperationResult, e
 	s.mu.RUnlock()
 
 	if liveRunning {
-		return OperationResult{}, fmt.Errorf("stop live tracking before running a manual import")
+		return OperationResult{}, ErrLiveTrackingRunning
 	}
 
 	logPaths, err := ResolveParseLogPaths(cfg.LogPath, cfg.IncludePrev)
@@ -369,6 +491,10 @@ func (s *Service) ParseNow(ctx context.Context, resume bool) (OperationResult, e
 	parser := ingest.NewParser(s.store)
 	statsByFile := make([]model.ParseStats, 0, len(logPaths))
 	for _, logPath := range logPaths {
+		if err := checkImportLogPath(logPath); err != nil {
+			s.setLastError(err.Error())
+			return OperationResult{}, err
+		}
 		stats, err := parser.ParseFile(ctx, logPath, resume)
 		if err != nil {
 			s.setLastError(err.Error())
@@ -388,27 +514,33 @@ func (s *Service) ParseNow(ctx context.Context, resume bool) (OperationResult, e
 }
 
 func (s *Service) StartLive() (Status, error) {
-	s.mu.RLock()
-	if s.liveRunning {
-		s.mu.RUnlock()
-		return s.Status(), nil
-	}
-	cfg := s.config
-	s.mu.RUnlock()
+	s.liveMu.Lock()
+	err := s.startLive()
+	s.liveMu.Unlock()
+	return s.Status(), err
+}
 
+// startLive must be called with liveMu held.
+func (s *Service) startLive() error {
+	if s.liveClosed {
+		return errors.New("live tracking is shutting down")
+	}
+	if s.liveDone != nil {
+		return nil
+	}
+
+	cfg := s.Config()
 	activeLogPath := strings.TrimSpace(cfg.LogPath)
 	if activeLogPath == "" {
 		activeLogPath = s.defaultLogPath
 	}
 	if activeLogPath == "" {
-		err := fmt.Errorf("no active MTGA log path configured")
-		s.setLastError(err.Error())
-		return s.Status(), err
+		s.setLastError(ErrNoLogPath.Error())
+		return ErrNoLogPath
 	}
-	if !fileExists(activeLogPath) {
-		err := fmt.Errorf("active log path not found: %s", activeLogPath)
+	if err := validateLiveLogPath(activeLogPath); err != nil {
 		s.setLastError(err.Error())
-		return s.Status(), err
+		return err
 	}
 
 	poll := time.Duration(cfg.PollIntervalSeconds) * time.Second
@@ -418,53 +550,66 @@ func (s *Service) StartLive() (Status, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	parser := ingest.NewParser(s.store)
-	startedAt := time.Now().UTC()
 	initialLogPaths := s.initialLiveLogPaths(cfg, activeLogPath)
-
-	s.mu.Lock()
-	if s.liveRunning {
-		s.mu.Unlock()
-		cancel()
-		return s.Status(), nil
-	}
-	s.liveRunning = true
-	s.liveStartedAt = startedAt
-	s.liveLastTickAt = time.Time{}
 	s.liveCancel = cancel
 	s.liveDone = done
+
+	s.mu.Lock()
+	s.liveRunning = true
+	s.liveStartedAt = time.Now().UTC()
+	s.liveLastTickAt = time.Time{}
 	s.lastError = ""
 	s.mu.Unlock()
 
+	parser := ingest.NewParser(s.store)
+	s.mu.Lock()
+	s.liveParser = parser
+	s.mu.Unlock()
 	go s.runLiveLoop(ctx, done, parser, initialLogPaths, activeLogPath, poll)
-
-	return s.Status(), nil
+	return nil
 }
 
 func (s *Service) StopLive() (Status, error) {
-	s.mu.Lock()
-	if !s.liveRunning {
-		s.mu.Unlock()
-		return s.Status(), nil
+	s.liveMu.Lock()
+	s.stopLive()
+	s.liveMu.Unlock()
+	return s.Status(), nil
+}
+
+// ShutdownLive stops and joins the poller and prevents it from being restarted.
+func (s *Service) ShutdownLive() {
+	s.liveMu.Lock()
+	defer s.liveMu.Unlock()
+	s.liveClosed = true
+	s.stopLive()
+}
+
+// stopLive must be called with liveMu held. The loop can still take mu while
+// finishing its current tick.
+func (s *Service) stopLive() {
+	if s.liveDone == nil {
+		return
 	}
-	cancel := s.liveCancel
-	done := s.liveDone
-	s.liveRunning = false
+	s.liveCancel()
+	<-s.liveDone
 	s.liveCancel = nil
 	s.liveDone = nil
+	s.mu.Lock()
+	s.liveRunning = false
+	s.liveParser = nil
 	s.mu.Unlock()
+}
 
-	if cancel != nil {
-		cancel()
+// LiveArenaAccount returns the Arena account in the log live tracking reads,
+// or "" when tracking is off or the log hasn't named an account yet.
+func (s *Service) LiveArenaAccount() string {
+	s.mu.RLock()
+	parser := s.liveParser
+	s.mu.RUnlock()
+	if parser == nil {
+		return ""
 	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-		}
-	}
-
-	return s.Status(), nil
+	return parser.PersonaID()
 }
 
 func (s *Service) runLiveLoop(
@@ -477,29 +622,37 @@ func (s *Service) runLiveLoop(
 ) {
 	defer close(done)
 
-	runTick := func(logPaths []string) bool {
+	runTick := func(logPaths []string) {
+		parsedPaths := make([]string, 0, len(logPaths))
 		statsByFile := make([]model.ParseStats, 0, len(logPaths))
 		for _, logPath := range logPaths {
 			stats, err := parser.ParseFile(ctx, logPath, true)
 			if err != nil {
 				// StopLive cancels mid-parse; that is not a tracking failure.
 				if ctx.Err() != nil {
-					return false
+					return
+				}
+				if errors.Is(err, os.ErrNotExist) {
+					continue
 				}
 				now := time.Now().UTC()
 				s.mu.Lock()
 				s.liveLastTickAt = now
 				s.lastError = fmt.Sprintf("live parse error for %s: %v", logPath, err)
 				s.mu.Unlock()
-				return false
+				return
 			}
+			parsedPaths = append(parsedPaths, logPath)
 			statsByFile = append(statsByFile, stats)
+		}
+		if len(statsByFile) == 0 {
+			return
 		}
 		now := time.Now().UTC()
 
 		s.mu.Lock()
 		s.liveLastTickAt = now
-		result := summarizeOperation("live", logPaths, statsByFile)
+		result := summarizeOperation("live", parsedPaths, statsByFile)
 		for _, stats := range statsByFile {
 			result.HasActivity = result.HasActivity || hasActivity(stats)
 		}
@@ -511,7 +664,6 @@ func (s *Service) runLiveLoop(
 		if result.LinesRead > 0 && s.liveDataChanged != nil {
 			s.liveDataChanged()
 		}
-		return true
 	}
 
 	// Capture before parsing so writes arriving during a parse are noticed on
@@ -533,14 +685,48 @@ func (s *Service) runLiveLoop(
 			runTick([]string{activeLogPath})
 		case <-changeTicker.C:
 			info, err := os.Stat(activeLogPath)
-			if err != nil || (lastInfo != nil && os.SameFile(lastInfo, info) &&
-				lastInfo.Size() == info.Size() && lastInfo.ModTime().Equal(info.ModTime())) {
+			if err != nil {
+				lastInfo = nil
+				continue
+			}
+			if lastInfo != nil && os.SameFile(lastInfo, info) &&
+				lastInfo.Size() == info.Size() && lastInfo.ModTime().Equal(info.ModTime()) {
 				continue
 			}
 			lastInfo = info
 			runTick([]string{activeLogPath})
 		}
 	}
+}
+
+func validateLiveLogPath(path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check active log path: %w", err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%w: %s", ErrLogPathIsDirectory, path)
+	}
+	return nil
+}
+
+// checkImportLogPath reports a manual-import log that's missing or a directory
+// as the user's mistake, before the parser turns it into an internal error.
+func checkImportLogPath(path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %s", ErrLogNotFound, path)
+	}
+	if err != nil {
+		return fmt.Errorf("check log path: %w", err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%w: %s", ErrLogPathIsDirectory, path)
+	}
+	return nil
 }
 
 // initialLiveLogPaths imports the retained Player-prev.log once on each live
@@ -559,14 +745,11 @@ func (s *Service) initialLiveLogPaths(cfg Config, activeLogPath string) []string
 }
 
 func (s *Service) saveConfig(cfg Config) error {
-	if err := os.MkdirAll(filepath.Dir(s.configPath), 0o755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
-	}
 	payload, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	if err := os.WriteFile(s.configPath, append(payload, '\n'), 0o644); err != nil {
+	if err := WriteFileAtomic(s.configPath, append(payload, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil
@@ -600,6 +783,9 @@ func supportDirPath(base string) string {
 }
 
 func normalizeConfig(cfg Config, poll time.Duration) Config {
+	if !validAppIcon(cfg.AppIcon) {
+		cfg.AppIcon = "white"
+	}
 	if cfg.Overlay == nil || ValidateOverlaySettings(*cfg.Overlay) != nil {
 		defaults := DefaultOverlaySettings()
 		cfg.Overlay = &defaults
@@ -616,8 +802,17 @@ func normalizeConfig(cfg Config, poll time.Duration) Config {
 	if !seventeenLandsFormats[cfg.SeventeenLandsFormat] {
 		cfg.SeventeenLandsFormat = ""
 	}
+	cfg.ArenaAccount = strings.TrimSpace(cfg.ArenaAccount)
+	if cfg.ArenaAccount != ArenaAccountAll && !db.IsValidPersonaID(cfg.ArenaAccount) {
+		cfg.ArenaAccount = ""
+	}
 	return cfg
 }
+
+func validAppIcon(value string) bool {
+	return value == "white" || value == "blue" || value == "charcoal"
+}
+
 func trackingConfigChanged(a, b Config) bool {
 	return a.LogPath != b.LogPath ||
 		a.PollIntervalSeconds != b.PollIntervalSeconds ||

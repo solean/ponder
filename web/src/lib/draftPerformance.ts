@@ -16,6 +16,16 @@ export type DraftPerformanceFilter = {
   format: string | null;
 };
 
+/** Whether a session's event matches the set and format filters. */
+export function matchesDraftFilter(draft: DraftSession, filter: DraftPerformanceFilter): boolean {
+  if (filter.setCode == null && filter.format == null) return true;
+  const parsed = parseEventName(draft.eventName);
+  return (
+    (filter.setCode == null || parsed.setCode === filter.setCode) &&
+    (filter.format == null || parsed.category === filter.format)
+  );
+}
+
 export type DraftPerformancePoint = {
   sessionId: number;
   eventName: string;
@@ -54,9 +64,17 @@ export function draftSessionDateValue(draft: DraftSession): number | null {
   );
 }
 
-/** Traditional draft is three Bo3 matches; the Bo1 queues run to seven wins. */
-function trophyWins(format: string): number {
-  return format === "Traditional Draft" ? 3 : 7;
+/** Wins needed for a trophy in the sessions table and performance chart. */
+export function trophyWins(format: string): number {
+  switch (format) {
+    case "Traditional Draft":
+    case "Traditional Powered Cube Draft":
+      return 3;
+    case "Pick Two Powered Cube Draft":
+      return 4;
+    default:
+      return 7;
+  }
 }
 
 type DraftRun = Omit<DraftPerformancePoint, "eventNumber" | "all" | "rolling">;

@@ -211,3 +211,58 @@ func TestCourseRecordsOverrideIncompleteReusedDeckResults(t *testing.T) {
 		}
 	}
 }
+
+func TestRepairCubeRunsWithoutCourse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		event        string
+		wins, losses int
+		want         string
+	}{
+		{"CubeDraft_PowerTraditional", 3, 0, "claimed"},
+		{"CubeDraft_PoweredTraditional_20261215", 2, 1, "claimed"},
+		{"CubeDraft_PowerTraditional", 2, 0, "active"},
+		{"CubeDraft_Powered_PickTwo", 4, 0, "claimed"},
+		{"CubeDraft_Powered_PickTwo", 1, 2, "claimed"},
+		{"CubeDraft_Powered_PickTwo", 3, 1, "active"},
+		{"CubeDraft_Powered_20261215", 3, 2, "active"},
+		{"CubeDraft_Power", 7, 1, "claimed"},
+		{"CubeDraft_Power", 1, 3, "claimed"},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			ctx := t.Context()
+			database, store := openEconomyTestDB(t)
+			const start = "2026-12-15T10:00:00Z"
+			if _, err := database.ExecContext(ctx, `
+				INSERT INTO draft_sessions(event_name, is_bot_draft, started_at, created_at, updated_at)
+				VALUES (?1, 0, ?2, ?2, ?2);
+				INSERT INTO decks(arena_deck_id, event_name, format, created_at, updated_at)
+				VALUES ('deck', ?1, 'Draft', ?2, ?2);`, tc.event, start); err != nil {
+				t.Fatal(err)
+			}
+			for i := range tc.wins + tc.losses {
+				result := "win"
+				if i >= tc.wins {
+					result = "loss"
+				}
+				if _, err := database.ExecContext(ctx, `
+					INSERT INTO matches(arena_match_id, event_name, result, created_at, updated_at)
+					VALUES (?1, ?2, ?3, ?4, ?4);
+					INSERT INTO match_decks(match_id, deck_id, snapshot_reason, created_at)
+					VALUES (last_insert_rowid(), 1, 'test', ?4);`, i, tc.event, result, start); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.RepairEventRunInstances(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var status string
+			if err := database.QueryRowContext(ctx, "SELECT status FROM event_runs WHERE event_name = ?", tc.event).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			if status != tc.want {
+				t.Errorf("%d-%d: got %s, want %s", tc.wins, tc.losses, status, tc.want)
+			}
+		})
+	}
+}

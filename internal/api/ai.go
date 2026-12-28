@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -33,22 +35,28 @@ func (s *Server) aiSelection() (string, string) {
 
 type aiStatusResponse struct {
 	ai.Status
-	Usage      db.AIUsageSummary `json:"usage"`
-	UsageError string            `json:"usageError,omitempty"`
+	// Usage is left out when the summary fails; UsageError then says so in
+	// words for users. The underlying error only goes to the log.
+	Usage      *db.AIUsageSummary `json:"usage,omitempty"`
+	UsageError string             `json:"usageError,omitempty"`
 }
 
 func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAI(w) {
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	provider, model := s.aiSelection()
 	status := s.aiProvider.Status(r.Context(), provider, model)
-	usage, err := s.store.GetAIUsageSummary(r.Context())
-	response := aiStatusResponse{Status: status, Usage: usage}
-	if err != nil {
+	response := aiStatusResponse{Status: status}
+	if usage, err := s.store.GetAIUsageSummary(r.Context()); err != nil {
 		log.Printf("AI usage summary failed: %v", err)
-		response.UsageError = err.Error()
+		response.UsageError = internalErrorMessage("load token usage")
+	} else {
+		response.Usage = &usage
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -69,7 +77,7 @@ func (s *Server) handleDeckPrimer(w http.ResponseWriter, r *http.Request, deckID
 func (s *Server) handleDeckPrimerGet(w http.ResponseWriter, r *http.Request, deckID int64) {
 	primer, err := s.store.GetDeckPrimer(r.Context(), deckID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the deck primer", err)
 		return
 	}
 	if primer == nil {
@@ -179,8 +187,12 @@ func (s *Server) handleDeckPrimerGenerate(w http.ResponseWriter, r *http.Request
 	}
 
 	detail, err := s.store.GetDeckDetail(r.Context(), deckID, 50)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "deck not found")
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load this deck", err)
 		return
 	}
 	if len(detail.Cards) == 0 {

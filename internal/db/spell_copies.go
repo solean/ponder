@@ -3,31 +3,11 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/solean/ponder/internal/model"
 )
-
-func migrateSpellCopyColumns(ctx context.Context, conn dbConn) error {
-	for _, table := range []string{"match_replay_frame_objects", "match_card_plays"} {
-		for _, column := range []string{"is_copy", "cast_confirmed"} {
-			has, err := tableHasColumn(ctx, conn, table, column)
-			if err != nil {
-				return err
-			}
-			if !has {
-				if _, err := conn.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+column+` INTEGER NOT NULL DEFAULT 0`); err != nil {
-					return fmt.Errorf("add %s.%s: %w", table, column, err)
-				}
-			}
-		}
-	}
-	// Legacy archives retain isCopy in detailsJson and cast evidence in frame
-	// annotations. RefreshMatchAnalytics reconciles those facts before deriving.
-	return invalidateAnalyticsCoverageOnce(ctx, conn, "spell_copies_backfill_v1")
-}
 
 // MarkMatchCardPlayCopy preserves the timeline but removes physical-card evidence,
 // including observations recorded before copy identity arrived.
@@ -47,16 +27,12 @@ func markMatchCardPlayCopy(ctx context.Context, tx *sql.Tx, matchID, gameNumber,
 		return fmt.Errorf("mark copy timeline observation: %w", err)
 	}
 	// A match page may have derived counts before a sparse diff revealed this
-	// was a copy. Do not let that cached count resurrect it in live reads.
+	// was a copy. Do not let that cached count resurrect it in live reads. The
+	// count may be stored under the card's front face rather than this id, so
+	// clear the whole match; the coverage delete below has it derived again.
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM match_opponent_card_counts WHERE match_id = ? AND card_id IN (
-			SELECT card_id FROM match_card_plays WHERE match_id = ? AND game_number = ? AND instance_id = ?
-			UNION
-			SELECT o.card_id FROM match_replay_frame_objects o
-			JOIN match_replay_frames f ON f.id = o.frame_id
-			WHERE f.match_id = ? AND f.game_number = ? AND o.instance_id = ?
-		)
-	`, matchID, matchID, gameNumber, instanceID, matchID, gameNumber, instanceID); err != nil {
+		DELETE FROM match_opponent_card_counts WHERE match_id = ?
+	`, matchID); err != nil {
 		return fmt.Errorf("invalidate copied card count: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM match_analytics_coverage WHERE match_id = ?`, matchID); err != nil {
@@ -129,11 +105,13 @@ func (s *Store) reconcileMatchCopyFacts(ctx context.Context, matchID int64, fram
 		}
 	}
 	if found && changed {
-		raw, err := json.Marshal(replayArchivePayload{SchemaVersion: replayArchiveSchemaVersion, Frames: archived})
+		compressed, err := encodeReplayArchive(archived)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE match_replay_archives SET payload_zstd = ?, updated_at = ? WHERE match_id = ?`, getZstdEncoder().EncodeAll(raw, nil), nowUTC(), matchID); err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE match_replay_archives SET schema_version = ?, payload_zstd = ?, updated_at = ? WHERE match_id = ?
+		`, replayArchiveVersionSharedObjects, compressed, nowUTC(), matchID); err != nil {
 			return fmt.Errorf("backfill archived copy flags: %w", err)
 		}
 	}

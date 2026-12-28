@@ -41,6 +41,11 @@ func int64Ptr(v int64) *int64 {
 
 func insertReplayTestFrame(t *testing.T, store *Store, tx *sql.Tx, arenaMatchID string, gameNumber, gameStateID, turnNumber int64, lifeTotalsJSON string, objects []model.MatchReplayFrameObjectRow) {
 	t.Helper()
+	insertAnnotatedReplayTestFrame(t, store, tx, arenaMatchID, gameNumber, gameStateID, turnNumber, lifeTotalsJSON, `{"annotations":[]}`, objects)
+}
+
+func insertAnnotatedReplayTestFrame(t *testing.T, store *Store, tx *sql.Tx, arenaMatchID string, gameNumber, gameStateID, turnNumber int64, lifeTotalsJSON, annotationsJSON string, objects []model.MatchReplayFrameObjectRow) {
+	t.Helper()
 	ctx := context.Background()
 	if _, err := store.ReplaceMatchReplayFrame(
 		ctx, tx, arenaMatchID,
@@ -48,7 +53,7 @@ func insertReplayTestFrame(t *testing.T, store *Store, tx *sql.Tx, arenaMatchID 
 		"full", "playing", "main1", "", "", "2026-03-12T19:07:00Z", "gre",
 		[]byte(lifeTotalsJSON),
 		[]byte(`[{"actionType":"play"}]`),
-		[]byte(`{"annotations":[]}`),
+		[]byte(annotationsJSON),
 		objects,
 	); err != nil {
 		t.Fatalf("ReplaceMatchReplayFrame(game=%d state=%d): %v", gameNumber, gameStateID, err)
@@ -158,6 +163,16 @@ func archiveTestMatch(t *testing.T, store *Store, arenaMatchID string) {
 	mustCommit(t, tx)
 }
 
+// withoutObjectRowIDs clears the row ids archives don't keep.
+func withoutObjectRowIDs(frames []model.MatchReplayFrameRow) []model.MatchReplayFrameRow {
+	for i := range frames {
+		for j := range frames[i].Objects {
+			frames[i].Objects[j].ID = 0
+		}
+	}
+	return frames
+}
+
 func TestArchiveMatchReplayRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -204,7 +219,7 @@ func TestArchiveMatchReplayRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMatchReplayFrames after archive: %v", err)
 	}
-	if !reflect.DeepEqual(before, after) {
+	if !reflect.DeepEqual(withoutObjectRowIDs(before), withoutObjectRowIDs(after)) {
 		t.Fatalf("replay frames changed after archive:\nbefore: %+v\nafter: %+v", before, after)
 	}
 }
@@ -247,7 +262,7 @@ func TestArchiveMatchReplayMergesLiveRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMatchReplayFrames after re-archive: %v", err)
 	}
-	if !reflect.DeepEqual(frames, merged) {
+	if !reflect.DeepEqual(withoutObjectRowIDs(frames), withoutObjectRowIDs(merged)) {
 		t.Fatalf("frames changed after re-archive:\nbefore: %+v\nafter: %+v", frames, merged)
 	}
 	if n := countRows(t, store, `SELECT COUNT(*) FROM match_replay_frames WHERE match_id = ?`, matchID); n != 0 {

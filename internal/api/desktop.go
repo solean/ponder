@@ -20,6 +20,26 @@ type Desktop interface {
 	RevealPath(path string) error
 	// OpenURL opens a URL in the user's default browser.
 	OpenURL(rawURL string) error
+	// ChooseSavePath opens a native save dialog and returns the chosen path,
+	// or "" if the user cancelled. The dialog confirms replacing a file.
+	ChooseSavePath(options FileDialog) (string, error)
+	// ChooseOpenPath opens a native open dialog for one file and returns its
+	// path, or "" if the user cancelled.
+	ChooseOpenPath(options FileDialog) (string, error)
+}
+
+// FileDialog describes a native save or open dialog.
+type FileDialog struct {
+	Title       string
+	ButtonText  string
+	DefaultName string // Save dialogs only.
+	Filters     []FileFilter
+}
+
+// FileFilter limits a dialog to files matching Pattern ("*.db;*.sqlite").
+type FileFilter struct {
+	DisplayName string
+	Pattern     string
 }
 
 // SetDesktop enables the desktop-only runtime endpoints. Call before Handler.
@@ -43,7 +63,7 @@ func (s *Server) handleRuntimePickLog(w http.ResponseWriter, r *http.Request) {
 
 	path, err := s.desktop.PickLogFile()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "open the file picker", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"path": path})
@@ -77,7 +97,7 @@ func (s *Server) handleRuntimeReveal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.desktop.RevealPath(payload.Path); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "show the file in Finder", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -111,7 +131,7 @@ func (s *Server) handleRuntimeOpenURL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.desktop.OpenURL(parsed.String()); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "open the link", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

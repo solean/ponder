@@ -10,7 +10,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/solean/ponder/internal/version"
 )
+
+// deckTypeLookupLimit bounds how long a match page waits for the types of deck
+// cards that were never drawn. If it runs out, a later visit fills them in.
+const deckTypeLookupLimit = 500 * time.Millisecond
 
 // isLandTypeLine reports whether a Scryfall type line denotes a land. Type lines
 // look like "Basic Land — Island" or "Artifact Land"; a substring check is
@@ -35,8 +42,9 @@ func isBasicLandName(name string) bool {
 }
 
 // resolveCardTypeLines returns type lines for the given cards, reading the
-// local cache first, then the MTGA client's card database, then Scryfall, and
-// caching what it finds. The local MTGA source matters for new sets: Scryfall
+// local cache first, then the MTGA client's card database, then the synced
+// card previews, then Scryfall, and caching what the MTGA database and
+// Scryfall find. The local MTGA source matters for new sets: Scryfall
 // lists their cards days before it fills in their Arena IDs.
 func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[int64]string {
 	cardIDs = uniqueCardIDs(cardIDs)
@@ -60,6 +68,15 @@ func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[
 		for id, typeLine := range local {
 			resolved[id] = typeLine
 			newlyResolved[id] = typeLine
+		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
+	}
+
+	if len(unresolved) > 0 {
+		for id, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if typeLine := strings.TrimSpace(preview.TypeLine); typeLine != "" {
+				resolved[id] = typeLine
+			}
 		}
 		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
@@ -223,7 +240,7 @@ func (s *Server) fetchCardTypeLineBatch(ctx context.Context, cardIDs []int64) (m
 		return nil, fmt.Errorf("build scryfall type request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+	req.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 	res, err := s.doScryfallRequest(req)
 	if err != nil {
@@ -261,7 +278,7 @@ func (s *Server) fetchCardTypeLineBatch(ctx context.Context, cardIDs []int64) (m
 			return out, fmt.Errorf("build scryfall type next page request: %w", err)
 		}
 		nextReq.Header.Set("Accept", "application/json")
-		nextReq.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+		nextReq.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 		nextRes, err := s.doScryfallRequest(nextReq)
 		if err != nil {

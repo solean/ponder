@@ -74,6 +74,7 @@ export type CardStatsResponse = {
   stale?: boolean;
   sourceUrl?: string;
   meanGihWinRate?: number;
+  printingAliases?: Record<string, number>;
   cards: CardStat[];
 };
 
@@ -99,6 +100,13 @@ export type Match = {
   deckColorsKnown?: boolean;
   opponentDeckColors?: string[] | null;
   opponentDeckColorsKnown?: boolean;
+  saved?: boolean;
+  tags?: string[] | null;
+};
+
+export type MatchTagUsage = {
+  tag: string;
+  count: number;
 };
 
 export type MatchList = {
@@ -166,8 +174,6 @@ export type MatchReplayChange = {
 };
 
 export type MatchReplayFrameObject = {
-  id: number;
-  frameId: number;
   instanceId: number;
   cardId: number;
   cardName?: string;
@@ -214,7 +220,6 @@ export type MatchReplayFrame = {
   winningPlayerSide?: "self" | "opponent" | "unknown";
   winReason?: string;
   recordedAt?: string;
-  actionsJson?: string;
   annotationsJson?: string;
   objects?: MatchReplayFrameObject[];
   changes?: MatchReplayChange[];
@@ -269,6 +274,8 @@ export type GameAnalytics = {
   openingHandSource?: string;
   openingHandConfidence: "exact" | "derived" | "unknown";
   openingHands: OpeningHand[];
+  /** What was left to draw after the opening hand; absent when not fully known. */
+  openingLibrary?: { cards: number; lands: number };
   landAnalytics?: { turns: GameLandTurn[] };
   turnStats: GameTurnStat[];
   flags: GameFlag[];
@@ -335,6 +342,24 @@ export type MatchAnalyticsCoverage = {
   deckVersionAvailable: boolean;
   overallConfidence: "complete" | "partial" | "unknown";
   derivedAt?: string;
+};
+
+export type ArenaAccount = {
+  personaId: string;
+  playerName?: string;
+  matchCount: number;
+  lastPlayedAt?: string;
+};
+
+export type ArenaAccounts = {
+  accounts: ArenaAccount[];
+  /** The saved setting: "" (automatic), "all", or a persona ID. */
+  selection: string;
+  /** The account lists and stats show now; absent means every account. */
+  activeAccount?: string;
+  /** The account in the log live tracking reads. */
+  liveAccount?: string;
+  canSelect: boolean;
 };
 
 export type Overview = {
@@ -446,6 +471,96 @@ export type RankHistoryPoint = {
   deckName: string;
   constructed: RankState;
   limited: RankState;
+};
+
+/** One card name in the player's decks; printings that share a name are one entry. */
+export type CardIndexEntry = {
+  /** The most-used printing; it names the card page. */
+  cardId: number;
+  cardName: string;
+  cardIds: number[];
+  /** Decks that ran it in the mainboard of any version. */
+  constructedDecks: number;
+  draftDecks: number;
+  /** Decks that only ever had it in the sideboard (for drafts, the pool). */
+  sideboardDecks: number;
+};
+
+export type CardDeckUsage = {
+  deckId: number;
+  deckName: string;
+  format: string;
+  eventName: string;
+  lastUpdatedAt?: string;
+  isDraft: boolean;
+  colors: string[];
+  colorsKnown: boolean;
+  /** Copies in the current list; both zero once the card is cut. */
+  mainQuantity: number;
+  sideboardQuantity: number;
+  /** The most mainboard copies any version ran. */
+  peakMainQuantity: number;
+  inMainboard: boolean;
+  versionsWithCard: number;
+  versionCount: number;
+  /** Matches played on a version that included the card. */
+  matches: number;
+  wins: number;
+  losses: number;
+  /** Every match with the deck. */
+  deckMatches: number;
+  lastPlayedAt?: string;
+};
+
+export type CardDetail = {
+  cardId: number;
+  cardName: string;
+  cardIds: number[];
+  /** The printings your decks have actually run. */
+  deckCardIds: number[];
+  decks: CardDeckUsage[];
+};
+
+/** Prices as Scryfall reports them, in dollars, euros or MTGO tickets. */
+export type CardPrices = {
+  usd?: string;
+  usdFoil?: string;
+  usdEtched?: string;
+  eur?: string;
+  eurFoil?: string;
+  tix?: string;
+};
+
+export type CardPrinting = {
+  scryfallId: string;
+  name: string;
+  setCode: string;
+  setName: string;
+  collectorNumber: string;
+  releasedAt: string;
+  rarity: string;
+  lang: string;
+  /** Where it exists: "paper", "arena", "mtgo". */
+  games: string[];
+  finishes: string[];
+  promo: boolean;
+  fullArt: boolean;
+  borderColor: string;
+  frameEffects: string[];
+  arenaId?: number;
+  imageUrl: string;
+  scryfallUrl: string;
+  purchaseUrl?: string;
+  prices: CardPrices;
+};
+
+export type CardPrintings = {
+  cardName: string;
+  totalPrintings: number;
+  /** True when only the newest printings were fetched. */
+  truncated: boolean;
+  fetchedAt: string;
+  printings: CardPrinting[];
 };
 
 export type DeckSummary = {
@@ -562,7 +677,6 @@ export type DeckAnalyticsCoverage = {
   gamesWithPlayDraw: number;
   gamesWithCardStats: number;
   gamesWithTurnStats: number;
-  gamesWithLandJudged: number;
 };
 
 // Per-turn shape aggregated across a deck's games with a known result. Lands
@@ -582,10 +696,6 @@ export type DeckGameShape = {
   gameLengths: AnalyticsBucket[];
   avgWinningTurn?: number;
   avgLosingTurn?: number;
-  lowestWinLife?: number;
-  missedDropGames: RecordAgg;
-  cleanDropGames: RecordAgg;
-  missedDropUnknownGames: number;
   turnCurve: DeckTurnCurvePoint[];
 };
 
@@ -643,9 +753,9 @@ export type DeckAnalyticsGamesParams = {
   keptSize?: number;
   mulligans?: number;
   turns?: number;
+  minTurns?: number;
   game?: "one" | "post";
   playDraw?: "play" | "draw";
-  landDrops?: "missed" | "clean";
 };
 
 export type DraftAnalyticsResponse = {
@@ -718,6 +828,7 @@ export type LimitedMatchupColorGroup = {
 };
 
 export type LimitedMatchupSet = {
+  poolKey: string;
   setCode: string;
   matches: RecordAgg;
   deckCount: number;
@@ -780,6 +891,11 @@ export type AiUsageSummary = AiUsageTotals & {
   lastRun?: AiUsageEvent;
 };
 
+/** Build-time features of the running app; see internal/features. */
+export type Features = {
+  ai: boolean;
+};
+
 export type AiStatus = {
   available: boolean;
   provider: AiProvider;
@@ -792,7 +908,8 @@ export type AiStatus = {
   authMethod?: string;
   detail?: string;
   providers: AiProviderStatus[];
-  usage: AiUsageSummary;
+  /** Left out when the usage summary failed; usageError then says so. */
+  usage?: AiUsageSummary;
   usageError?: string;
 };
 
@@ -804,6 +921,19 @@ export type DeckPrimer = {
   createdAt: string;
   stale: boolean;
 };
+export type DeckNoteKind = "primer" | "sideboard" | "general";
+export type DeckNote = {
+  id: number;
+  deckId: number;
+  kind: DeckNoteKind;
+  title: string;
+  content: string;
+  /** The deck's newest version number when the note was last edited; 0 when unknown. */
+  deckVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type DeckNoteInput = Pick<DeckNote, "kind" | "title" | "content">;
 export type GameReview = {
   matchId: number;
   gameNumber: number;
@@ -846,16 +976,22 @@ export type DraftPickCard = {
   cardName?: string;
 };
 
+export type AppIconAppearance = "white" | "blue" | "charcoal";
+
 export type RuntimeConfig = {
+  appIcon: AppIconAppearance;
   logPath: string;
   pollIntervalSeconds: number;
   includePrev: boolean;
   autoStartLive: boolean;
   autoCheckUpdates: boolean;
+  startHiddenAtLogin: boolean;
   aiProvider: AiProvider;
   aiModel: string;
   seventeenLandsUserGroup: SeventeenLandsUserGroup;
   seventeenLandsFormat: SeventeenLandsFormat;
+  /** "" follows the live log's account while Arena runs, "all", or a persona ID. */
+  arenaAccount: string;
 };
 
 export type RuntimeOperation = {
@@ -877,6 +1013,8 @@ export type RuntimeOperation = {
 
 export type RuntimeStatus = {
   version: string;
+  /** E.g. "macOS 15.6.1"; absent from older backends. */
+  osVersion?: string;
   dbPath: string;
   dbSizeBytes: number;
   supportDir: string;
@@ -888,6 +1026,12 @@ export type RuntimeStatus = {
   previousLogPath?: string;
   activeLogPathExists: boolean;
   previousLogPathExists: boolean;
+  /** From the active log's header; absent until Arena has written it. */
+  detailedLogs?: "enabled" | "disabled";
+  /** The app's own log folder and active file; absent when the build logs only to the terminal. */
+  appLogDir?: string;
+  appLogPath?: string;
+  appLogPathExists?: boolean;
   liveRunning: boolean;
   liveStartedAt?: string;
   liveLastTickAt?: string;
@@ -896,11 +1040,44 @@ export type RuntimeStatus = {
   lastError?: string;
   capabilities?: RuntimeCapabilities;
   updateCheck?: UpdateCheck;
+  /** Set when config.json couldn't be read at startup and settings fell back to defaults. */
+  configReset?: ConfigReset;
+  /** The last backup or export saved, or backup restored from, this session. */
+  lastDataFile?: string;
+  /** The copy of the data that the last restore or delete replaced. */
+  safetyBackupPath?: string;
+};
+
+export type DataExportDataset = "matches" | "drafts" | "economy";
+export type DataExportFormat = "csv" | "json";
+
+/** Outcome of a backup, restore, export, or delete. An empty path means the file dialog was cancelled. */
+export type DataFileResult = {
+  path?: string;
+  rows?: number;
+  safetyBackupPath?: string;
+  status: RuntimeStatus;
+};
+
+export type ConfigReset = {
+  /** Where the unreadable file was moved; absent only if the backup itself failed. */
+  backupPath?: string;
+  reason: string;
+  at: string;
 };
 
 export type RuntimeCapabilities = {
   pickFile: boolean;
   reveal: boolean;
+  appIcon?: boolean;
+};
+
+export type ArenaStatus = {
+  installed: boolean;
+  appPath?: string;
+  /** Absent when this build can't tell, as in headless serve mode. */
+  running?: boolean;
+  canLaunch: boolean;
 };
 
 export type AutostartStatus = {

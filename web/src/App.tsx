@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import { StartupGate } from "./components/StartupGate";
 import { Layout } from "./components/Layout";
+import { CardDetailPage } from "./pages/CardDetailPage";
 import { DeckDetailPage } from "./pages/DeckDetailPage";
 import { DecksPage } from "./pages/DecksPage";
 import { DraftDetailPage } from "./pages/DraftDetailPage";
@@ -26,6 +27,7 @@ export function App() {
         <Route path="seasons" element={<SeasonDetailsPage />} />
         <Route path="economy" element={<EconomyPage />} />
         <Route path="decks/:deckId" element={<DeckDetailPage />} />
+        <Route path="cards/:cardId" element={<CardDetailPage />} />
         <Route path="drafts" element={<DraftsPage />} />
         <Route path="drafts/:draftId" element={<DraftDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />

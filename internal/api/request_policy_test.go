@@ -18,10 +18,18 @@ type recordingDesktop struct{ opened, picked int }
 func (d *recordingDesktop) OpenURL(string) error         { d.opened++; return nil }
 func (d *recordingDesktop) PickLogFile() (string, error) { d.picked++; return "", nil }
 func (d *recordingDesktop) RevealPath(string) error      { return nil }
+func (d *recordingDesktop) ChooseSavePath(FileDialog) (string, error) {
+	d.picked++
+	return "", nil
+}
+func (d *recordingDesktop) ChooseOpenPath(FileDialog) (string, error) {
+	d.picked++
+	return "", nil
+}
 
 func TestUntrustedOriginMutationsHaveNoSideEffects(t *testing.T) {
 	for _, origin := range []string{"https://attacker.example", "null", "http://localhost.attacker.example", "http://localhost:5173/path", "http://user@localhost:5173"} {
-		for _, endpoint := range []string{"open-url", "pick-log"} {
+		for _, endpoint := range []string{"open-url", "pick-log", "data/backup", "data/restore", "data/export", "data/delete"} {
 			t.Run(origin+"/"+endpoint, func(t *testing.T) {
 				desktop := &recordingDesktop{}
 				server := NewServer(nil, "", &appstate.Service{})
@@ -259,7 +267,7 @@ func TestJSONMediaTypeRequiredAcrossEndpoints(t *testing.T) {
 	// A nil store is deliberate: dispatch beyond the media-type gate must fail.
 	server := NewServer(nil, "", &appstate.Service{})
 	server.SetDesktop(&recordingDesktop{})
-	for _, path := range []string{"/api/activity", "/api/runtime/config", "/api/runtime/import", "/api/runtime/autostart", "/api/runtime/reveal", "/api/runtime/open-url", "/api/matches/1/opponent-archetype"} {
+	for _, path := range []string{"/api/activity", "/api/runtime/config", "/api/runtime/import", "/api/runtime/autostart", "/api/runtime/reveal", "/api/runtime/open-url", "/api/client-error", "/api/matches/1/opponent-archetype", "/api/matches/1/bookmark", "/api/matches/1/tags"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "http://localhost:8080"+path, strings.NewReader(`{}`))
 			req.Header.Set("Content-Type", "text/plain")

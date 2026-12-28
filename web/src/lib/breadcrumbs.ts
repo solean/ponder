@@ -15,6 +15,7 @@ const sectionLabels = {
   matches: "Matches",
   decks: "Decks",
   drafts: "Drafts",
+  cards: "Cards",
   seasons: "Season details",
   economy: "Economy",
   settings: "Settings",
@@ -26,7 +27,11 @@ const detailPrefixes: Partial<Record<Section, string>> = {
   matches: "Match",
   decks: "Deck",
   drafts: "Draft",
+  cards: "Card",
 };
+
+/** Sections with detail pages but no list page of their own. */
+const detailOnlySections = new Set<Section>(["cards"]);
 
 function normalizePathname(pathname: string): string {
   if (pathname === "/") return pathname;
@@ -116,6 +121,7 @@ export function breadcrumbsForPath(
 
   const sectionLabel = sectionLabels[section];
   if (segments.length === 1) {
+    if (detailOnlySections.has(section)) return [];
     breadcrumbs.push({ label: sectionLabel });
     return breadcrumbs;
   }
@@ -133,7 +139,9 @@ export function breadcrumbsForPath(
     ];
   }
 
-  breadcrumbs.push({ label: sectionLabel, to: `/${section}` });
+  if (!detailOnlySections.has(section)) {
+    breadcrumbs.push({ label: sectionLabel, to: `/${section}` });
+  }
   breadcrumbs.push({ label: detailLabel });
   return breadcrumbs;
 }

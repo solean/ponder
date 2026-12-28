@@ -8,93 +8,43 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
 // CodexCLIProvider drives the Codex CLI using its existing ChatGPT login.
+// Discovery re-runs on every status check, like CLIProvider.
 type CodexCLIProvider struct {
-	once       sync.Once
+	cli        *cliLocator
 	modelsOnce sync.Once
-	cliPath    string
-	version    string
-	detail     string
 	models     []ModelOption
 }
 
-func (p *CodexCLIProvider) lookupCLI() {
-	if path, err := exec.LookPath("codex"); err == nil {
-		p.cliPath = path
-		return
-	}
+const codexNotFound = "Codex CLI not found. Install it, run `codex login`, and choose Sign in with ChatGPT to use your OpenAI subscription."
 
-	home, _ := os.UserHomeDir()
-	candidates := []string{
-		filepath.Join(home, ".local", "bin", "codex"),
-		filepath.Join(home, ".bun", "bin", "codex"),
-		filepath.Join(home, ".volta", "bin", "codex"),
-		filepath.Join(home, ".npm-global", "bin", "codex"),
-		"/opt/homebrew/bin/codex",
-		"/usr/local/bin/codex",
-	}
-	// Finder launches with a sparse PATH. Include version-managed Node installs
-	// because npm's global Codex package is commonly installed there.
-	if versions, err := os.ReadDir(filepath.Join(home, ".nvm", "versions", "node")); err == nil {
-		for i := len(versions) - 1; i >= 0; i-- {
-			if versions[i].IsDir() {
-				candidates = append(candidates, filepath.Join(home, ".nvm", "versions", "node", versions[i].Name(), "bin", "codex"))
-			}
-		}
-	}
-	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			p.cliPath = candidate
-			return
-		}
-	}
-	p.detail = "Codex CLI not found. Install it, run `codex login`, and choose Sign in with ChatGPT to use your OpenAI subscription."
-}
-
-func (p *CodexCLIProvider) discover() {
-	p.lookupCLI()
-	if p.cliPath == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, p.cliPath, "--version").CombinedOutput()
-	if err != nil {
-		p.detail = fmt.Sprintf(
-			"Found Codex CLI at %s, but it could not run. Update or reinstall Codex CLI. Details: %s",
-			p.cliPath,
-			commandSummary(err, out),
-		)
-		return
-	}
-	p.version = strings.TrimSpace(string(out))
+func newCodexCLIProvider(shell *loginShellPath) *CodexCLIProvider {
+	return &CodexCLIProvider{cli: newCLILocator("codex", "Codex CLI", codexNotFound, shell)}
 }
 
 func (p *CodexCLIProvider) Status(ctx context.Context) ProviderStatus {
-	p.once.Do(p.discover)
+	install := p.cli.discover()
 	status := ProviderStatus{
 		ID:        ProviderOpenAI,
 		Name:      "OpenAI (Codex)",
-		Installed: p.cliPath != "",
-		CLIPath:   p.cliPath,
-		Version:   p.version,
+		Installed: install.path != "",
+		CLIPath:   install.path,
+		Version:   install.version,
 		Models:    providerModels(ProviderOpenAI),
-		Detail:    p.detail,
+		Detail:    install.detail,
 	}
-	if p.cliPath == "" || p.version == "" {
+	if install.path == "" || install.version == "" {
 		return status
 	}
 
 	authCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(authCtx, p.cliPath, "login", "status").CombinedOutput()
+	out, err := p.cli.command(authCtx, install.path, "login", "status").CombinedOutput()
 	if err != nil {
 		detail := truncate(string(out), 300)
 		if detail == "" {
@@ -114,7 +64,7 @@ func (p *CodexCLIProvider) Status(ctx context.Context) ProviderStatus {
 		status.AuthMethod = "Codex login"
 	}
 	status.Detail = "Ready to generate with your existing Codex login."
-	status.Models = p.modelOptions()
+	status.Models = p.modelOptions(install.path)
 	return status
 }
 
@@ -127,12 +77,12 @@ type codexModelCatalog struct {
 	} `json:"models"`
 }
 
-func (p *CodexCLIProvider) modelOptions() []ModelOption {
+func (p *CodexCLIProvider) modelOptions(cliPath string) []ModelOption {
 	p.modelsOnce.Do(func() {
 		p.models = providerModels(ProviderOpenAI)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, p.cliPath, "debug", "models", "--bundled").Output()
+		out, err := p.cli.command(ctx, cliPath, "debug", "models", "--bundled").Output()
 		if err != nil {
 			return
 		}
@@ -215,7 +165,7 @@ func (p *CodexCLIProvider) Generate(ctx context.Context, model, prompt string, o
 	}
 	args = append(args, "-")
 
-	cmd := exec.CommandContext(ctx, p.cliPath, args...)
+	cmd := p.cli.command(ctx, status.CLIPath, args...)
 	cmd.Dir = os.TempDir()
 	cmd.Stdin = strings.NewReader(prompt)
 	stdout, err := cmd.StdoutPipe()

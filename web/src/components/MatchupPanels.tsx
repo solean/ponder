@@ -2,17 +2,21 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { LoadingMessage } from "./LoadingMessage";
 import { ContextualLink } from "./Breadcrumbs";
 import { CardPreviewName } from "./CardPreviewName";
 import { DeckColorIdentity } from "./MatchDeckColors";
 import { EventLabel } from "./EventLabel";
 import { ResultPill } from "./ResultPill";
 import { SetSymbol } from "./SetSymbol";
+import { QueryErrorState } from "./ErrorState";
 import { StatusMessage } from "./StatusMessage";
 import { api } from "../lib/api";
 import { formatDateTime, pct } from "../lib/format";
-import { setOptionLabel, sortSetCodesByRelease, useEventSets, useSetCodes } from "../lib/useEventSets";
+import { sortSetCodesByRelease, useEventSets, useSetCodes } from "../lib/useEventSets";
+import { useQueryError } from "../lib/useQueryError";
 import type { MatchupRow, RecordAgg } from "../lib/types";
+import { Select, labelOptions } from "./Select";
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   aggro: "Aggro",
@@ -112,14 +116,14 @@ function ObservedCardChips({
 
 type MatchupRefsQuery =
   | { kind: "deck"; deckId: number; colorsKey: string; archetype: string }
-  | { kind: "limited"; setCode: string; colorsKey: string; group: string | null };
+  | { kind: "limited"; poolKey: string; colorsKey: string; group: string | null; format: string | null };
 
 const MATCHUP_REFS_KEY = "matchup-refs";
 
 function matchupRefsQueryKey(refs: MatchupRefsQuery) {
   return refs.kind === "deck"
     ? [MATCHUP_REFS_KEY, "deck", refs.deckId, refs.colorsKey, refs.archetype]
-    : [MATCHUP_REFS_KEY, "limited", refs.setCode, refs.colorsKey, refs.group];
+    : [MATCHUP_REFS_KEY, "limited", refs.poolKey, refs.colorsKey, refs.group, refs.format];
 }
 
 function MatchupRowDetail({
@@ -141,8 +145,9 @@ function MatchupRowDetail({
     queryFn: () =>
       refs.kind === "deck"
         ? api.deckMatchupRefs(refs.deckId, refs.colorsKey, refs.archetype)
-        : api.limitedMatchupRefs(refs.setCode, refs.colorsKey, refs.group),
+        : api.limitedMatchupRefs(refs.poolKey, refs.colorsKey, refs.group, refs.format),
   });
+  const refsError = useQueryError(refsQuery);
   const matchRefs = refsQuery.data ?? [];
   const { lookup: setLookup } = useEventSets(matchRefs.map((ref) => ref.eventName));
   const overrideMutation = useMutation({
@@ -203,10 +208,10 @@ function MatchupRowDetail({
         </div>
       </div>
 
-      {refsQuery.isLoading ? (
-        <StatusMessage>Loading matches…</StatusMessage>
-      ) : refsQuery.error ? (
-        <StatusMessage tone="error">{(refsQuery.error as Error).message}</StatusMessage>
+      {refsError.error ? (
+        <QueryErrorState view={refsError} />
+      ) : refsQuery.isLoading ? (
+        <LoadingMessage>Loading matches…</LoadingMessage>
       ) : matchRefs.length === 0 ? (
         <StatusMessage>No matches recorded for this matchup.</StatusMessage>
       ) : (
@@ -236,26 +241,25 @@ function MatchupRowDetail({
                   </td>
                   <td>{pct(ref.pctObserved)}</td>
                   <td>
-                    <select
-                      className="matchup-archetype-select"
+                    <Select
+                      size="sm"
                       value={ref.archetypeSource === "manual" ? ref.archetype : "auto"}
                       disabled={overrideMutation.isPending}
-                      onChange={(event) => {
-                        const value = event.target.value;
+                      options={[
+                        { value: "auto", label: `Auto: ${archetypeLabel(ref.archetype)}` },
+                        ...labelOptions(ARCHETYPE_LABELS).map((option, index) => ({
+                          ...option,
+                          dividerBefore: index === 0,
+                        })),
+                      ]}
+                      onChange={(value) => {
                         overrideMutation.mutate({
                           matchId: ref.matchId,
                           archetype: value === "auto" ? "" : value,
                         });
                       }}
-                      aria-label={`Opponent archetype for match against ${ref.opponent || "unknown opponent"}`}
-                    >
-                      <option value="auto">Auto: {archetypeLabel(ref.archetype)}</option>
-                      {Object.entries(ARCHETYPE_LABELS).map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel={`Opponent archetype for match against ${ref.opponent || "unknown opponent"}`}
+                    />
                   </td>
                   <td>
                     {preserveBreadcrumbContext ? (
@@ -289,19 +293,20 @@ export function DeckMatchupsPanel({ deckId }: { deckId: number }) {
     queryKey: ["deck-matchups", deckId],
     queryFn: () => api.deckMatchups(deckId),
   });
+  const matchupsError = useQueryError(query);
 
-  if (query.isLoading) {
-    return null;
-  }
-  if (query.error) {
+  if (matchupsError.error) {
     return (
       <section className="panel">
         <div className="panel-head">
           <h3>Matchups</h3>
         </div>
-        <StatusMessage tone="error">{(query.error as Error).message}</StatusMessage>
+        <QueryErrorState view={matchupsError} />
       </section>
     );
+  }
+  if (query.isLoading) {
+    return null;
   }
 
   const deck = query.data?.deck;
@@ -382,45 +387,38 @@ export function DeckMatchupsPanel({ deckId }: { deckId: number }) {
 }
 
 /**
- * Opponent color-pair records pooled across every draft/sealed run of a set.
- * In limited the color pair effectively is the archetype, and pooling a whole
- * set's matches is what makes the sample meaningful. Without a setCode it
- * shows a set picker (Drafts page) defaulting to the newest release, with an
- * All option listing every set newest first; with one it scopes to that set
- * (draft and draft-deck detail pages).
+ * Pool opponent color-pair records by set or Cube format. Deck detail selects
+ * one pool. The Drafts format filter narrows matches before aggregation.
  */
 export function LimitedMatchupsPanel({
-  setCode,
+  poolKey,
+  format = null,
   title = "Set Matchups",
-  description = "Your record against opponent color pairs, pooled across every draft of a set — single draft decks are too short-lived for per-deck matchup data to mean much.",
+  description = "Your record against opponent color pairs, grouped by set or Cube format.",
+  emptyMessage,
 }: {
-  setCode?: string | null;
+  poolKey?: string | null;
+  format?: string | null;
   title?: string;
   description?: string;
+  /** Shown in place of the panel when the scope has no matchups; hidden otherwise. */
+  emptyMessage?: string;
 }) {
-  const [selection, setSelection] = useState<{ setCode: string; colorsKey: string } | null>(null);
-  // Set picker option value: "all" or `set:${code}` ("" is the unknown-set group).
-  // null follows the newest set until the user picks one.
-  const [pickedSet, setPickedSet] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ poolKey: string; colorsKey: string } | null>(null);
   // Per-set filter by the player's own deck colors; missing key = all decks.
   const [ownColorsFilter, setOwnColorsFilter] = useState<Record<string, string>>({});
   const query = useQuery({
-    queryKey: ["limited-matchups"],
-    queryFn: api.limitedMatchups,
+    queryKey: ["limited-matchups", format],
+    queryFn: () => api.limitedMatchups(format),
   });
+  const matchupsError = useQueryError(query);
   const allSets = query.data?.sets ?? [];
   const { lookup: setLookup } = useSetCodes(allSets.map((set) => set.setCode));
-  const showSetPicker = setCode == null;
-  const setChoices = showSetPicker ? sortSetCodesByRelease(allSets.map((set) => set.setCode), setLookup) : [];
-  const setPickerValue =
-    pickedSet === "all" || (pickedSet != null && setChoices.includes(pickedSet.slice(4)))
-      ? pickedSet
-      : `set:${setChoices[0]}`;
-  const sets = showSetPicker
-    ? allSets
-        .filter((set) => setPickerValue === "all" || `set:${set.setCode}` === setPickerValue)
-        .sort((a, b) => setChoices.indexOf(a.setCode) - setChoices.indexOf(b.setCode))
-    : allSets.filter((set) => set.setCode === setCode);
+  const releaseOrder = sortSetCodesByRelease([...new Set(allSets.map((set) => set.setCode))], setLookup);
+  const sets =
+    poolKey == null
+      ? [...allSets].sort((a, b) => releaseOrder.indexOf(a.setCode) - releaseOrder.indexOf(b.setCode))
+      : allSets.filter((set) => set.poolKey === poolKey);
 
   const setOwnColorsSelection = (forSet: string, groupKey: string | null) => {
     setOwnColorsFilter((current) => {
@@ -433,24 +431,34 @@ export function LimitedMatchupsPanel({
       return next;
     });
     // The opponent drill-down belongs to the previous group's rows.
-    setSelection((current) => (current?.setCode === forSet ? null : current));
+    setSelection((current) => (current?.poolKey === forSet ? null : current));
   };
 
-  if (query.isLoading) {
-    return null;
-  }
-  if (query.error) {
+  if (matchupsError.error) {
     return (
       <section className="panel">
         <div className="panel-head">
           <h3>{title}</h3>
         </div>
-        <StatusMessage tone="error">{(query.error as Error).message}</StatusMessage>
+        <QueryErrorState view={matchupsError} />
       </section>
     );
   }
+  if (query.isLoading) {
+    return emptyMessage ? <LoadingMessage page>Loading set matchups…</LoadingMessage> : null;
+  }
   if (sets.length === 0) {
-    return null;
+    if (!emptyMessage) {
+      return null;
+    }
+    return (
+      <section className="panel">
+        <div className="panel-head">
+          <h3>{title}</h3>
+        </div>
+        <StatusMessage>{emptyMessage}</StatusMessage>
+      </section>
+    );
   }
 
   return (
@@ -461,41 +469,29 @@ export function LimitedMatchupsPanel({
           <p>{description}</p>
         </div>
       </div>
-      {showSetPicker ? (
-        <label className="deck-analytics-version-select limited-matchup-set-picker">
-          <span>Set</span>
-          <select value={setPickerValue} onChange={(event) => setPickedSet(event.target.value)}>
-            <option value="all">All sets</option>
-            {setChoices.map((code) => (
-              <option key={code || "unknown"} value={`set:${code}`}>
-                {setOptionLabel(code, setLookup)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
 
       <div className="stack-lg">
         {sets.map((set) => {
           const setInfo = setLookup(set.setCode);
+          const label = setInfo?.name ?? (set.poolKey || "Unknown set");
           const overallRate = winRate(set.matches);
-          const activeGroupKey = ownColorsFilter[set.setCode];
+          const activeGroupKey = ownColorsFilter[set.poolKey];
           const activeGroup =
             activeGroupKey != null
               ? set.colorGroups.find((group) => group.colorsKey === activeGroupKey)
               : undefined;
           const visibleRows = activeGroup ? activeGroup.rows : set.rows;
           const selectedRow =
-            selection && selection.setCode === set.setCode
+            selection && selection.poolKey === set.poolKey
               ? visibleRows.find((row) => row.colorsKey === selection.colorsKey)
               : undefined;
           return (
-            <div className="limited-matchup-set" key={set.setCode || "unknown"}>
+            <div className="limited-matchup-set" key={set.poolKey || "unknown"}>
               <div className="limited-matchup-set-head">
                 <span className="event-label">
                   {setInfo?.iconSvgUri ? <SetSymbol iconSvgUri={setInfo.iconSvgUri} name={setInfo.name} /> : null}
                   <span className="event-label-text">
-                    {setInfo?.name ?? (set.setCode || "Unknown set")}
+                    {label}
                   </span>
                 </span>
                 <p>
@@ -508,11 +504,11 @@ export function LimitedMatchupsPanel({
               {set.colorGroups.length > 1 ? (
                 <div className="matchup-tile-group">
                   <span className="matchup-tile-group-label">Your deck colors</span>
-                  <div className="matchup-tiles" role="group" aria-label={`Record by your deck colors in ${set.setCode || "unknown set"}`}>
+                  <div className="matchup-tiles" role="group" aria-label={`Record by your deck colors in ${label}`}>
                     <button
                       type="button"
                       className={`matchup-tile is-drillable ${activeGroupKey == null ? "is-selected" : ""}`}
-                      onClick={() => setOwnColorsSelection(set.setCode, null)}
+                      onClick={() => setOwnColorsSelection(set.poolKey, null)}
                       title={`All decks: ${set.deckCount} decks`}
                     >
                       <span className="matchup-tile-label">All</span>
@@ -529,7 +525,7 @@ export function LimitedMatchupsPanel({
                           type="button"
                           key={group.colorsKey || "unknown"}
                           className={`matchup-tile is-drillable ${isActive ? "is-selected" : ""}`}
-                          onClick={() => setOwnColorsSelection(set.setCode, isActive ? null : group.colorsKey)}
+                          onClick={() => setOwnColorsSelection(set.poolKey, isActive ? null : group.colorsKey)}
                           title={`Your ${group.colorsKey || "unknown-color"} decks: ${group.deckCount} deck${group.deckCount === 1 ? "" : "s"}`}
                         >
                           <span className="matchup-tile-label">
@@ -556,17 +552,17 @@ export function LimitedMatchupsPanel({
               ) : set.colorGroups.length > 1 ? (
                 <span className="matchup-tile-group-label">Opponent colors · all decks</span>
               ) : null}
-              <div className="matchup-tiles" role="group" aria-label={`Record by opponent colors in ${set.setCode || "unknown set"}`}>
+              <div className="matchup-tiles" role="group" aria-label={`Record by opponent colors in ${label}`}>
                 {visibleRows.map((row) => {
                   const isSelected =
-                    selection?.setCode === set.setCode && selection.colorsKey === row.colorsKey;
+                    selection?.poolKey === set.poolKey && selection.colorsKey === row.colorsKey;
                   return (
                     <button
                       type="button"
                       key={row.colorsKey || "unknown"}
                       className={`matchup-tile is-drillable ${isSelected ? "is-selected" : ""}`}
                       onClick={() =>
-                        setSelection(isSelected ? null : { setCode: set.setCode, colorsKey: row.colorsKey })
+                        setSelection(isSelected ? null : { poolKey: set.poolKey, colorsKey: row.colorsKey })
                       }
                       title={`vs ${matchupRowTitle(row)}: ${row.matchCount} matches`}
                     >
@@ -587,12 +583,13 @@ export function LimitedMatchupsPanel({
               {selectedRow ? (
                 <div className="matchup-detail-list">
                   <MatchupRowDetail
-                    contextLabel={setInfo?.name ?? set.setCode ?? "Limited"}
+                    contextLabel={label}
                     refs={{
                       kind: "limited",
-                      setCode: set.setCode,
+                      poolKey: set.poolKey,
                       colorsKey: selectedRow.colorsKey,
                       group: activeGroupKey ?? null,
+                      format,
                     }}
                     row={selectedRow}
                   />

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +33,27 @@ func TestProjectLiveDeckSubtractsKnownCards(t *testing.T) {
 	}
 	if deck[2].Section != "sideboard" || deck[2].Remaining != nil {
 		t.Fatalf("sideboard = %#v, want sideboard section without a remaining count", deck[2])
+	}
+}
+
+func TestProjectLiveDeckCountsFaceDownCards(t *testing.T) {
+	t.Parallel()
+
+	cards := []model.DeckCardRow{
+		{Section: "main", CardID: 101, Quantity: 2, CardName: "Alpha"},
+		{Section: "main", CardID: 102, Quantity: 3, CardName: "Beta"},
+	}
+	deck, total, library := projectLiveDeck(cards, map[int64]int64{101: 1, model.FaceDownCardID: 2}, true)
+	if total != 5 || library == nil || *library != 2 {
+		t.Fatalf("projected totals = %d, %v; want 5, 2", total, library)
+	}
+	if *deck[0].Remaining != 1 || *deck[1].Remaining != 3 {
+		t.Fatalf("remaining = %d, %d; want 1, 3, as nobody knows which cards are face down",
+			*deck[0].Remaining, *deck[1].Remaining)
+	}
+
+	if _, _, library = projectLiveDeck(cards, map[int64]int64{model.FaceDownCardID: 9}, true); *library != 0 {
+		t.Fatalf("library = %d, want it never below 0", *library)
 	}
 }
 
@@ -125,6 +148,64 @@ func TestLiveEndpointProjectsTurnButStoreRetainsArenaTurn(t *testing.T) {
 	if response.Live.TurnNumber != 2 {
 		t.Fatalf("displayed live turn = %d, want full turn 2", response.Live.TurnNumber)
 	}
+}
+
+// The title bar reads /api/live, so an abandoned match must drop out of it when
+// the overlay window and menu bar let go of it, and return if play resumes.
+func TestLiveEndpointFollowsMatchActivity(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	store := db.NewStore(database)
+	handler := NewServer(store, "", nil).Handler()
+	timestamp := func(ago time.Duration) string {
+		return time.Now().Add(-ago).UTC().Format(time.RFC3339Nano)
+	}
+	const arenaID = "live-activity"
+	addFrame := func(stateID int64, ago time.Duration) {
+		t.Helper()
+		tx, err := store.BeginTx(ctx)
+		if err != nil {
+			t.Fatalf("begin tx: %v", err)
+		}
+		if _, err := store.UpsertMatchStart(ctx, tx, arenaID, "Ladder", 1, timestamp(time.Hour)); err != nil {
+			t.Fatalf("upsert match: %v", err)
+		}
+		if _, err := store.ReplaceMatchReplayFrame(ctx, tx, arenaID, 1, stateID, stateID-1, 3, "diff", "play",
+			"main1", "", "", timestamp(ago), "test", nil, nil, nil, nil); err != nil {
+			t.Fatalf("replace replay frame: %v", err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+	}
+	requireLive := func(when string, want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, localRequest(http.MethodGet, "/api/live", nil))
+		var response struct {
+			Live *model.LiveMatch `json:"live"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if rec.Code != http.StatusOK || (response.Live != nil) != want {
+			t.Fatalf("%s: status %d, live = %+v; want live %v", when, rec.Code, response.Live, want)
+		}
+	}
+
+	addFrame(1, 30*time.Minute)
+	requireLive("idle past the window", false)
+	addFrame(2, 0)
+	requireLive("resumed", true)
 }
 
 func TestLiveEndpointUsesSubmittedDeckAndLatestKnownZones(t *testing.T) {
@@ -260,6 +341,98 @@ func TestLiveEndpointUsesSubmittedDeckAndLatestKnownZones(t *testing.T) {
 	}
 	if _, found := remaining[999]; found {
 		t.Fatal("linked-deck card leaked into submitted game deck")
+	}
+}
+
+// The overlay polls /api/live every couple of seconds, so it must not load the
+// per-game data only the match detail page shows. Dropping the tables behind
+// that data makes any such load fail, and the exact body pins what the overlay
+// receives.
+func TestLiveEndpointResponseWithoutMatchDetailTables(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	store := db.NewStore(database)
+	if err := store.UpsertCardNames(ctx, map[int64]string{
+		101: "Alpha", 102: "Beta", 103: "Sideboard Card", 201: "Enemy One", 202: "Enemy Two",
+	}); err != nil {
+		t.Fatalf("upsert card names: %v", err)
+	}
+
+	const arenaID = "live-overview"
+	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	tx, err := store.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	if _, err := store.UpsertMatchStart(ctx, tx, arenaID, "Ladder", 1, observedAt); err != nil {
+		t.Fatalf("upsert match: %v", err)
+	}
+	if err := store.ReplaceMatchGameDeckSnapshot(ctx, tx, arenaID, 1, observedAt, "gre_submit_deck",
+		[]int64{101, 101, 102}, []int64{103}); err != nil {
+		t.Fatalf("replace submitted deck snapshot: %v", err)
+	}
+	if err := store.UpsertMatchCardPlay(ctx, tx, arenaID, 1, 101, 1, 1, 3,
+		"main1", "battlefield", observedAt, "test"); err != nil {
+		t.Fatalf("upsert card play: %v", err)
+	}
+	selfSeat, opponentSeat := int64(1), int64(2)
+	if _, err := store.ReplaceMatchReplayFrame(ctx, tx, arenaID, 1, 10, 0, 3, "full", "play", "main1",
+		"", "", observedAt, "test", nil, nil, nil, []model.MatchReplayFrameObjectRow{
+			{InstanceID: 1, CardID: 101, OwnerSeatID: &selfSeat, ZoneType: "graveyard"},
+			{InstanceID: 2, CardID: 201, OwnerSeatID: &opponentSeat, ZoneType: "graveyard"},
+			{InstanceID: 3, CardID: 201, OwnerSeatID: &opponentSeat, ZoneType: "graveyard"},
+			{InstanceID: 4, CardID: 202, OwnerSeatID: &opponentSeat, ZoneType: "exile"},
+		}); err != nil {
+		t.Fatalf("replace replay frame: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	if _, err := database.ExecContext(ctx, `
+		DROP TABLE match_analytics_coverage;
+		DROP TABLE game_opening_hand_cards;
+		DROP TABLE game_opening_hands;
+	`); err != nil {
+		t.Fatalf("drop match detail tables: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	NewServer(store, "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/live", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	want := strings.ReplaceAll(`{"live":{
+		"mana":{"landsKnown":true,"lands":0,"available":0,"byColor":{},"floating":0,"poolKnown":false,"unresolved":0},
+		"match":{"id":1,"arenaMatchId":"live-overview","eventName":"Ladder","format":"","bestOf":"bo1","playDraw":"play",
+			"opponent":"","startedAt":"OBSERVED_AT","endedAt":"","result":"unknown","winReason":"","turnCount":2,
+			"secondsCount":null,"deckId":null,"deckName":null,"deckColors":null,"deckColorsKnown":false,
+			"opponentDeckColors":null,"opponentDeckColorsKnown":false,"saved":false,"tags":[]},
+		"opponentObservedCards":[
+			{"cardId":201,"quantity":2,"cardName":"Enemy One"},
+			{"cardId":202,"quantity":1,"cardName":"Enemy Two"}],
+		"deck":[
+			{"section":"main","cardId":101,"quantity":2,"remaining":1,"cardName":"Alpha"},
+			{"section":"main","cardId":102,"quantity":1,"remaining":1,"cardName":"Beta"},
+			{"section":"sideboard","cardId":103,"quantity":1,"cardName":"Sideboard Card"}],
+		"deckTotal":3,"libraryCount":2,"deckSource":"submitted","gameNumber":1,"turnNumber":2}}`, "OBSERVED_AT", observedAt)
+	var got, wanted any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+		t.Fatalf("decode wanted response: %v", err)
+	}
+	if !reflect.DeepEqual(got, wanted) {
+		t.Fatalf("live response = %s\nwant %s", rec.Body.String(), want)
 	}
 }
 

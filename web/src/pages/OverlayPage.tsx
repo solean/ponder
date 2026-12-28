@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { createPortal } from "react-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
+import { LoadingLabel } from "../components/LoadingMessage";
 import { OverlayManaPanel } from "../components/OverlayManaPanel";
 import { ManaSymbol } from "../components/ManaSymbol";
 import { CardPreviewName } from "../components/CardPreviewName";
@@ -12,7 +13,8 @@ import { useLiveDraft } from "../lib/useLiveDraft";
 import { frontFaceIsLand, landDrawOdds, nextDrawOdds } from "../lib/drawOdds";
 import { pct } from "../lib/format";
 import { DEFAULT_OVERLAY_SETTINGS, overlayPanelWidth, overlayShortcutLabel } from "../lib/overlaySettings";
-import { fetchCardPreview } from "../lib/scryfall";
+import { useOverlayListFit } from "../lib/overlayListFit";
+import { fetchCardPreview } from "../lib/cardPreviews";
 import { SEVENTEEN_LANDS_FORMAT_LABELS, SEVENTEEN_LANDS_USER_GROUP_LABELS } from "../lib/seventeenLands";
 import type { LiveDraft, LiveMatch } from "../lib/types";
 
@@ -78,7 +80,9 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
   const flyoutRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 0, top: 0, width: 288 });
+  const [position, setPosition] = useState({ left: 0, top: 0, maxWidth: 288 });
+  // Before positioning, which depends on the fitted height.
+  useOverlayListFit(flyoutRef, open);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -87,11 +91,10 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
       const panel = ref.current?.closest(".overlay-panel")?.getBoundingClientRect();
       const flyout = flyoutRef.current;
       if (!trigger || !panel || !flyout) return;
-      const width = Math.min(panel.width, window.innerWidth - panel.right);
       setPosition({
         left: panel.right,
         top: Math.max(0, Math.min(trigger.top, window.innerHeight - flyout.offsetHeight)),
-        width,
+        maxWidth: window.innerWidth - panel.right,
       });
     };
     reposition();
@@ -146,6 +149,8 @@ function OverlaySubmenu({ title, count, children }: { title: string; count: numb
 }
 
 function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMatch; hoveredCard: string | null; shortcut: string; showDrawOdds: boolean }) {
+  const panelRef = useRef<HTMLElement>(null);
+  useOverlayListFit(panelRef);
   const cards = useOrderedCards(live.deck);
   const main = cards.filter((card) => card.section === "main" && !card.isLand);
   const lands = cards.filter((card) => card.section === "main" && card.isLand);
@@ -186,7 +191,7 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
   );
 
   return (
-    <aside className="overlay-panel overlay-panel-deck" aria-labelledby="overlay-deck-title">
+    <aside className="overlay-panel overlay-panel-deck" ref={panelRef} aria-labelledby="overlay-deck-title">
       <header className="overlay-panel-head">
         <div className="overlay-panel-heading">
           <p className="overlay-eyebrow">Your deck</p>
@@ -213,10 +218,6 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
       ) : (
         <p className="overlay-empty">Waiting for the submitted decklist.</p>
       )}
-      <footer className="overlay-panel-foot">
-        <span className={`overlay-state-dot ${hasLibraryCount ? "is-ready" : ""}`} aria-hidden="true" />
-        {hasLibraryCount ? `${live.deckTotal - libraryCount} known outside the library` : "Waiting for full game state"}
-      </footer>
       <div className="overlay-panel-foot">
         {overlayShortcutLabel(shortcut)} · hide/show overlay
       </div>
@@ -225,11 +226,13 @@ function DeckPanel({ live, hoveredCard, shortcut, showDrawOdds }: { live: LiveMa
 }
 
 function OpponentPanel({ live, hoveredCard }: { live: LiveMatch; hoveredCard: string | null }) {
+  const panelRef = useRef<HTMLElement>(null);
+  useOverlayListFit(panelRef);
   const cards = useOrderedCards(live.opponentObservedCards);
   const observedCopies = cards.reduce((total, card) => total + card.quantity, 0);
 
   return (
-    <aside className="overlay-panel overlay-panel-opponent" aria-labelledby="overlay-opponent-title">
+    <aside className="overlay-panel overlay-panel-opponent" ref={panelRef} aria-labelledby="overlay-opponent-title">
       <header className="overlay-panel-head">
         <div className="overlay-panel-heading">
           <p className="overlay-eyebrow">Opponent seen</p>
@@ -275,10 +278,10 @@ function OpponentPanel({ live, hoveredCard }: { live: LiveMatch; hoveredCard: st
   );
 }
 
-function draftRatingsSource(eventName: string, stats: DraftCardStats): string {
+function draftRatingsSource(eventName: string, stats: DraftCardStats) {
   const { query } = stats;
   if (!eventName) return "Event not logged yet · no ratings";
-  if (query.isPending) return "Loading 17Lands ratings…";
+  if (query.isPending) return <LoadingLabel>Loading 17Lands ratings…</LoadingLabel>;
   if (query.isError) return "17Lands ratings unavailable";
   const data = query.data;
   if (data.status !== "ok") return "No 17Lands ratings for this event";
@@ -363,7 +366,13 @@ function DraftPackPanel({ draft, hoveredCard, shortcut }: { draft: LiveDraft; ho
   );
 }
 
+/** The desktop app draws its show/hide button over the first panel's header. */
+function hasCornerButton() {
+  return new URLSearchParams(window.location.search).has("cornerButton");
+}
+
 export function OverlayPage() {
+  const cornerClass = hasCornerButton() ? " has-corner-button" : "";
   const hudRef = useRef<HTMLElement | null>(null);
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
   const settingsQuery = useQuery({
@@ -412,18 +421,27 @@ export function OverlayPage() {
         const y = point.y * window.innerHeight;
         // The native overlay remains click-through. Hit-test whole visible rows
         // so names, counts, and row padding all reveal the same card preview.
-        for (const row of document.querySelectorAll<HTMLElement>(".overlay-hud [data-overlay-card], .overlay-submenu-flyout [data-overlay-card]")) {
-          const list = row.parentElement;
-          if (!list) continue;
-          const rect = row.getBoundingClientRect();
-          const clip = list.getBoundingClientRect();
-          // Nested menus can be clipped by the scrolling deck section or panel.
+        // Rows share their list's clip, so walk each list's ancestors once.
+        const clips = new Map<HTMLElement, DOMRect>();
+        const clipFor = (list: HTMLElement) => {
+          let clip = clips.get(list);
+          if (clip) return clip;
+          clip = list.getBoundingClientRect();
+          // Lists can be clipped by their panel.
           for (let ancestor = list.parentElement; ancestor && ancestor !== hudRef.current && ancestor !== document.body; ancestor = ancestor.parentElement) {
             const bounds = ancestor.getBoundingClientRect();
             const bottom = Math.min(clip.bottom, bounds.bottom);
             clip.y = Math.max(clip.top, bounds.top);
             clip.height = Math.max(0, bottom - clip.top);
           }
+          clips.set(list, clip);
+          return clip;
+        };
+        for (const row of document.querySelectorAll<HTMLElement>(".overlay-hud [data-overlay-card], .overlay-submenu-flyout [data-overlay-card]")) {
+          const list = row.parentElement;
+          if (!list) continue;
+          const rect = row.getBoundingClientRect();
+          const clip = clipFor(list);
           if (x >= Math.max(rect.left, clip.left) && x < Math.min(rect.right, clip.right) &&
               y >= Math.max(rect.top, clip.top) && y < Math.min(rect.bottom, clip.bottom)) {
             next = row.dataset.overlayCard ?? null;
@@ -455,7 +473,9 @@ export function OverlayPage() {
     refetchIntervalInBackground: true,
   });
 
-  const draftQuery = useLiveDraft();
+  // The panel and the on-card badges are separate switches over the same draft.
+  const showsDraft = settings.showDraft || settings.draftCardBadges;
+  const draftQuery = useLiveDraft(showsDraft);
 
   // The native window is ordered out whenever Arena is not frontmost, which
   // can throttle or suspend this webview's timers; refetch on the way back in.
@@ -464,10 +484,15 @@ export function OverlayPage() {
   const refetchDraft = draftQuery.refetch;
   const refetchSettings = settingsQuery.refetch;
   useEffect(() => {
-    const onShown = () => { void refetchLive(); void refetchDraft(); void refetchSettings(); };
+    const onShown = () => {
+      void refetchLive();
+      // refetch() ignores the query's enabled flag.
+      if (showsDraft) void refetchDraft();
+      void refetchSettings();
+    };
     window.addEventListener("ponder:overlay-shown", onShown);
     return () => window.removeEventListener("ponder:overlay-shown", onShown);
-  }, [refetchLive, refetchDraft, refetchSettings]);
+  }, [refetchLive, refetchDraft, refetchSettings, showsDraft]);
   const live = liveQuery.data?.live ?? null;
   // A live draft is never older than the newest match start, so it wins over
   // a match row left in progress by quitting Arena mid-game.
@@ -475,9 +500,9 @@ export function OverlayPage() {
 
   if (draft) {
     return (
-      <main className="overlay-hud" aria-label="Ponder draft overlay" ref={hudRef}>
+      <main className={`overlay-hud${cornerClass}`} aria-label="Ponder draft overlay" ref={hudRef}>
         {settings.showDraft && <DraftPackPanel key={draft.sessionId} draft={draft} hoveredCard={activePreview} shortcut={settings.shortcut} />}
-        {settings.showDraft && settings.draftCardBadges && !draftQuery.isError &&
+        {settings.draftCardBadges && !draftQuery.isError &&
           <DraftCardBadges draft={draft} settings={settings} />}
       </main>
     );
@@ -494,9 +519,11 @@ export function OverlayPage() {
     return <main className="overlay-hud" aria-label="Ponder game overlay" />;
   }
 
+  const showMana = settings.showMana && !(live.mana?.landsKnown && live.mana.lands === 0);
+
   return (
-    <main className={`overlay-hud${settings.showMana ? " has-mana-panel" : ""}`} aria-label="Ponder game overlay" ref={hudRef}>
-      {settings.showMana && <OverlayManaPanel mana={live.mana} />}
+    <main className={`overlay-hud${cornerClass}${showMana ? " has-mana-panel" : ""}`} aria-label="Ponder game overlay" ref={hudRef}>
+      {showMana && <OverlayManaPanel mana={live.mana} />}
       {settings.showDeck && <DeckPanel key={`${live.match.id}:${live.gameNumber}`} live={live} hoveredCard={activePreview} shortcut={settings.shortcut} showDrawOdds={settings.showDrawOdds} />}
       {settings.showOpponent && <OpponentPanel live={live} hoveredCard={activePreview} />}
     </main>

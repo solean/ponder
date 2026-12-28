@@ -6,12 +6,14 @@ vars:
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "bun"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
   GOOS: '{{.GOOS | default OS}}'
+  # The app version, read from `info.version` in build/config.yml. The build
+  # stamps it into the binary, the Info.plist, and the User-Agent.
+  VERSION:
+    sh: bash scripts/app-version.sh
 
 includes:
   common: ./build/Taskfile.yml
-  windows: ./build/windows/Taskfile.yml
   darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
 
 tasks:
   build:
@@ -24,6 +26,11 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  release:
+    summary: Builds a signed, notarized and stapled Ponder.app and Ponder.dmg (macOS)
+    cmds:
+      - task: darwin:release
+
   run:
     summary: Runs the application
     cmds:
@@ -33,3 +40,14 @@ tasks:
     summary: Runs the application in development mode
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  fmt:check:
+    summary: Fails if any Go file is not gofmt-formatted
+    cmds:
+      - |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "These files need gofmt -w:"
+          echo "$unformatted"
+          exit 1
+        fi

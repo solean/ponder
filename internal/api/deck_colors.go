@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/solean/ponder/internal/model"
+	"github.com/solean/ponder/internal/version"
 )
 
 const rawCardLookupBatchMax = 900
@@ -166,11 +167,15 @@ func (s *Server) resolveCardColorIdentities(ctx context.Context, cardIDs []int64
 		resolved[cardID] = colors
 	}
 
-	unresolved := make([]int64, 0, len(cardIDs))
-	for _, cardID := range cardIDs {
-		if _, ok := resolved[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
+	unresolved := unresolvedCardIDs(cardIDs, resolved)
+	if len(unresolved) > 0 {
+		// Previews synced before color identity was stored can't answer.
+		for cardID, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if preview.ColorIdentity != nil {
+				resolved[cardID] = parseCachedColorIdentity(*preview.ColorIdentity)
+			}
 		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
 
 	if len(unresolved) > 0 {
@@ -303,7 +308,7 @@ func (s *Server) fetchCardColorBatch(ctx context.Context, cardIDs []int64) (map[
 		return nil, fmt.Errorf("build scryfall color request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+	req.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 	res, err := s.doScryfallRequest(req)
 	if err != nil {
@@ -341,7 +346,7 @@ func (s *Server) fetchCardColorBatch(ctx context.Context, cardIDs []int64) (map[
 			return out, fmt.Errorf("build scryfall color next page request: %w", err)
 		}
 		nextReq.Header.Set("Accept", "application/json")
-		nextReq.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+		nextReq.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 		nextRes, err := s.doScryfallRequest(nextReq)
 		if err != nil {

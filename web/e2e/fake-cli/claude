@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for the Claude Code CLI: signed in, and answers every prompt with
+# the same short document.
+case "$1" in
+  --version) echo "9.9.9 (Claude Code)"; exit 0 ;;
+  auth) echo '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max"}'; exit 0 ;;
+esac
+cat > /dev/null
+text='## Game plan\n\nLead with **Cinder Hound** and finish with Skyfire Dragon.'
+printf '%s\n' "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"$text\"}}}"
+printf '%s\n' "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$text\",\"usage\":{\"input_tokens\":100,\"output_tokens\":20}}"

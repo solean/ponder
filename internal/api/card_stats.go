@@ -13,11 +13,13 @@ import (
 
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
+	"github.com/solean/ponder/internal/version"
 )
 
 const (
 	seventeenLandsCardDataURL = "https://www.17lands.com/api/card_data"
 	seventeenLandsCardPageURL = "https://www.17lands.com/card_data"
+	poweredCubeExpansion      = "Cube - Powered"
 	// Ratings move slowly once a format settles; one fetch per set and
 	// format per day keeps load on 17Lands negligible.
 	cardStatsTTL = 24 * time.Hour
@@ -45,6 +47,18 @@ var seventeenLandsEventTypes = map[string]string{
 func seventeenLandsFormat(eventName string) (expansion, eventType string, ok bool) {
 	expansion = model.LimitedSetCode(eventName)
 	if expansion == "" {
+		// Arena names the cube instead of supplying a set code. Match the
+		// whole name except for an optional date so variants like Pick Two
+		// never inherit Premier ratings.
+		if i := strings.LastIndexByte(eventName, '_'); i >= 0 && eventDateToken(eventName[i+1:]) {
+			eventName = eventName[:i]
+		}
+		switch strings.ToLower(eventName) {
+		case "cubedraft_power", "cubedraft_powered":
+			return poweredCubeExpansion, "PremierDraft", true
+		case "cubedraft_powertraditional", "cubedraft_poweredtraditional":
+			return poweredCubeExpansion, "TradDraft", true
+		}
 		return "", "", false
 	}
 	var kind strings.Builder
@@ -139,16 +153,21 @@ func (s *Server) handleCardStats(w http.ResponseWriter, r *http.Request) {
 	if cards == nil {
 		cards = []model.CardStat{}
 	}
+	var aliases map[int64]int64
+	if expansion == poweredCubeExpansion {
+		aliases = cubePrintingAliases(r.Context(), cards)
+	}
 	writeJSON(w, http.StatusOK, model.CardStatsResponse{
-		Status:         model.CardStatsStatusOK,
-		Expansion:      expansion,
-		Format:         eventType,
-		UserGroup:      userGroup,
-		FetchedAt:      snapshot.FetchedAt.UTC().Format(time.RFC3339),
-		Stale:          stale,
-		SourceURL:      seventeenLandsPageURL(expansion, eventType, userGroup),
-		MeanGIHWinRate: meanGIHWinRate(cards),
-		Cards:          cards,
+		Status:          model.CardStatsStatusOK,
+		PrintingAliases: aliases,
+		Expansion:       expansion,
+		Format:          eventType,
+		UserGroup:       userGroup,
+		FetchedAt:       snapshot.FetchedAt.UTC().Format(time.RFC3339),
+		Stale:           stale,
+		SourceURL:       seventeenLandsPageURL(expansion, eventType, userGroup),
+		MeanGIHWinRate:  meanGIHWinRate(cards),
+		Cards:           cards,
 	})
 }
 
@@ -202,13 +221,13 @@ func (s *Server) resolveCardStats(ctx context.Context, expansion, eventType, use
 	s.cardStats[key] = &cardStatsEntry{snapshot: fetched}
 	// The write can queue behind log ingest on the store's single writer
 	// slot; the in-memory entry already serves later requests.
-	go func() {
+	s.cardStatsWrites.Go(func() {
 		writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if err := s.store.UpsertCardStatSnapshot(writeCtx, expansion, eventType, userGroup, fetched.Cards, fetched.FetchedAt); err != nil {
 			log.Printf("cache 17Lands card stats %s %s %q: %v", expansion, eventType, userGroup, err)
 		}
-	}()
+	})
 	return fetched, false, nil
 }
 
@@ -226,7 +245,7 @@ func (s *Server) fetchSeventeenLandsCardStats(ctx context.Context, expansion, ev
 		return nil, fmt.Errorf("build 17Lands request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "ponder/0.1 (personal MTGA tracker; daily cached card ratings)")
+	req.Header.Set("User-Agent", version.UserAgent("personal MTGA tracker; daily cached card ratings"))
 
 	res, err := s.httpClient.Do(req)
 	if err != nil {

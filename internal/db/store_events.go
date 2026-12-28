@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/solean/ponder/internal/model"
 )
 
 func detectEventType(eventName string) string {
@@ -268,6 +270,19 @@ func (s *Store) attachDraftSessionToEventRun(
 	return runID, true, nil
 }
 
+// Only used when Arena supplied no course record. Traditional drafts run
+// for three matches regardless of the number won.
+func draftRunComplete(eventName string, wins, losses int64) bool {
+	switch model.EventCategory(eventName) {
+	case "Traditional Powered Cube Draft", "Traditional Draft":
+		return wins+losses >= 3
+	case "Pick Two Powered Cube Draft":
+		return wins >= 4 || losses >= 2
+	default:
+		return wins >= 7 || losses >= 3
+	}
+}
+
 // RepairEventRunInstances splits legacy event-name aggregates into one row per
 // draft session, restores each run's record, and links retained economy
 // transactions to the recovered run identity.
@@ -350,7 +365,7 @@ func (s *Store) RepairEventRunInstances(ctx context.Context) error {
 			endedAt = candidate.LastPlayedAt.UTC().Format(time.RFC3339Nano)
 		}
 		status := "active"
-		if candidate.Wins >= 7 || candidate.Losses >= 3 {
+		if draftRunComplete(draft.eventName, candidate.Wins, candidate.Losses) {
 			status = "claimed"
 		}
 		if _, err := s.db.ExecContext(ctx, `

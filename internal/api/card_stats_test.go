@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -27,10 +29,17 @@ func TestSeventeenLandsFormat(t *testing.T) {
 		{"TradDraft_FRA_20260929", "FRA", "TradDraft"},
 		{"FIN_Quick_Draft", "FIN", "QuickDraft"},
 		{"PickTwoDraft_FRA_20261001", "FRA", "PickTwoDraft"},
+		{"CubeDraft_Power", "Cube - Powered", "PremierDraft"},
+		{"CubeDraft_Powered_20261215", "Cube - Powered", "PremierDraft"},
+		{"CubeDraft_PowerTraditional_20261215", "Cube - Powered", "TradDraft"},
+		{"CubeDraft_PoweredTraditional", "Cube - Powered", "TradDraft"},
 		// Formats without comparable draft ratings must not borrow another format's.
 		{"BotDraft_FRA_20260929", "", ""},
 		{"PremierSealed_FRA_20260929", "", ""},
 		{"CubeDraft_20260929", "", ""},
+		{"CubeDraft_Arena_20261215", "", ""},
+		{"CubeDraft_Powered_PickTwo_20261215", "", ""},
+		{"CubeDraft_Power_Qualifier", "", ""},
 		{"Ladder", "", ""},
 	}
 	for _, tc := range cases {
@@ -38,6 +47,38 @@ func TestSeventeenLandsFormat(t *testing.T) {
 		if ok != (tc.eventType != "") || expansion != tc.expansion || eventType != tc.eventType {
 			t.Errorf("%s: got (%q, %q, %v), want (%q, %q)", tc.event, expansion, eventType, ok, tc.expansion, tc.eventType)
 		}
+	}
+}
+
+func TestCubePrintingAliases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.mtga")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if err := raw.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(mtgaRawCardDBEnvVar, path)
+	cards := []model.CardStat{{ArenaID: 95112}, {ArenaID: 11}, {ArenaID: 12}}
+	if got := cubePrintingAliases(t.Context(), cards); len(got) != 0 {
+		t.Fatalf("missing catalog tables returned %v", got)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE Cards (GrpId INTEGER PRIMARY KEY, TitleId INTEGER, IsToken INTEGER DEFAULT 0,
+			IsRebalanced INTEGER, LinkedFaceType INTEGER, AbilityIds TEXT, HiddenAbilityIds TEXT DEFAULT '',
+			OldSchoolManaText TEXT DEFAULT '', Colors TEXT DEFAULT '', Types TEXT DEFAULT '',
+			Subtypes TEXT DEFAULT '', Supertypes TEXT DEFAULT '', Power TEXT DEFAULT '', Toughness TEXT DEFAULT '');
+		INSERT INTO Cards (GrpId,TitleId,IsRebalanced,LinkedFaceType,AbilityIds) VALUES
+			(95112,32535,0,0,'blast'), (38203,32535,0,0,'blast'),
+			(1,32535,1,0,'blast'), (2,32535,0,0,'different'), (3,32535,0,1,'blast'),
+			(11,42,0,0,'same'), (12,42,0,0,'same'), (13,42,0,0,'same');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cubePrintingAliases(t.Context(), cards); !reflect.DeepEqual(got, map[int64]int64{38203: 95112}) {
+		t.Fatalf("unexpected aliases: %v", got)
 	}
 }
 
@@ -53,6 +94,9 @@ func TestCardStatsCachesAndFallsBack(t *testing.T) {
 	}
 	store := db.NewStore(database)
 	server := NewServer(store, "", nil)
+	// Cleanups run last-in first-out: let background snapshot writes finish
+	// before the database closes and its temp dir is removed.
+	t.Cleanup(server.cardStatsWrites.Wait)
 
 	requests := 0
 	upstreamStatus := http.StatusOK
@@ -150,6 +194,7 @@ func TestCardStatsFollowsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(store, "", service)
+	t.Cleanup(server.cardStatsWrites.Wait)
 
 	var requested []string
 	server.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -218,5 +263,21 @@ func TestCardStatsFollowsSettings(t *testing.T) {
 	}
 	if len(requested) != 3 || strings.Contains(requested[2], "user_group") {
 		t.Fatalf("requested %v", requested)
+	}
+
+	// Arena's two names for Powered Cube share a snapshot. The API and
+	// source link both need the full 17Lands expansion, including spaces.
+	requested = nil
+	body = get("CubeDraft_Power")
+	if body.Status != model.CardStatsStatusOK || len(body.Cards) != 1 || body.Cards[0].ArenaID != 101 ||
+		body.SourceURL != "https://www.17lands.com/card_data?expansion=Cube+-+Powered&format=PremierDraft" {
+		t.Fatalf("powered cube ratings: %+v", body)
+	}
+	get("CubeDraft_Powered_20261215")
+	if len(requested) != 1 || requested[0] != "event_type=PremierDraft&expansion=Cube+-+Powered&time_period=ALL_TIME" {
+		t.Fatalf("powered cube requests: %v", requested)
+	}
+	if body := get("CubeDraft_PowerTraditional"); body.Format != "TradDraft" || len(requested) != 2 {
+		t.Fatalf("traditional cube ratings: %+v after %v", body, requested)
 	}
 }

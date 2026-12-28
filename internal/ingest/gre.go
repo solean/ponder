@@ -410,7 +410,7 @@ func (p *Parser) handleGREJSON(ctx context.Context, tx *sql.Tx, line string, sta
 		// the exact match ID. This also supports parsing a log that begins at the
 		// connect response before any room-state record was retained.
 		if connectDeck != nil {
-			state.rememberPendingGameDeckSnapshot(*connectDeck, eventTS, "gre_connect", matchID, 0)
+			state.rememberPendingGameDeckSnapshot(*connectDeck, eventTS, deckSourceConnect, matchID, 0)
 			connectDeck = nil
 		}
 
@@ -454,17 +454,28 @@ func (p *Parser) handleGREJSON(ctx context.Context, tx *sql.Tx, line string, sta
 			if strings.TrimSpace(observedAt) == "" {
 				observedAt = eventTS
 			}
-			if err := p.store.ReplaceMatchGameDeckSnapshot(
-				ctx,
-				tx,
-				matchID,
-				gameNumber,
-				observedAt,
-				pending.Source,
-				pending.MainCardIDs,
-				pending.SideboardCardIDs,
-			); err != nil {
-				return err
+			keepSubmitted := false
+			if pending.Source == deckSourceConnect {
+				// A mid-match reconnect sends ConnectResp again. The list the player
+				// submitted for this game stays authoritative.
+				var err error
+				if keepSubmitted, err = hasSubmittedGameDeck(ctx, tx, matchID, gameNumber); err != nil {
+					return err
+				}
+			}
+			if !keepSubmitted {
+				if err := p.store.ReplaceMatchGameDeckSnapshot(
+					ctx,
+					tx,
+					matchID,
+					gameNumber,
+					observedAt,
+					pending.Source,
+					pending.MainCardIDs,
+					pending.SideboardCardIDs,
+				); err != nil {
+					return err
+				}
 			}
 			state.pendingGameDeckSnapshot = nil
 		}
@@ -768,10 +779,25 @@ func (p *Parser) handleGREJSON(ctx context.Context, tx *sql.Tx, line string, sta
 		// Some reconnect payloads place the full state in a later envelope. A
 		// known active match still provides an exact boundary; otherwise discard
 		// the unbound deck rather than risking cross-match attribution.
-		state.rememberPendingGameDeckSnapshot(*connectDeck, eventTS, "gre_connect", state.activeMatchID, 0)
+		state.rememberPendingGameDeckSnapshot(*connectDeck, eventTS, deckSourceConnect, state.activeMatchID, 0)
 	}
 
 	return nil
+}
+
+func hasSubmittedGameDeck(ctx context.Context, tx *sql.Tx, arenaMatchID string, gameNumber int64) (bool, error) {
+	var found bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM match_game_deck_snapshots s
+			JOIN matches m ON m.id = s.match_id
+			WHERE m.arena_match_id = ? AND s.game_number = ? AND s.source = ?
+		)
+	`, arenaMatchID, gameNumber, deckSourceSubmit).Scan(&found); err != nil {
+		return false, fmt.Errorf("lookup submitted game deck: %w", err)
+	}
+	return found, nil
 }
 
 func (p *Parser) replayStateForGame(

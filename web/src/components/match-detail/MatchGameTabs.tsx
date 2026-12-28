@@ -7,8 +7,11 @@ export function MatchGameTabs({
   ariaLabel,
   onSelect,
   onKeyDown,
+  results,
 }: {
   gameNumbers: readonly number[];
+  /** Each game's result, shown as W/L/D beside its number when known. */
+  results?: ReadonlyMap<number, "win" | "loss" | "draw" | "unknown">;
   activeGameNumber: number;
   baseId: string;
   ariaLabel: string;
@@ -38,6 +41,19 @@ export function MatchGameTabs({
           onKeyDown={(event) => onKeyDown(event, gameNumber)}
         >
           Game {gameNumber}
+          {results?.get(gameNumber) && results.get(gameNumber) !== "unknown" ? (
+            <>
+              <span
+                className={`match-game-tab-result is-${results.get(gameNumber)}`}
+                aria-hidden="true"
+              >
+                {results.get(gameNumber) === "win" ? "W" : results.get(gameNumber) === "loss" ? "L" : "D"}
+              </span>
+              <span className="visually-hidden">
+                {results.get(gameNumber) === "win" ? ", won" : results.get(gameNumber) === "loss" ? ", lost" : ", drawn"}
+              </span>
+            </>
+          ) : null}
         </button>
       ))}
     </div>

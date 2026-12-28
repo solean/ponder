@@ -2,12 +2,15 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
 
 	"github.com/solean/ponder/internal/api"
+	"github.com/solean/ponder/internal/appstate"
+	"github.com/solean/ponder/internal/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -19,23 +22,41 @@ var embeddedAssets embed.FS
 const appDisplayName = "Ponder"
 
 func main() {
+	// `Ponder --version` prints the stamped version without opening a window.
+	// The bundle step uses it to check the binary against the Info.plist.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println(version.Version)
+		return
+	}
+
+	wailsLogger, logDir := setupLogging()
+
 	assets, err := fs.Sub(embeddedAssets, "web/dist")
 	if err != nil {
 		log.Fatalf("prepare embedded web assets: %v", err)
 	}
 
-	desktop := NewApp(assets)
+	// The launch-at-login agent passes a flag so the app can start in the menu
+	// bar only, when the user asked for that. Manual launches always show the
+	// window.
+	launchedAtLogin := appstate.LaunchedAtLogin(os.Args[1:])
+
+	desktop := NewApp(assets, logDir)
 	windowState := newMainWindowState()
 	wailsApp := application.New(application.Options{
 		Name:        appDisplayName,
 		Description: "Private, local-first MTG Arena match tracking and analytics.",
 		Icon:        developmentAppIcon,
+		Logger:      wailsLogger,
 		Assets: application.AssetOptions{
 			Handler:    assetHandler(assets),
 			Middleware: desktop.APIMiddleware,
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
+			// A login launch starts without a Dock icon; it appears when the
+			// window is shown (see appActivationPolicy).
+			ActivationPolicy: appActivationPolicy.initial(launchedAtLogin),
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "dev.ixianlabs.ponder",
@@ -59,7 +80,8 @@ func main() {
 		URL:              "/",
 		Mac: application.MacWindow{
 			// Unified toolbar height centers the traffic lights in the web
-			// titlebar; the titlebar's --wails-draggable region moves the window.
+			// titlebar on every macOS version; the titlebar's --wails-draggable
+			// region moves the window.
 			TitleBar: application.MacTitleBarHiddenInsetUnified,
 		},
 	})
@@ -70,7 +92,7 @@ func main() {
 		Width:             1440,
 		Height:            900,
 		AlwaysOnTop:       true,
-		URL:               "/overlay",
+		URL:               overlayPageURL(),
 		DisableResize:     true,
 		Frameless:         true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -104,7 +126,7 @@ func main() {
 		event.Cancel()
 	})
 	overlayWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		desktop.hideOverlay()
+		desktop.setOverlayHidden(true)
 		event.Cancel()
 	})
 	// ExecJS only queues until the page announces the Wails runtime, so the
@@ -113,14 +135,23 @@ func main() {
 		log.Printf("overlay page runtime ready")
 	})
 	wailsApp.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
-		mainWindow.Show()
-		mainWindow.Focus()
+		desktop.showMainWindow()
 	})
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		windowState.restore(wailsApp, mainWindow)
-		mainWindow.Show()
+		// A manual launch shows the window before the backend starts so the
+		// loading state is visible. A login launch waits for the saved config.
+		if !launchedAtLogin {
+			mainWindow.Show()
+		}
 		desktop.startMenuBar()
 		desktop.startup()
+		// A login launch that is not meant to stay hidden gets its Dock icon
+		// back with the window. Staying hidden keeps the accessory policy
+		// until the user opens the window from the menu bar or relaunches.
+		if launchedAtLogin && !desktop.startHiddenAtLogin() {
+			desktop.showMainWindow()
+		}
 		desktop.showStartupError()
 		application.InvokeSync(func() {
 			menu := wailsApp.Menu.GetApplicationMenu()

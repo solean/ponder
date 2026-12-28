@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/solean/ponder/internal/model"
@@ -98,6 +99,8 @@ func TestDeriveGameTurnStatsClassifiesLandsSpellsAndHands(t *testing.T) {
 	}
 }
 
+// Frames without any ObjectIdChanged links (a sparsely recorded game) cannot
+// tell churned ids from copies, so only coexisting clean-zone instances count.
 func TestDeriveOpponentCardCopiesUsesSimultaneousMaximum(t *testing.T) {
 	t.Parallel()
 
@@ -140,7 +143,7 @@ func TestDeriveOpponentCardCopiesUsesSimultaneousMaximum(t *testing.T) {
 		}},
 	}
 
-	copies := deriveOpponentCardCopies(frames)
+	copies := deriveOpponentCardCopies(frames, nil)
 	if copies[shiko] != 1 {
 		t.Fatalf("shiko copies = %d, want 1 (only one battlefield instance at a time)", copies[shiko])
 	}
@@ -155,6 +158,51 @@ func TestDeriveOpponentCardCopiesUsesSimultaneousMaximum(t *testing.T) {
 	}
 	if _, ok := copies[tokenID]; ok {
 		t.Fatalf("opponent token must not be counted: %v", copies)
+	}
+}
+
+func TestDeriveOpponentCardCopiesChainsInstanceLineages(t *testing.T) {
+	t.Parallel()
+
+	const (
+		counter  = int64(600) // instant: cast twice in game 1, once in game 2
+		creature = int64(700) // dies and is reanimated: one card, three ids
+		land     = int64(800) // two on the battlefield
+	)
+	game := func(n int64) *int64 { return &n }
+	opp := func(instanceID, cardID int64, zone string) model.MatchReplayFrameObjectRow {
+		return model.MatchReplayFrameObjectRow{InstanceID: instanceID, CardID: cardID, PlayerSide: "opponent", ZoneType: zone}
+	}
+	frames := []model.MatchReplayFrameRow{
+		{GameNumber: game(1), AnnotationsJSON: objectIDChangedAnnotations([2]int64{90, 10}), Objects: []model.MatchReplayFrameObjectRow{
+			opp(10, counter, "stack"),
+			opp(30, creature, "battlefield"),
+			opp(50, land, "battlefield"),
+		}},
+		{GameNumber: game(1), AnnotationsJSON: objectIDChangedAnnotations([2]int64{10, 11}, [2]int64{30, 31}), Objects: []model.MatchReplayFrameObjectRow{
+			opp(10, counter, "limbo"),
+			opp(11, counter, "graveyard"),
+			opp(30, creature, "limbo"),
+			opp(31, creature, "graveyard"),
+			opp(50, land, "battlefield"),
+			opp(51, land, "battlefield"),
+		}},
+		{GameNumber: game(1), AnnotationsJSON: objectIDChangedAnnotations([2]int64{91, 12}, [2]int64{31, 32}), Objects: []model.MatchReplayFrameObjectRow{
+			opp(11, counter, "graveyard"),
+			opp(12, counter, "stack"),
+			opp(32, creature, "battlefield"),
+		}},
+		// Instance ids restart each game; game 2's lone cast must not merge
+		// with or add to game 1's lineages.
+		{GameNumber: game(2), AnnotationsJSON: objectIDChangedAnnotations([2]int64{90, 10}), Objects: []model.MatchReplayFrameObjectRow{
+			opp(10, counter, "stack"),
+		}},
+	}
+
+	copies := deriveOpponentCardCopies(frames, nil)
+	want := map[int64]int64{counter: 2, creature: 1, land: 2}
+	if !reflect.DeepEqual(copies, want) {
+		t.Fatalf("copies = %v, want %v", copies, want)
 	}
 }
 
@@ -275,7 +323,7 @@ func TestRefreshMatchAnalyticsStoresTurnStatsAndMinLife(t *testing.T) {
 		t.Fatalf("min opponent life = %#v, want 13", game.MinOpponentLife)
 	}
 	if game.LandAnalytics == nil || len(game.LandAnalytics.Turns) == 0 {
-		t.Fatal("expected read-time land analytics on game detail")
+		t.Fatal("expected saved land analytics on game detail")
 	}
 	if len(game.TurnStats) != 4 {
 		t.Fatalf("turn stats = %d rows, want 4", len(game.TurnStats))
@@ -300,7 +348,7 @@ func TestRefreshMatchAnalyticsStoresTurnStatsAndMinLife(t *testing.T) {
 	}
 }
 
-func TestDeckAnalyticsShapeAggregatesMissedDropsAndCurves(t *testing.T) {
+func TestDeckAnalyticsShapeAggregatesLengthsAndCurves(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -333,7 +381,7 @@ func TestDeckAnalyticsShapeAggregatesMissedDropsAndCurves(t *testing.T) {
 
 	// Both games run four Arena player-turns (two full turns) with the player on the play (own turns 1 and
 	// 3). Match 1 (win) drops a land on both own turns; match 2 (loss) skips
-	// the turn-3 drop while holding a land, which is a non-final turn.
+	// the turn-3 drop, so the land curves differ by result.
 	type matchSeed struct {
 		arenaID   string
 		result    string
@@ -396,14 +444,8 @@ func TestDeckAnalyticsShapeAggregatesMissedDropsAndCurves(t *testing.T) {
 		t.Fatalf("GetDeckAnalytics: %v", err)
 	}
 	shape := analytics.Shape
-	if shape.CleanDropGames.Wins != 1 || shape.CleanDropGames.Games != 1 {
-		t.Fatalf("clean drop games = %#v, want the winning game only", shape.CleanDropGames)
-	}
-	if shape.MissedDropGames.Losses != 1 || shape.MissedDropGames.Games != 1 {
-		t.Fatalf("missed drop games = %#v, want the losing game only", shape.MissedDropGames)
-	}
-	if analytics.Coverage.GamesWithTurnStats != 2 || analytics.Coverage.GamesWithLandJudged != 2 {
-		t.Fatalf("coverage = %#v, want 2 games with turn stats and 2 judged", analytics.Coverage)
+	if analytics.Coverage.GamesWithTurnStats != 2 {
+		t.Fatalf("coverage = %#v, want 2 games with turn stats", analytics.Coverage)
 	}
 	if len(shape.GameLengths) == 0 || shape.GameLengths[0].Key != 2 {
 		t.Fatalf("game lengths = %#v, want a bucket at 2 full turns", shape.GameLengths)
@@ -432,18 +474,4 @@ func TestDeckAnalyticsShapeAggregatesMissedDropsAndCurves(t *testing.T) {
 			last.AvgSpellsWins, last.AvgSpellsLosses)
 	}
 
-	missed, err := store.ListDeckAnalyticsGames(ctx, DeckAnalyticsGamesQuery{DeckID: deckID, LandDrops: "missed"})
-	if err != nil {
-		t.Fatalf("ListDeckAnalyticsGames(missed): %v", err)
-	}
-	if len(missed) != 1 || missed[0].Result != "loss" {
-		t.Fatalf("missed drill-down = %#v, want the losing game", missed)
-	}
-	clean, err := store.ListDeckAnalyticsGames(ctx, DeckAnalyticsGamesQuery{DeckID: deckID, LandDrops: "clean"})
-	if err != nil {
-		t.Fatalf("ListDeckAnalyticsGames(clean): %v", err)
-	}
-	if len(clean) != 1 || clean[0].Result != "win" {
-		t.Fatalf("clean drill-down = %#v, want the winning game", clean)
-	}
 }

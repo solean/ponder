@@ -11,10 +11,10 @@ const draft: LiveDraft = {
   pack: [{ cardId: 2, cardName: "Second" }, { cardId: 1, cardName: "First" }, { cardId: 1, cardName: "First" }],
   displayPack: [{ cardId: 1, cardName: "First" }, { cardId: 1, cardName: "First" }, { cardId: 2, cardName: "Second" }],
 };
-function render(value: LiveDraft, status = "ok") {
+function render(value: LiveDraft, status = "ok", printingAliases?: Record<string, number>) {
   const client = new QueryClient();
   client.setQueryData(["card-stats", value.eventName], {
-    status, meanGihWinRate: 0.55, cards: [{ arenaId: 1, gihWinRate: 0.6, gihGameCount: 1000, gameCount: 2000,
+    status, printingAliases, meanGihWinRate: 0.55, cards: [{ arenaId: 1, gihWinRate: 0.6, gihGameCount: 1000, gameCount: 2000,
       gpWinRate: 0.55, iwd: 0.05, ata: 3, alsa: 4 }],
   });
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>
@@ -25,6 +25,10 @@ function render(value: LiveDraft, status = "ok") {
 }
 
 describe("on-card draft ratings", () => {
+  test("shows a Cube rating for an equivalent printing", () => {
+    const html = render({ ...draft, eventName: "CubeDraft_Powered_20261215" }, "ok", { 2: 1 });
+    expect(html).toContain("Second: 60.0% GIH win rate");
+  });
   test("uses display order, keeps duplicates, and marks missing ratings", () => {
     const html = render(draft);
     expect(html.match(/aria-label="First: 60.0% GIH win rate"/g)?.length).toBe(2);

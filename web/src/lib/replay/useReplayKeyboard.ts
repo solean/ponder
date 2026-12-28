@@ -10,23 +10,43 @@ export type ReplayKeyboardHandlers = {
   onTogglePlay: () => void;
   onFirst: () => void;
   onLast: () => void;
+  /** L shows or hides the play-by-play. */
+  onToggleLog?: () => void;
 };
 
 /**
- * Skip the global shortcut when focus is on an element that handles keys itself
- * — text inputs, the transport buttons (Space activates them), the game-tab
- * roving tablist (arrows switch games), links, etc. Shortcuts then fire when the
- * page body / board has focus, which is the default state.
+ * Whether the focused element handles this key itself. Text fields and
+ * selects keep every key; the game tabs keep arrows, Home and End (they rove
+ * between games); buttons, checkboxes and links keep Enter, and Space when
+ * reached by keyboard, which activate them. Anything else falls through to the replay, so clicking a
+ * transport button does not cost the arrow keys.
  */
-function isInteractiveTarget(target: EventTarget | null): boolean {
+function targetHandlesKey(
+  target: EventTarget | null,
+  key: string,
+  pointerFocused: Element | null,
+): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
-  return Boolean(
+  if (
     target.closest(
-      'input, textarea, select, button, a, [role="tab"], [contenteditable="true"]',
-    ),
-  );
+      'textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])',
+    )
+  ) {
+    return true;
+  }
+  const activates = key === " " || key === "Spacebar" || key === "Enter";
+  if (target.closest('[role="tab"]')) {
+    return activates || key.startsWith("Arrow") || key === "Home" || key === "End";
+  }
+  if (target.closest('button, a, input, [role="button"]')) {
+    // A control clicked with the mouse keeps focus; there Space means
+    // play/pause, as in a media player. Reached by keyboard, it activates the
+    // control.
+    return activates && (key === "Enter" || pointerFocused !== target);
+  }
+  return false;
 }
 
 /**
@@ -39,7 +59,18 @@ export function useReplayKeyboard(handlers: ReplayKeyboardHandlers) {
   handlersRef.current = handlers;
 
   useEffect(() => {
+    // The control the mouse last pressed, until the keyboard moves focus.
+    let pointerFocused: Element | null = null;
+    function onPointerDown(event: PointerEvent) {
+      pointerFocused =
+        event.target instanceof Element
+          ? event.target.closest('button, a, input, [role="button"]')
+          : null;
+    }
     function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === "Tab") {
+        pointerFocused = null;
+      }
       const current = handlersRef.current;
       if (current.enabled === false) {
         return;
@@ -47,7 +78,7 @@ export function useReplayKeyboard(handlers: ReplayKeyboardHandlers) {
       if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (isInteractiveTarget(event.target)) {
+      if (targetHandlesKey(event.target, event.key, pointerFocused)) {
         return;
       }
 
@@ -81,12 +112,23 @@ export function useReplayKeyboard(handlers: ReplayKeyboardHandlers) {
           event.preventDefault();
           current.onLast();
           break;
+        case "l":
+        case "L":
+          if (current.onToggleLog) {
+            event.preventDefault();
+            current.onToggleLog();
+          }
+          break;
         default:
           break;
       }
     }
 
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 }

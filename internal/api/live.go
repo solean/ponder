@@ -11,6 +11,9 @@ import (
 	"github.com/solean/ponder/internal/model"
 )
 
+// projectLiveDeck adds remaining-library counts to a decklist and totals them.
+// Face-down cards outside the library lower only the total, because nothing
+// says which card they are. The per-card counts can then add up to more.
 func projectLiveDeck(
 	cards []model.DeckCardRow,
 	knownOutsideLibrary map[int64]int64,
@@ -49,6 +52,7 @@ func projectLiveDeck(
 	if !stateAvailable || deckTotal == 0 {
 		return deck, deckTotal, nil
 	}
+	libraryCount = max(int64(0), libraryCount-knownOutsideLibrary[model.FaceDownCardID])
 	return deck, deckTotal, &libraryCount
 }
 
@@ -64,7 +68,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, ok, err := s.store.GetLiveMatchID(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 	if !ok {
@@ -72,28 +76,27 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := s.store.GetMatchDetail(ctx, id)
+	match, opponentCards, err := s.store.GetMatchOverview(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 
-	s.enrichOpponentObservedCardNames(ctx, detail.OpponentObservedCards)
-	matchRows := []model.MatchRow{detail.Match}
+	s.enrichOpponentObservedCardNames(ctx, opponentCards)
+	matchRows := []model.MatchRow{match}
 	s.enrichMatchDeckColors(ctx, matchRows)
 
-	opponentCards := detail.OpponentObservedCards
 	if opponentCards == nil {
 		opponentCards = []model.OpponentObservedCardRow{}
 	}
 
 	game, arenaTurn, err := s.store.GetLiveProgress(ctx, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 	gameForState := game
@@ -103,16 +106,16 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 
 	deckCards, submitted, err := s.store.ListMatchGameDeckCards(ctx, id, gameForState)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 	deckSource := "submitted"
 	if !submitted {
 		deckSource = "unavailable"
-		if detail.Match.DeckID != nil && *detail.Match.DeckID > 0 {
-			deckCards, err = s.store.ListDeckCards(ctx, *detail.Match.DeckID)
+		if match.DeckID != nil && *match.DeckID > 0 {
+			deckCards, err = s.store.ListDeckCards(ctx, *match.DeckID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeInternalError(w, "load the live match", err)
 				return
 			}
 			deckSource = "linked"
@@ -125,14 +128,14 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 
 	knownOutsideLibrary, stateAvailable, err := s.store.GetLiveKnownSelfCardCounts(ctx, id, gameForState)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 	deck, deckTotal, libraryCount := projectLiveDeck(deckCards, knownOutsideLibrary, stateAvailable)
 
 	objects, pool, manaAvailable, poolKnown, err := s.store.GetLiveManaState(ctx, id, gameForState)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live match", err)
 		return
 	}
 	var mana *model.LiveMana
@@ -164,7 +167,7 @@ func (s *Server) handleLiveDraft(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	draft, err := s.store.GetLiveDraft(ctx, time.Now())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the live draft", err)
 		return
 	}
 	if draft == nil {

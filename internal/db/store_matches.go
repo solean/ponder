@@ -326,6 +326,15 @@ func (s *Store) Overview(ctx context.Context, recentLimit int64) (model.Overview
 	if err != nil {
 		return out, err
 	}
+	if personaID := ArenaAccountFromContext(ctx); personaID != "" {
+		accountName, err := s.ArenaAccountPlayerName(ctx, personaID)
+		if err != nil {
+			return out, err
+		}
+		if accountName != "" {
+			playerName = accountName
+		}
+	}
 	out.PlayerName = playerName
 
 	err = s.db.QueryRowContext(ctx, `
@@ -334,7 +343,7 @@ func (s *Store) Overview(ctx context.Context, recentLimit int64) (model.Overview
 			COALESCE(SUM(CASE WHEN result = 'win' THEN 1 ELSE 0 END), 0) AS wins,
 			COALESCE(SUM(CASE WHEN result = 'loss' THEN 1 ELSE 0 END), 0) AS losses
 		FROM matches
-	`).Scan(&out.TotalMatches, &out.Wins, &out.Losses)
+		WHERE `+accountScope(ctx, "persona_id")).Scan(&out.TotalMatches, &out.Wins, &out.Losses)
 	if err != nil {
 		return out, fmt.Errorf("overview aggregate: %w", err)
 	}
@@ -415,13 +424,21 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 				WHERE md.match_id = m.id
 				ORDER BY md.id ASC
 				LIMIT 1
-			)
-		FROM matches m
-		WHERE (? = '' OR m.event_name = ?)
-		  AND (? = '' OR m.result = ?)
+			),
+			%s
+		FROM (
+			-- Pick the page first: the columns above run several subqueries per
+			-- row, and sorting here would compute them for every match.
+			SELECT *
+			FROM matches m
+			WHERE (? = '' OR m.event_name = ?)
+			  AND (? = '' OR m.result = ?)
+			  AND %s
+			ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
+			LIMIT ?
+		) m
 		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
-		LIMIT ?
-	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL)
+	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL, accountScope(ctx, "m.persona_id"))
 	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list matches: %w", err)
@@ -449,6 +466,7 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 			&r.DeckName,
 			&r.DeckVersionID,
 			&r.DeckVersionNumber,
+			&r.Saved,
 		); err != nil {
 			return nil, fmt.Errorf("scan match row: %w", err)
 		}
@@ -456,6 +474,19 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate matches: %w", err)
+	}
+	// Close before the next query: the test pool has a single connection.
+	_ = rows.Close()
+
+	tagsByMatch, err := s.ListAllMatchTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for index := range resultRows {
+		resultRows[index].Tags = tagsByMatch[resultRows[index].ID]
+		if resultRows[index].Tags == nil {
+			resultRows[index].Tags = []string{}
+		}
 	}
 
 	return resultRows, nil
@@ -468,7 +499,7 @@ func (s *Store) CountMatches(ctx context.Context, eventName, result string) (int
 		FROM matches m
 		WHERE (? = '' OR m.event_name = ?)
 		  AND (? = '' OR m.result = ?)
-	`, eventName, eventName, result, result).Scan(&total)
+		  AND `+accountScope(ctx, "m.persona_id"), eventName, eventName, result, result).Scan(&total)
 	if err != nil {
 		return 0, fmt.Errorf("count matches: %w", err)
 	}
@@ -541,7 +572,10 @@ func (s *Store) ListMatchDeckCardQuantities(ctx context.Context, matchIDs []int6
 	return out, nil
 }
 
+// ListMatchOpponentCardQuantities returns how many copies of each opponent card
+// were seen, by match. Alternate faces count as the card in the decklist.
 func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []int64) (map[int64]map[int64]int64, error) {
+	faces := s.cardFaces(ctx)
 	out := make(map[int64]map[int64]int64)
 	for _, batch := range int64Batches(matchIDs, sqliteInClauseBatchSize) {
 		placeholders := make([]string, 0, len(batch))
@@ -551,41 +585,113 @@ func (s *Store) ListMatchOpponentCardQuantities(ctx context.Context, matchIDs []
 			args = append(args, matchID)
 		}
 
-		query := fmt.Sprintf(opponentCardQuantitiesCTE+`
-			SELECT match_id, card_id, quantity FROM opponent_quantities
-		`, strings.Join(placeholders, ","))
+		type source struct{ derived, fallback, live *int64 }
+		sources := make(map[int64]map[int64]*source)
+		entry := func(matchID, cardID int64) *source {
+			cards := sources[matchID]
+			if cards == nil {
+				cards = make(map[int64]*source)
+				sources[matchID] = cards
+			}
+			if cards[cardID] == nil {
+				cards[cardID] = &source{}
+			}
+			return cards[cardID]
+		}
 
+		query := fmt.Sprintf(opponentCardQuantitiesCTE+`
+			SELECT match_id, card_id, derived, fallback FROM opponent_quantity_sources
+		`, strings.Join(placeholders, ","))
 		rows, err := s.db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, fmt.Errorf("list opponent observed card quantities: %w", err)
 		}
-
 		for rows.Next() {
-			var matchID int64
-			var cardID int64
-			var quantity int64
-			if err := rows.Scan(&matchID, &cardID, &quantity); err != nil {
+			var matchID, cardID int64
+			var derived, fallback sql.NullInt64
+			if err := rows.Scan(&matchID, &cardID, &derived, &fallback); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("scan opponent observed card quantity: %w", err)
 			}
-			if _, ok := out[matchID]; !ok {
-				out[matchID] = make(map[int64]int64)
+			// Counts stored before faces were resolved have a row per face. They
+			// no longer say which copies were the same card, so take the larger:
+			// adding them would count one card twice.
+			e := entry(matchID, faces.Front(cardID))
+			if derived.Valid && (e.derived == nil || derived.Int64 > *e.derived) {
+				e.derived = &derived.Int64
 			}
-			out[matchID][cardID] = quantity
+			if fallback.Valid && (e.fallback == nil || fallback.Int64 > *e.fallback) {
+				e.fallback = &fallback.Int64
+			}
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("iterate opponent observed card quantities: %w", err)
 		}
 		rows.Close()
+
+		live, err := s.liveOpponentCardCopies(ctx, batch)
+		if err != nil {
+			return nil, err
+		}
+		for matchID, cards := range live {
+			for cardID, copies := range cards {
+				entry(matchID, cardID).live = &copies
+			}
+		}
+
+		for matchID, cards := range sources {
+			for cardID, e := range cards {
+				quantity := mergeOpponentCardQuantity(e.live, e.derived, e.fallback)
+				if quantity <= 0 {
+					continue
+				}
+				if out[matchID] == nil {
+					out[matchID] = make(map[int64]int64)
+				}
+				out[matchID][cardID] = quantity
+			}
+		}
 	}
 
 	return out, nil
 }
 
+// GetMatchDetail returns everything the match detail page shows. Its per-game
+// data is what the last analytics refresh saved, so call EnsureMatchAnalytics
+// first. Callers that poll and need only the match and the opponent's cards
+// should use GetMatchOverview, which needs no refresh.
 func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchDetail, error) {
 	var out model.MatchDetail
+	var err error
+	out.Match, out.OpponentObservedCards, err = s.GetMatchOverview(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
 
+	out.CardPlays, err = s.ListMatchCardPlays(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+	out.Games, err = s.ListMatchGames(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+	out.Coverage, err = s.GetMatchAnalyticsCoverage(ctx, matchID)
+	if err != nil {
+		return out, err
+	}
+
+	return out, nil
+}
+
+// GetMatchOverview returns a match and the opponent cards seen in it, without
+// GetMatchDetail's card plays, games and coverage. It returns sql.ErrNoRows
+// when the match does not exist.
+func (s *Store) GetMatchOverview(
+	ctx context.Context,
+	matchID int64,
+) (match model.MatchRow, opponentCards []model.OpponentObservedCardRow, err error) {
 	query := fmt.Sprintf(`
 		SELECT
 			m.id,
@@ -645,53 +751,60 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 				WHERE md.match_id = m.id
 				ORDER BY md.id ASC
 				LIMIT 1
-			)
+			),
+			%s
 		FROM matches m
 		WHERE m.id = ?
 		LIMIT 1
-	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL)
+	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL)
 
-	err := s.db.QueryRowContext(ctx, query, matchID).Scan(
-		&out.Match.ID,
-		&out.Match.ArenaMatchID,
-		&out.Match.EventName,
-		&out.Match.Format,
-		&out.Match.BestOf,
-		&out.Match.PlayDraw,
-		&out.Match.Opponent,
-		&out.Match.StartedAt,
-		&out.Match.EndedAt,
-		&out.Match.Result,
-		&out.Match.WinReason,
-		&out.Match.TurnCount,
-		&out.Match.SecondsCount,
-		&out.Match.DeckID,
-		&out.Match.DeckName,
-		&out.Match.DeckVersionID,
-		&out.Match.DeckVersionNumber,
+	err = s.db.QueryRowContext(ctx, query, matchID).Scan(
+		&match.ID,
+		&match.ArenaMatchID,
+		&match.EventName,
+		&match.Format,
+		&match.BestOf,
+		&match.PlayDraw,
+		&match.Opponent,
+		&match.StartedAt,
+		&match.EndedAt,
+		&match.Result,
+		&match.WinReason,
+		&match.TurnCount,
+		&match.SecondsCount,
+		&match.DeckID,
+		&match.DeckName,
+		&match.DeckVersionID,
+		&match.DeckVersionNumber,
+		&match.Saved,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return out, sql.ErrNoRows
+		return match, nil, sql.ErrNoRows
 	}
 	if err != nil {
-		return out, fmt.Errorf("get match detail: %w", err)
+		return match, nil, fmt.Errorf("get match overview: %w", err)
+	}
+	if match.Tags, err = s.ListMatchTags(ctx, matchID); err != nil {
+		return match, nil, err
 	}
 
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(opponentCardQuantitiesCTE, "?")+`
-		SELECT q.card_id, q.quantity, COALESCE(cc.name, '')
-		FROM opponent_quantities q
-		LEFT JOIN card_catalog cc ON cc.arena_id = q.card_id
-		ORDER BY q.quantity DESC, cc.name ASC, q.card_id ASC
-	`, matchID)
+	quantities, err := s.ListMatchOpponentCardQuantities(ctx, []int64{matchID})
 	if err != nil {
-		return out, fmt.Errorf("get observed opponent cards: %w", err)
+		return match, nil, fmt.Errorf("get observed opponent cards: %w", err)
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var card model.OpponentObservedCardRow
-		if err := rows.Scan(&card.CardID, &card.Quantity, &card.CardName); err != nil {
-			return out, fmt.Errorf("scan observed opponent card: %w", err)
+	cardIDs := make([]int64, 0, len(quantities[matchID]))
+	for cardID := range quantities[matchID] {
+		cardIDs = append(cardIDs, cardID)
+	}
+	names, err := s.LookupCardNames(ctx, cardIDs)
+	if err != nil {
+		return match, nil, fmt.Errorf("get observed opponent card names: %w", err)
+	}
+	for _, cardID := range cardIDs {
+		card := model.OpponentObservedCardRow{
+			CardID:   cardID,
+			Quantity: quantities[matchID][cardID],
+			CardName: names[cardID],
 		}
 		// Only basic lands can legally appear more than four times; cap everything
 		// else so a frameless match's inflated distinct-instance fallback still
@@ -699,13 +812,10 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 		if card.Quantity > 4 && !isBasicLandName(card.CardName) {
 			card.Quantity = 4
 		}
-		out.OpponentObservedCards = append(out.OpponentObservedCards, card)
+		opponentCards = append(opponentCards, card)
 	}
-	if err := rows.Err(); err != nil {
-		return out, fmt.Errorf("iterate observed opponent cards: %w", err)
-	}
-	sort.SliceStable(out.OpponentObservedCards, func(i, j int) bool {
-		a, b := out.OpponentObservedCards[i], out.OpponentObservedCards[j]
+	sort.SliceStable(opponentCards, func(i, j int) bool {
+		a, b := opponentCards[i], opponentCards[j]
 		if a.Quantity != b.Quantity {
 			return a.Quantity > b.Quantity
 		}
@@ -715,20 +825,7 @@ func (s *Store) GetMatchDetail(ctx context.Context, matchID int64) (model.MatchD
 		return a.CardID < b.CardID
 	})
 
-	out.CardPlays, err = s.ListMatchCardPlays(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-	out.Games, err = s.ListMatchGames(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-	out.Coverage, err = s.GetMatchAnalyticsCoverage(ctx, matchID)
-	if err != nil {
-		return out, err
-	}
-
-	return out, nil
+	return match, opponentCards, nil
 }
 
 func (s *Store) ListMatchCardPlays(ctx context.Context, matchID int64) ([]model.MatchCardPlayRow, error) {

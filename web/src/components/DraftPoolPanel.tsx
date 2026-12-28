@@ -1,24 +1,16 @@
 import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
+import { LoadingMessage } from "./LoadingMessage";
 import { ContextualLink } from "./Breadcrumbs";
-import { ManaSymbol } from "./ManaSymbol";
+import { DeckCurve } from "./DeckCurve";
 import { StatusMessage } from "./StatusMessage";
 import { api } from "../lib/api";
-import { countRareAndMythicPicks } from "../lib/draftReport";
-import { fetchCardPreview, type CardPreview, type CardRarity } from "../lib/scryfall";
+import type { CurveCard } from "../lib/deckCurve";
+import { fetchCardPreview, type CardPreview } from "../lib/cardPreviews";
 import type { DeckSummary, DraftPick } from "../lib/types";
-
-type PoolCard = {
-  poolCopies: number;
-  mainCopies: number;
-  manaValue: number | null;
-  typeLine?: string;
-  colors?: string[];
-  rarity?: CardRarity;
-};
-
-const COLOR_ORDER = ["W", "U", "B", "R", "G"];
+import { ErrorState, QueryErrorState, RESTART_HINT } from "./ErrorState";
+import { useQueryError } from "../lib/useQueryError";
 
 /** Decks submitted for this event, most recently updated first. */
 export function draftDeckCandidates(decks: DeckSummary[], eventName: string): DeckSummary[] {
@@ -42,49 +34,12 @@ function poolCounts(picks: DraftPick[]): Map<number, { copies: number; name?: st
   return out;
 }
 
-function curveBuckets(cards: PoolCard[], counts: (card: PoolCard) => number): number[] {
-  // Buckets 0..6 where 6 aggregates MV 6+; lands and unknown MV excluded.
-  const buckets = Array.from({ length: 7 }, () => 0);
-  for (const card of cards) {
-    const quantity = counts(card);
-    if (quantity <= 0 || card.manaValue == null) {
-      continue;
-    }
-    if (card.typeLine?.toLowerCase().includes("land")) {
-      continue;
-    }
-    const bucket = Math.min(6, Math.max(0, Math.round(card.manaValue)));
-    buckets[bucket] += quantity;
-  }
-  return buckets;
-}
-
-function CurveBars({ title, buckets }: { title: string; buckets: number[] }) {
-  const max = Math.max(1, ...buckets);
-  return (
-    <div className="draft-curve">
-      <p className="draft-curve-title">{title}</p>
-      <div className="draft-curve-bars" role="img" aria-label={`${title} mana curve`}>
-        {buckets.map((count, manaValue) => (
-          <div className="draft-curve-col" key={manaValue}>
-            <span className="draft-curve-count">{count > 0 ? count : ""}</span>
-            <span
-              className="draft-curve-bar"
-              style={{ height: `${Math.round((count / max) * 52) + 2}px` }}
-            />
-            <span className="draft-curve-label">{manaValue === 6 ? "6+" : manaValue}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks: DraftPick[] }) {
   const decksQuery = useQuery({
     queryKey: ["decks", "draft"],
     queryFn: () => api.decks("draft"),
   });
+  const decksError = useQueryError(decksQuery);
   const candidates = useMemo(
     () => draftDeckCandidates(decksQuery.data ?? [], eventName),
     [decksQuery.data, eventName],
@@ -149,7 +104,8 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
   }, [poolCardIDs, previewQueries]);
 
   const deckCards = useMemo(() => deckDetail?.cards ?? [], [deckDetail]);
-  const poolCards = useMemo<PoolCard[]>(() => {
+  // The submitted main deck's cards that came from this pool, for the curve.
+  const curveCards = useMemo<CurveCard[]>(() => {
     const mainByCard = new Map<number, number>();
     for (const card of deckCards) {
       if (card.section === "main") {
@@ -161,72 +117,20 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
       const preview = previewByCardID.get(cardId);
       const mainCopies = mainByCard.get(cardId) ?? 0;
       return {
-        poolCopies: entry.copies,
-        mainCopies,
+        cardId,
+        name: entry.name?.trim() || preview?.name?.trim() || `Card ${cardId}`,
+        copies: mainCopies,
         manaValue: typeof preview?.manaValue === "number" ? preview.manaValue : null,
         typeLine: preview?.typeLine,
         colors: preview?.colors,
-        rarity: preview?.rarity,
       };
     });
   }, [deckCards, pool, poolCardIDs, previewByCardID]);
 
-  const summary = useMemo(() => {
-    let poolCopies = 0;
-    for (const card of poolCards) {
-      poolCopies += card.poolCopies;
-    }
-    const mainNonPool = new Map<number, number>();
-    const poolIDs = new Set(poolCardIDs);
-    for (const card of deckCards) {
-      if (card.section === "main" && !poolIDs.has(card.cardId)) {
-        mainNonPool.set(card.cardId, (mainNonPool.get(card.cardId) ?? 0) + card.quantity);
-      }
-    }
-    return { poolCopies, mainNonPool };
-  }, [deckCards, poolCardIDs, poolCards]);
-  const premiumPicks = useMemo(() => countRareAndMythicPicks(poolCards), [poolCards]);
-
-  const mainColorCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const card of poolCards) {
-      if (card.mainCopies <= 0 || card.typeLine?.toLowerCase().includes("land")) {
-        continue;
-      }
-      for (const color of card.colors ?? []) {
-        counts.set(color, (counts.get(color) ?? 0) + card.mainCopies);
-      }
-    }
-    return COLOR_ORDER.filter((color) => (counts.get(color) ?? 0) > 0).map((color) => ({
-      color,
-      count: counts.get(color) ?? 0,
-    }));
-  }, [poolCards]);
-
-  const typeCounts = useMemo(() => {
-    let creatures = 0;
-    let spells = 0;
-    let other = 0;
-    for (const card of poolCards) {
-      if (card.mainCopies <= 0 || !card.typeLine) {
-        continue;
-      }
-      const lower = card.typeLine.toLowerCase();
-      if (lower.includes("land")) {
-        continue;
-      }
-      if (lower.includes("creature")) {
-        creatures += card.mainCopies;
-      } else if (lower.includes("instant") || lower.includes("sorcery")) {
-        spells += card.mainCopies;
-      } else {
-        other += card.mainCopies;
-      }
-    }
-    return { creatures, spells, other };
-  }, [poolCards]);
-
   const isMetadataLoading = previewQueries.some((query) => query.isPending);
+  // A failed candidate means the submitted deck can't be identified. Without
+  // this check the panel would claim Arena never reported one.
+  const failedCandidates = candidateQueries.filter((query) => query.error);
 
   if (picks.length === 0) {
     return null;
@@ -237,11 +141,6 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
       <div className="panel-head">
         <div>
           <h3>Draft Pool &amp; Deck</h3>
-          <p>
-            {deckSummary
-              ? "How your picks became the submitted event deck"
-              : "No submitted deck found for this event yet"}
-          </p>
         </div>
         {deckSummary ? (
           <ContextualLink
@@ -255,75 +154,25 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
         ) : null}
       </div>
 
-      {decksQuery.isLoading || candidateQueries.some((query) => query.isPending) ? (
-        <StatusMessage>Loading submitted deck…</StatusMessage>
+      {decksError.error ? (
+        <QueryErrorState view={decksError} title="Couldn't load the submitted deck." />
+      ) : failedCandidates.length > 0 ? (
+        <ErrorState
+          title="Couldn't load the submitted deck."
+          detail={RESTART_HINT}
+          onRetry={() => failedCandidates.forEach((query) => void query.refetch())}
+          retrying={failedCandidates.some((query) => query.isFetching)}
+        />
+      ) : decksQuery.isLoading || candidateQueries.some((query) => query.isPending) ? (
+        <LoadingMessage>Loading submitted deck…</LoadingMessage>
       ) : !deckSummary ? (
         <StatusMessage>
           Arena has not reported a submitted deck for this draft yet.
         </StatusMessage>
       ) : (
         <>
-          <dl className="deck-analytics-tiles" aria-label="Pool usage summary">
-            <div className="deck-analytics-tile">
-              <dt>Picks</dt>
-              <dd>
-                <strong>{summary.poolCopies}</strong>
-                <span>{poolCardIDs.length} distinct</span>
-              </dd>
-            </div>
-            <div className="deck-analytics-tile">
-              <dt>Rare &amp; mythic picks</dt>
-              <dd>
-                {isMetadataLoading ? (
-                  <strong>—</strong>
-                ) : (
-                  <>
-                    <strong>{premiumPicks.rare}</strong>
-                    <span>rare</span>
-                    <strong>{premiumPicks.mythic}</strong>
-                    <span>mythic</span>
-                  </>
-                )}
-              </dd>
-            </div>
-            <div className="deck-analytics-tile">
-              <dt>Main colors</dt>
-              <dd className="draft-pool-colors">
-                {mainColorCounts.length === 0 ? (
-                  <strong>—</strong>
-                ) : (
-                  mainColorCounts.map(({ color, count }) => (
-                    <span className="draft-pool-color" key={color}>
-                      <ManaSymbol token={color} />
-                      <span>{count}</span>
-                    </span>
-                  ))
-                )}
-              </dd>
-            </div>
-            <div className="deck-analytics-tile">
-              <dt>Main shape</dt>
-              <dd>
-                <strong>
-                  {typeCounts.creatures}c / {typeCounts.spells}s
-                </strong>
-                <span>{typeCounts.other} other</span>
-              </dd>
-            </div>
-            <div className="deck-analytics-tile">
-              <dt>Added lands/cards</dt>
-              <dd>
-                <strong>{[...summary.mainNonPool.values()].reduce((sum, quantity) => sum + quantity, 0)}</strong>
-                <span>not from pool</span>
-              </dd>
-            </div>
-          </dl>
-
-          <div className="draft-curve-row">
-            <CurveBars title="Pool curve" buckets={curveBuckets(poolCards, (card) => card.poolCopies)} />
-            <CurveBars title="Main deck curve" buckets={curveBuckets(poolCards, (card) => card.mainCopies)} />
-          </div>
-          {isMetadataLoading ? <StatusMessage>Loading card metadata…</StatusMessage> : null}
+          <DeckCurve title="Main deck curve" cards={curveCards} />
+          {isMetadataLoading ? <LoadingMessage>Loading card metadata…</LoadingMessage> : null}
           <p className="analytics-method-note">
             Compared against the deck's current list; later edits update this summary too.
           </p>

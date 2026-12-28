@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/solean/ponder/internal/db"
@@ -143,6 +144,27 @@ func TestMatchesEndpointTotalRespectsResultFilter(t *testing.T) {
 	}
 }
 
+// The page must hold the newest matches that pass the filter, newest first,
+// not the newest matches with the filter applied afterwards.
+func TestMatchesEndpointReturnsNewestMatchingPage(t *testing.T) {
+	t.Parallel()
+
+	store := seedMatchListStore(t, 10) // Even indexes win.
+	for target, want := range map[string][]string{
+		"/api/matches?limit=3":             {"match-0009", "match-0008", "match-0007"},
+		"/api/matches?limit=3&result=win":  {"match-0008", "match-0006", "match-0004"},
+		"/api/matches?limit=3&event=Other": {},
+	} {
+		got := []string{}
+		for _, match := range getMatchList(t, store, target).Matches {
+			got = append(got, match.ArenaMatchID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("GET %s = %v, want %v", target, got, want)
+		}
+	}
+}
+
 func TestMatchReplayStatusEndpoint(t *testing.T) {
 	t.Parallel()
 
@@ -194,14 +216,14 @@ func TestMatchReplayStatusEndpoint(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, localRequest(http.MethodGet, fmt.Sprintf("/api/matches/%d/replay", matchID), nil))
-	var frames []model.MatchReplayFrameRow
+	var replay model.CompactReplay
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET replay: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := json.NewDecoder(rec.Body).Decode(&frames); err != nil {
-		t.Fatalf("replay response is not a frame array: %v", err)
+	if err := json.NewDecoder(rec.Body).Decode(&replay); err != nil {
+		t.Fatalf("decode compact replay: %v", err)
 	}
-	if len(frames) != 1 || frames[0].GameStateID == nil || *frames[0].GameStateID != 10 {
+	if frames := replay.Frames; len(frames) != 1 || frames[0].GameStateID == nil || *frames[0].GameStateID != 10 {
 		t.Fatalf("replay frames=%+v, want late state 10", frames)
 	}
 

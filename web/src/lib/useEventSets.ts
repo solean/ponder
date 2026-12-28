@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
@@ -32,10 +33,17 @@ export function useSetCodes(setCodes: string[]): {
     staleTime: 1000 * 60 * 60 * 24,
   });
 
-  const lookup: SetLookup = (code) => {
-    if (!code) return undefined;
-    return query.data?.[code.toLowerCase()];
-  };
+  // Stable between renders while the data is unchanged: callers put it in
+  // memo deps (the Matches table's columns), and a new identity per render
+  // remounts every cell.
+  const data = query.data;
+  const lookup = useCallback<SetLookup>(
+    (code) => {
+      if (!code) return undefined;
+      return data?.[code.toLowerCase()];
+    },
+    [data],
+  );
 
   return { lookup, isLoading: query.isLoading };
 }
@@ -53,9 +61,3 @@ export function sortSetCodesByRelease(setCodes: string[], lookup: SetLookup): st
   });
 }
 
-/** Set picker option text: "Name (CODE)", bare "CODE", or "Unknown set" for "". */
-export function setOptionLabel(code: string, lookup: SetLookup): string {
-  if (!code) return "Unknown set";
-  const name = lookup(code)?.name;
-  return name ? `${name} (${code.toUpperCase()})` : code.toUpperCase();
-}

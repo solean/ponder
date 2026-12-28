@@ -26,6 +26,14 @@ describe("breadcrumbsForPath", () => {
     ]);
   });
 
+  test("card pages sit under overview, since there is no card list", () => {
+    expect(breadcrumbsForPath("/cards/100", "Llanowar Elves")).toEqual([
+      { label: "Overview", to: "/" },
+      { label: "Llanowar Elves" },
+    ]);
+    expect(breadcrumbsForPath("/cards")).toEqual([]);
+  });
+
   test("uses a record label when the detail data has loaded", () => {
     expect(breadcrumbsForPath("/decks/42/", "Azorius Control")).toEqual([
       { label: "Overview", to: "/" },

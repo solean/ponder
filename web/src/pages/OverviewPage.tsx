@@ -1,16 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
+import { LoadingMessage } from "../components/LoadingMessage";
 import { EventLabel } from "../components/EventLabel";
-import { ErrorBoundary } from "../components/ErrorBoundary";
-import { LiveMatchBanner } from "../components/LiveMatchBanner";
 import { MatchDeckColors } from "../components/MatchDeckColors";
 import { RankProgressPanel } from "../components/RankProgressPanel";
 import { ResultPill } from "../components/ResultPill";
+import { SetupChecklist } from "../components/SetupChecklist";
+import { QueryErrorState } from "../components/ErrorState";
+import { PageHeader } from "../components/PageHeader";
 import { StatusMessage } from "../components/StatusMessage";
 import { api } from "../lib/api";
+import { useQueryError } from "../lib/useQueryError";
 import { eventDisplayName, parseEventName } from "../lib/events";
 import {
   formatDateTime,
@@ -24,7 +27,9 @@ import {
   activityDayBoundaries,
   labelDailyActivity,
   matchAverages,
+  lastSession,
   recentForm,
+  recentResults,
   recordWinRate,
   sortMatchesDesc,
   splitRecords,
@@ -35,7 +40,7 @@ import {
   type WinLossRecord,
 } from "../lib/overviewStats";
 import { usePersistedFlag } from "../lib/persistedFlag";
-import type { DraftSession, RuntimeStatus } from "../lib/types";
+import type { DraftSession } from "../lib/types";
 import { useEventSets } from "../lib/useEventSets";
 
 const RECENT_MATCH_COUNT = 8;
@@ -45,8 +50,16 @@ const ACTIVITY_DAYS = 365;
 const ACTIVITY_WIN_RATE_KEY = "ponder.activityColorByWinRate";
 const currentActivityCalendar = () =>
   `${new Date().toDateString()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
-const MTGA_DETAILED_LOGS_HELP_URL =
-  "https://mtgarena-support.wizards.com/hc/en-us/articles/360000726823-Creating-Log-Files-on-PC-Mac-Steam";
+
+// A split bar grows from the 50% mark; SPLIT_BAR_RANGE points either way fills
+// its half, so a 51% and a 62% split no longer look alike.
+const SPLIT_BAR_RANGE = 0.25;
+
+function splitBarStyle(rate: number): CSSProperties {
+  const half = Math.min(Math.abs(rate - 0.5) / SPLIT_BAR_RANGE, 1) * 50;
+  const width = Math.max(half, 1);
+  return rate >= 0.5 ? { left: "50%", width: `${width}%` } : { left: `${50 - width}%`, width: `${width}%` };
+}
 
 function SplitRow({
   label,
@@ -76,9 +89,12 @@ function SplitRow({
           )}
         </span>
       </div>
-      <div className="split-bar" aria-hidden="true">
+      <div className="split-bar split-bar--centered" aria-hidden="true">
         {rate != null ? (
-          <span className="split-bar-fill" style={{ width: `${Math.max(rate * 100, 2)}%` }} />
+          <span
+            className={`split-bar-fill split-bar-fill--${rate >= 0.5 ? "above" : "below"}`}
+            style={splitBarStyle(rate)}
+          />
         ) : null}
       </div>
     </div>
@@ -205,6 +221,7 @@ function ActivityGraph({
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const navigate = useNavigate();
   const tooltipId = "activity-day-tooltip";
   const visibleDay = visibleIndex == null ? null : activity[visibleIndex];
   const visibleDuration = visibleDay ? activityDuration(visibleDay) : null;
@@ -351,7 +368,7 @@ function ActivityGraph({
             ref={gridRef}
             className="activity-grid"
             role="grid"
-            aria-label={`${activityNumberFormatter.format(total)} match${total === 1 ? "" : "es"} played over the last ${ACTIVITY_DAYS} days. Use arrow keys to inspect days.`}
+            aria-label={`${activityNumberFormatter.format(total)} match${total === 1 ? "" : "es"} played over the last ${ACTIVITY_DAYS} days. Use arrow keys to inspect days and Enter to open a day's matches.`}
             aria-rowcount={7}
             aria-colcount={weekCount}
             style={{ gridTemplateColumns: gridColumns, aspectRatio: `${weekCount} / 7` }}
@@ -373,7 +390,7 @@ function ActivityGraph({
                   role="gridcell"
                   key={day.date}
                   data-activity-index={index}
-                  className={`activity-cell activity-cell--${level}`}
+                  className={`activity-cell activity-cell--${level}${day.count > 0 ? " is-linked" : ""}`}
                   style={{
                     gridColumn: column + 1,
                     gridRow: row + 1,
@@ -382,6 +399,10 @@ function ActivityGraph({
                   aria-label={activityDayLabel(day)}
                   aria-describedby={visibleIndex === index ? tooltipId : undefined}
                   onMouseEnter={(event) => showHoveredDay(index, event.currentTarget)}
+                  onClick={() => {
+                    if (day.count === 0) return;
+                    navigate(`/matches?from=${day.date}&to=${day.date}`);
+                  }}
                   onFocus={(event) => {
                     setFocusedIndex(index);
                     showDay(index, event.currentTarget);
@@ -474,36 +495,6 @@ function ActivityGraph({
   );
 }
 
-function syncSummary(
-  status: RuntimeStatus | undefined,
-  lastMatchAt: string | undefined,
-): { head: string; sub: string; live: boolean } {
-  if (!status) return { head: "…", sub: "checking status", live: false };
-
-  const importedAt = status.lastImport?.completedAt ?? "";
-  const tickedAt = status.liveLastTickAt ?? "";
-  const lastSyncedAt = [importedAt, tickedAt]
-    .filter(Boolean)
-    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-    .pop();
-
-  if (status.liveRunning) {
-    return {
-      head: "Live tracker on",
-      sub: lastSyncedAt ? `last activity ${formatRelativeTime(lastSyncedAt)}` : "waiting for activity",
-      live: true,
-    };
-  }
-  if (lastSyncedAt) {
-    return { head: `Synced ${formatRelativeTime(lastSyncedAt)}`, sub: "live tracker off", live: false };
-  }
-  // No sync this session; fall back to how fresh the stored data is.
-  if (lastMatchAt) {
-    return { head: `Data through ${formatRelativeTime(lastMatchAt)}`, sub: "live tracker off", live: false };
-  }
-  return { head: "Never synced", sub: "live tracker off", live: false };
-}
-
 function draftRecordLabel(draft: DraftSession): string | null {
   if (draft.wins == null || draft.losses == null) return null;
   return `${draft.wins}W–${draft.losses}L`;
@@ -528,10 +519,13 @@ export function OverviewPage() {
     queryKey: ["overview", "activity", activityDays],
     queryFn: () => api.dailyActivity(activityDays),
   });
-  const { data, isLoading, error } = useQuery({
+  const activityError = useQueryError(activityQuery);
+  const pageQuery = useQuery({
     queryKey: ["overview"],
     queryFn: api.overview,
   });
+  const { data, isLoading } = pageQuery;
+  const pageError = useQueryError(pageQuery);
   const matchesQuery = useQuery({
     queryKey: ["matches", MATCH_WINDOW],
     queryFn: () => api.matches(MATCH_WINDOW),
@@ -543,11 +537,6 @@ export function OverviewPage() {
   const draftsQuery = useQuery({
     queryKey: ["drafts"],
     queryFn: api.drafts,
-  });
-  const statusQuery = useQuery({
-    queryKey: ["runtime-status"],
-    queryFn: api.runtimeStatus,
-    refetchInterval: 30_000,
   });
 
   const allMatches = useMemo(
@@ -571,73 +560,36 @@ export function OverviewPage() {
   const weekdays = useMemo(() => weekdayPerformance(allMatches), [allMatches]);
   const timeSlots = useMemo(() => timeOfDayPerformance(allMatches), [allMatches]);
 
-  if (isLoading) return <StatusMessage>Loading overview…</StatusMessage>;
-  if (error) return <StatusMessage tone="error">{(error as Error).message}</StatusMessage>;
-  if (!data) return <StatusMessage>No data.</StatusMessage>;
-
-  const sync = syncSummary(statusQuery.data, allMatches[0]?.startedAt);
-
-  const header = (
-    <section className="overview-header">
-      {data.playerName ? (
-        <div className="overview-identity" aria-label="Tracked username">
-          <p>Username</p>
-          <h2>{data.playerName}</h2>
-        </div>
-      ) : (
-        <div />
-      )}
-      <ErrorBoundary label="LiveMatchBanner">
-        <LiveMatchBanner />
-      </ErrorBoundary>
-      <div className="overview-sync" aria-label="Data status">
-        <p>Data status</p>
-        <div className="overview-sync-line">
-          <span className={`sync-dot ${sync.live ? "is-live" : ""}`} aria-hidden="true" />
-          <strong>{sync.head}</strong>
-        </div>
-        <small>{sync.sub}</small>
-      </div>
-    </section>
-  );
-
-  if (data.totalMatches === 0) {
+  if (pageError.error) {
     return (
       <div className="stack-lg">
-        {header}
-        <section className="panel empty-panel">
-          <h3>No matches tracked yet</h3>
-          <p>
-            Start playing games while Ponder is tracking. Your matches, decks, drafts, and rank history will appear
-            here automatically.
-          </p>
-          <a
-            className="text-link"
-            href={MTGA_DETAILED_LOGS_HELP_URL}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(event) => {
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-                return;
-              }
-              event.preventDefault();
-              void api.openExternalURL(MTGA_DETAILED_LOGS_HELP_URL).catch(() => {
-                window.open(MTGA_DETAILED_LOGS_HELP_URL, "_blank", "noopener,noreferrer");
-              });
-            }}
-          >
-            How to enable Detailed Logs in MTGA
-          </a>
-        </section>
+        <PageHeader className="overview-header" title="Overview" />
+        <QueryErrorState view={pageError} size="page" />
       </div>
     );
   }
+  if (isLoading) return <LoadingMessage page>Loading overview…</LoadingMessage>;
+  if (!data) return <StatusMessage>No data.</StatusMessage>;
+
+  const header = (
+    <PageHeader
+      className="overview-header"
+      title={data.playerName || "Overview"}
+    />
+  );
+
+  if (data.totalMatches === 0) return <SetupChecklist />;
 
   const unknownCount = data.totalMatches - data.wins - data.losses;
   const overallRate = recordWinRate({ wins: data.wins, losses: data.losses });
   const form = recentForm(allMatches, FORM_WINDOW);
   const formRate = recordWinRate(form);
   const streak = currentStreak(allMatches);
+  const formResults = recentResults(allMatches, FORM_WINDOW);
+  const session = lastSession(allMatches);
+  const sessionDecks = session
+    ? [...new Set(session.matches.map((match) => match.deckName).filter((name): name is string => !!name))].slice(0, 2)
+    : [];
   const averages = matchAverages(allMatches);
 
   const activityTotal = activity.reduce((sum, day) => sum + day.count, 0);
@@ -670,36 +622,42 @@ export function OverviewPage() {
       {header}
 
       <section className="metrics-grid overview-metrics-grid">
-        <article className="metric-card metric-card--record">
-          <p>Record</p>
+        <article className={`metric-card metric-card--toned metric-card--${winRateTone(formRate)}`}>
+          <p>Last {formResults.length || FORM_WINDOW} matches</p>
           <div className="metric-value">
-            {data.wins}W – {data.losses}L
+            {formResults.length > 0 ? `${form.wins}–${form.losses}` : "—"}
+          </div>
+          <div className="form-pips" role="img" aria-label={`Oldest to newest: ${formResults.join(", ")}`}>
+            {formResults.map((result, index) => (
+              <span key={index} className={`form-pip is-${result}`} />
+            ))}
           </div>
           <small className="metric-sub">
+            {streak ? `${streak.result === "win" ? "W" : "L"}${streak.length} streak` : "no streak"}
+            {lastPlayedAt ? ` · last played ${formatRelativeTime(lastPlayedAt)}` : ""}
+          </small>
+        </article>
+        <article className="metric-card">
+          <p>Last session{session ? ` · ${formatRelativeTime(session.startedAt)}` : ""}</p>
+          <div className="metric-value">
+            {session ? `${session.record.wins}–${session.record.losses}` : "—"}
+          </div>
+          <small className="metric-sub">
+            {session
+              ? `${session.matches.length} ${session.matches.length === 1 ? "match" : "matches"}${
+                  sessionDecks.length > 0 ? ` · ${sessionDecks.join(", ")}` : ""
+                }`
+              : "no matches yet"}
+          </small>
+        </article>
+        <article className="metric-card metric-card--record">
+          <p>All time</p>
+          <div className="metric-value">
+            {data.wins}–{data.losses}
+          </div>
+          <small className="metric-sub">
+            {overallRate == null ? "" : `${pct(overallRate)} · `}
             {data.totalMatches} matches{unknownCount > 0 ? ` · ${unknownCount} unresolved` : ""}
-          </small>
-        </article>
-        <article className={`metric-card metric-card--toned metric-card--${winRateTone(overallRate)}`}>
-          <p>Win Rate</p>
-          <div className="metric-value">{overallRate == null ? "—" : pct(overallRate)}</div>
-          <small className="metric-sub">all decided matches</small>
-        </article>
-        <article className={`metric-card metric-card--toned metric-card--${winRateTone(formRate)}`}>
-          <p>Recent Form</p>
-          <div className="metric-value">{formRate == null ? "—" : pct(formRate)}</div>
-          <small className="metric-sub">
-            last {form.wins + form.losses} · {form.wins}W – {form.losses}L
-          </small>
-        </article>
-        <article
-          className={`metric-card metric-card--toned metric-card--${
-            streak ? (streak.result === "win" ? "positive" : "negative") : "neutral"
-          }`}
-        >
-          <p>Streak</p>
-          <div className="metric-value">{streak ? `${streak.result === "win" ? "W" : "L"}${streak.length}` : "—"}</div>
-          <small className="metric-sub">
-            {lastPlayedAt ? `last played ${formatRelativeTime(lastPlayedAt)}` : "current streak"}
           </small>
         </article>
       </section>
@@ -732,10 +690,10 @@ export function OverviewPage() {
             </div>
           </div>
         </div>
-        {activityQuery.isPending ? (
-          <StatusMessage>Loading activity…</StatusMessage>
-        ) : activityQuery.error ? (
-          <StatusMessage tone="error">Unable to load activity: {(activityQuery.error as Error).message}</StatusMessage>
+        {activityError.error ? (
+          <QueryErrorState view={activityError} />
+        ) : activityQuery.isPending ? (
+          <LoadingMessage>Loading activity…</LoadingMessage>
         ) : (
           <ActivityGraph
             activity={activity}
@@ -749,6 +707,65 @@ export function OverviewPage() {
             {lastPlayedAt ? ` — last played ${formatRelativeTime(lastPlayedAt)}` : ""}.
           </p>
         ) : null}
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Recent Matches</h3>
+          <Link to="/matches" className="text-link">
+            Open full history
+          </Link>
+        </div>
+        <div className="recent-match-list">
+          {shownMatches.map((match) => {
+            const parsedEvent = parseEventName(match.eventName);
+            const eventSet = setLookup(parsedEvent.setCode);
+            const queueLabel = eventDisplayName(parsedEvent, eventSet);
+            const title = match.deckName || queueLabel;
+            const timingParts: string[] = [];
+            const duration = formatDuration(match.secondsCount ?? undefined);
+
+            if (duration !== "-") {
+              timingParts.push(duration);
+            }
+            if (match.turnCount != null) {
+              timingParts.push(`${match.turnCount} turn${match.turnCount === 1 ? "" : "s"}`);
+            }
+
+            return (
+              <Link className="recent-match-row" key={match.id} to={`/matches/${match.id}`}>
+                <ResultPill result={match.result} />
+                <span className="recent-match-opponent">{match.opponent || "Unknown"}</span>
+                <span className="recent-match-context">
+                  <span className="recent-match-title">{title}</span>
+                  {match.deckName ? (
+                    <span className="recent-match-event">
+                      <EventLabel eventName={match.eventName} lookup={setLookup} />
+                    </span>
+                  ) : null}
+                </span>
+                <MatchDeckColors
+                  className="match-deck-colors-table"
+                  hideUnknown
+                  deckColors={match.deckColors}
+                  deckColorsKnown={match.deckColorsKnown}
+                  opponentDeckColors={match.opponentDeckColors}
+                  opponentDeckColorsKnown={match.opponentDeckColorsKnown}
+                />
+                <span className="recent-match-timing">{timingParts.join(" · ") || "—"}</span>
+                <span className="recent-match-when" title={formatDateTime(match.startedAt)}>
+                  {formatRelativeTime(match.startedAt)}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+        <div className="panel-foot">
+          <span>
+            Showing {shownMatches.length} of {data.totalMatches}
+          </span>
+          {averagesLabel ? <span>Avg match {averagesLabel}</span> : null}
+        </div>
       </section>
 
       <RankProgressPanel />
@@ -773,39 +790,6 @@ export function OverviewPage() {
             <span className="split-group-title">Match Type</span>
             <SplitRow label="Best of one" record={splits.bo1} />
             <SplitRow label="Best of three" record={splits.bo3} />
-          </div>
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Schedule</h3>
-          <p>
-            last {allMatches.length} match{allMatches.length === 1 ? "" : "es"} · local time
-          </p>
-        </div>
-        <div className="splits-grid">
-          <div className="split-group">
-            <span className="split-group-title">Day of Week</span>
-            {weekdays.map((bucket) => (
-              <SplitRow
-                key={bucket.key}
-                label={bucket.label}
-                record={bucket.record}
-                hint={scheduleHint(bucket)}
-              />
-            ))}
-          </div>
-          <div className="split-group">
-            <span className="split-group-title">Time of Day</span>
-            {timeSlots.map((bucket) => (
-              <SplitRow
-                key={bucket.key}
-                label={bucket.label}
-                record={bucket.record}
-                hint={scheduleHint(bucket)}
-              />
-            ))}
           </div>
         </div>
       </section>
@@ -918,81 +902,34 @@ export function OverviewPage() {
 
       <section className="panel">
         <div className="panel-head">
-          <h3>Recent Matches</h3>
-          <Link to="/matches" className="text-link">
-            Open full history
-          </Link>
+          <h3>Schedule</h3>
+          <p>
+            last {allMatches.length} match{allMatches.length === 1 ? "" : "es"} · local time
+          </p>
         </div>
-        <div className="list">
-          {shownMatches.map((match) => {
-            const parsedEvent = parseEventName(match.eventName);
-            const eventSet = setLookup(parsedEvent.setCode);
-            const queueLabel = eventDisplayName(parsedEvent, eventSet);
-            const title = match.deckName || queueLabel;
-            const timingParts: string[] = [];
-            const duration = formatDuration(match.secondsCount ?? undefined);
-
-            if (duration !== "-") {
-              timingParts.push(duration);
-            }
-            if (match.turnCount != null) {
-              timingParts.push(`${match.turnCount} turn${match.turnCount === 1 ? "" : "s"}`);
-            }
-
-            return (
-              <Link
-                className={`list-row list-row--${match.result}`}
-                key={match.id}
-                to={`/matches/${match.id}`}
-              >
-                <div className="list-main">
-                  <p className="list-title">{title}</p>
-                  {match.deckName ? (
-                    <p className="list-subtitle">
-                      <EventLabel eventName={match.eventName} lookup={setLookup} />
-                    </p>
-                  ) : null}
-                </div>
-
-                <dl className="list-meta" aria-label="Recent match summary">
-                  <div className="list-meta-item">
-                    <dt>Opponent</dt>
-                    <dd>{match.opponent || "Unknown"}</dd>
-                  </div>
-                  <div className="list-meta-item">
-                    <dt>Started</dt>
-                    <dd title={formatDateTime(match.startedAt)}>
-                      {formatRelativeTime(match.startedAt)}
-                    </dd>
-                  </div>
-                  <div className="list-meta-item list-meta-item--colors">
-                    <dt>Colors</dt>
-                    <dd>
-                      <MatchDeckColors
-                        className="match-deck-colors-list"
-                        hideUnknown
-                        deckColors={match.deckColors}
-                        deckColorsKnown={match.deckColorsKnown}
-                        opponentDeckColors={match.opponentDeckColors}
-                        opponentDeckColorsKnown={match.opponentDeckColorsKnown}
-                      />
-                    </dd>
-                  </div>
-                </dl>
-
-                <div className="list-right">
-                  <ResultPill result={match.result} />
-                  <small>{timingParts.join(" · ") || "Timing unavailable"}</small>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-        <div className="panel-foot">
-          <span>
-            Showing {shownMatches.length} of {data.totalMatches}
-          </span>
-          {averagesLabel ? <span>Avg match {averagesLabel}</span> : null}
+        <div className="splits-grid">
+          <div className="split-group">
+            <span className="split-group-title">Day of Week</span>
+            {weekdays.map((bucket) => (
+              <SplitRow
+                key={bucket.key}
+                label={bucket.label}
+                record={bucket.record}
+                hint={scheduleHint(bucket)}
+              />
+            ))}
+          </div>
+          <div className="split-group">
+            <span className="split-group-title">Time of Day</span>
+            {timeSlots.map((bucket) => (
+              <SplitRow
+                key={bucket.key}
+                label={bucket.label}
+                record={bucket.record}
+                hint={scheduleHint(bucket)}
+              />
+            ))}
+          </div>
         </div>
       </section>
     </div>

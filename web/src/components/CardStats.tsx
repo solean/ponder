@@ -1,6 +1,7 @@
 import { useMemo, type MouseEvent } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
+import { LoadingMessage } from "./LoadingMessage";
 import { api } from "../lib/api";
 import { formatRelativeTime, pct } from "../lib/format";
 import { SEVENTEEN_LANDS_FORMAT_LABELS, SEVENTEEN_LANDS_USER_GROUP_LABELS } from "../lib/seventeenLands";
@@ -25,26 +26,31 @@ export function useDraftCardStats(eventName: string): DraftCardStats {
     staleTime: 1000 * 60 * 60,
     retry: 1,
   });
-  const byId = useMemo(
-    () => new Map((query.data?.cards ?? []).map((card) => [card.arenaId, card])),
-    [query.data],
-  );
+  const byId = useMemo(() => {
+    const ratings = new Map((query.data?.cards ?? []).map((card) => [card.arenaId, card]));
+    for (const [printing, ratedId] of Object.entries(query.data?.printingAliases ?? {})) {
+      const stat = ratings.get(ratedId);
+      const arenaId = Number(printing);
+      if (stat && !ratings.has(arenaId)) ratings.set(arenaId, { ...stat, arenaId });
+    }
+    return ratings;
+  }, [query.data]);
   return { query, byId, mean: query.data?.meanGihWinRate ?? null };
 }
 
-function gihTone(gih: number | null, mean: number | null): "positive" | "negative" | "neutral" {
+export function gihTone(gih: number | null, mean: number | null): "positive" | "negative" | "neutral" {
   if (gih == null || mean == null) return "neutral";
   if (gih - mean >= GIH_TONE_THRESHOLD) return "positive";
   if (mean - gih >= GIH_TONE_THRESHOLD) return "negative";
   return "neutral";
 }
 
-function signedPoints(delta: number): string {
+export function signedPoints(delta: number): string {
   const points = (delta * 100).toFixed(1);
   return delta >= 0 ? `+${points}` : points;
 }
 
-function statTooltip(stat: CardStat, mean: number | null): string {
+export function statTooltip(stat: CardStat, mean: number | null): string {
   const lines = [
     stat.gihWinRate == null
       ? `GIH WR: not enough games (${stat.gihGameCount.toLocaleString()})`
@@ -108,7 +114,8 @@ function openExternal(event: MouseEvent<HTMLAnchorElement>) {
 export function CardStatsSource({ stats }: { stats: DraftCardStats }) {
   const { query } = stats;
   if (query.isPending) {
-    return <p className="card-stats-source">Loading 17Lands card ratings…</p>;
+    if (query.fetchStatus === "idle") return null;
+    return <LoadingMessage className="card-stats-source">Loading 17Lands card ratings…</LoadingMessage>;
   }
   if (query.isError) {
     return <p className="card-stats-source">17Lands card ratings are unavailable right now.</p>;

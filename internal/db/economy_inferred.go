@@ -70,6 +70,7 @@ func (s *Store) ListInferredEconomyTransactions(ctx context.Context) ([]model.Ec
 			changes_json
 		FROM economy_snapshots
 		WHERE COALESCE(observed_at, '') != ''
+		  AND `+accountScope(ctx, "persona_id")+`
 		ORDER BY observed_at ASC, sequence_id ASC, id ASC
 	`)
 	if err != nil {

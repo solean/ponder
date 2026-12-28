@@ -2,10 +2,14 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
+import { LoadingMessage } from "../components/LoadingMessage";
 import { ManaSymbol } from "../components/ManaSymbol";
 import { DeckColorIdentity } from "../components/MatchDeckColors";
-import { StatusMessage } from "../components/StatusMessage";
+import { QueryErrorState } from "../components/ErrorState";
+import { PageHeader } from "../components/PageHeader";
+import { Select, withAllOption } from "../components/Select";
 import { api } from "../lib/api";
+import { useQueryError } from "../lib/useQueryError";
 import {
   DECK_FILTER_COLORS,
   DECK_PERIODS,
@@ -205,7 +209,7 @@ function DeckRow({ row }: { row: DeckListRow }) {
     <tr {...rowLink}>
       <td>
         <span className="deck-list-name">
-          <Link to={href} className="text-link">
+          <Link to={href} className="text-link text-link--name">
             {deckDisplayName(row.deck)}
           </Link>
           <DeckVersionBadge row={row} />
@@ -259,10 +263,12 @@ function DeckRow({ row }: { row: DeckListRow }) {
 }
 
 export function DecksPage() {
-  const { data, isLoading, error } = useQuery({
+  const pageQuery = useQuery({
     queryKey: ["decks"],
     queryFn: () => api.decks(),
   });
+  const { data, isLoading } = pageQuery;
+  const pageError = useQueryError(pageQuery);
   const [searchParams, setSearchParams] = useSearchParams();
   const { filters, sort } = useMemo(() => parseDeckListParams(searchParams), [searchParams]);
 
@@ -302,8 +308,15 @@ export function DecksPage() {
     setSearchParams(deckListParams(filters, next), { replace: true });
   }
 
-  if (isLoading) return <StatusMessage>Loading decks…</StatusMessage>;
-  if (error) return <StatusMessage tone="error">{(error as Error).message}</StatusMessage>;
+  if (pageError.error) {
+    return (
+      <div className="stack-lg">
+        <PageHeader title="Decks" />
+        <QueryErrorState view={pageError} size="page" />
+      </div>
+    );
+  }
+  if (isLoading) return <LoadingMessage page>Loading decks…</LoadingMessage>;
 
   const filtersActive = hasActiveDeckFilters(filters);
   const deckCount = `${decks.length} ${decks.length === 1 ? "deck" : "decks"}`;
@@ -314,12 +327,9 @@ export function DecksPage() {
 
   return (
     <div className="stack-lg">
+      <PageHeader title="Decks" meta={countLabel} />
       <DeckSummaryStrip summary={summary} />
       <section className="panel decks-page">
-        <div className="panel-head">
-          <h3>Decks</h3>
-          <p>{countLabel}</p>
-        </div>
 
         <div className="match-filter-bar" aria-label="Deck filters">
           <label className="match-filter-field match-filter-search">
@@ -336,50 +346,36 @@ export function DecksPage() {
 
           <label className="match-filter-field">
             <span>Format</span>
-            <select
-              className="settings-input"
+            <Select
               value={filters.format}
-              onChange={(event) => updateFilters({ format: event.target.value })}
-            >
-              <option value="">All formats</option>
-              {formatOptions.map((format) => (
-                <option key={format} value={format}>
-                  {format}
-                </option>
-              ))}
-            </select>
+              options={withAllOption("All formats", formatOptions)}
+              onChange={(format) => updateFilters({ format })}
+            />
           </label>
 
           <label className="match-filter-field">
             <span>Event</span>
-            <select
-              className="settings-input"
+            <Select
               value={filters.event}
-              onChange={(event) => updateFilters({ event: event.target.value })}
-            >
-              <option value="">All events</option>
-              {eventOptions.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
+              options={withAllOption("All events", eventOptions)}
+              onChange={(event) => updateFilters({ event })}
+            />
           </label>
 
           <label className="match-filter-field">
             <span>Played</span>
-            <select
-              className="settings-input"
+            <Select<DeckListFilters["period"]>
               value={filters.period}
-              onChange={(event) => updateFilters({ period: event.target.value as DeckListFilters["period"] })}
-            >
-              <option value="">All time</option>
-              {DECK_PERIODS.map((period) => (
-                <option key={period.value} value={period.value}>
-                  {period.label}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All time" },
+                ...DECK_PERIODS.map((period, index) => ({
+                  value: period.value,
+                  label: period.label,
+                  dividerBefore: index === 0,
+                })),
+              ]}
+              onChange={(period) => updateFilters({ period })}
+            />
           </label>
 
           <div className="match-filter-field">
@@ -402,7 +398,7 @@ export function DecksPage() {
           <div className="match-filter-actions">
             <button
               type="button"
-              className={`control-button match-filter-toggle${filters.hideUnplayed ? " is-active" : ""}`}
+              className={`btn${filters.hideUnplayed ? " is-active" : ""}`}
               aria-pressed={filters.hideUnplayed}
               onClick={() => updateFilters({ hideUnplayed: !filters.hideUnplayed })}
             >
@@ -410,7 +406,7 @@ export function DecksPage() {
             </button>
             <button
               type="button"
-              className="control-button"
+              className="btn btn--ghost"
               onClick={() => updateFilters(EMPTY_DECK_FILTERS)}
               disabled={!filtersActive}
             >

@@ -83,7 +83,7 @@ func (s *Server) handleDeckAnalytics(w http.ResponseWriter, r *http.Request, dec
 
 	out, err := s.store.GetDeckAnalytics(ctx, deckID, queryInt64(r, "version"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load deck analytics", err)
 		return
 	}
 	s.finalizeAnalyticsCards(ctx, &out)
@@ -133,9 +133,9 @@ func analyticsGamesQuery(r *http.Request) db.DeckAnalyticsGamesQuery {
 		KeptHandSize:  queryOptionalInt64(r, "keptSize"),
 		MulliganCount: queryOptionalInt64(r, "mulligans"),
 		TurnCount:     queryOptionalInt64(r, "turns"),
+		MinTurnCount:  queryOptionalInt64(r, "minTurns"),
 		GameFilter:    strings.TrimSpace(r.URL.Query().Get("game")),
 		PlayDraw:      strings.TrimSpace(r.URL.Query().Get("playDraw")),
-		LandDrops:     strings.TrimSpace(r.URL.Query().Get("landDrops")),
 		Limit:         queryInt64(r, "limit"),
 	}
 }
@@ -146,7 +146,7 @@ func writeAnalyticsGames(w http.ResponseWriter, rows []model.DeckAnalyticsGameRe
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load these games", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, rows)

@@ -1,4 +1,5 @@
 import { replayPositionKey, saveReplayKind } from "../../lib/replay/position";
+import { replayTurnStartIndex } from "../../lib/replay/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateTime } from "../../lib/format";
 import {
@@ -12,8 +13,9 @@ import {
 } from "../../lib/replay";
 import { useReplayKeyboard } from "../../lib/replay/useReplayKeyboard";
 import { useReplayPlayer } from "../../lib/replay/useReplayPlayer";
-import type { CardPreview } from "../../lib/scryfall";
+import type { CardPreview } from "../../lib/cardPreviews";
 import type { MatchCardPlay } from "../../lib/types";
+import { ErrorState } from "../ErrorState";
 import { StatusMessage } from "../StatusMessage";
 import { MatchReplayCard } from "./CardPreviews";
 import { MatchReplayBattlefield } from "./ReplayBattlefield";
@@ -26,7 +28,12 @@ export function MatchTimelineBoard({
   matchId,
   plays,
   previewByCardID,
+  startTurn,
+  onStartTurnUsed,
 }: {
+  /** Arena turn to open on instead of the saved step. Read once, on mount. */
+  startTurn?: number;
+  onStartTurnUsed?: () => void;
   gameNumber: number;
   matchId?: number;
   plays: MatchCardPlay[];
@@ -44,7 +51,8 @@ export function MatchTimelineBoard({
     setIsPlaying,
     speed,
     setSpeed,
-  } = useReplayPlayer(plays.length, plays.length > 0 ? plays.length - 1 : 0, undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "observed"), ids: plays.map(row => row.id) });
+  } = useReplayPlayer(plays.length, plays.length > 0 ? plays.length - 1 : 0, undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "observed"), ids: plays.map(row => row.id), startIndex: replayTurnStartIndex(plays, startTurn) });
+  useEffect(() => { if (startTurn !== undefined) onStartTurnUsed?.(); }, [startTurn, onStartTurnUsed]);
   const [zoneDialogState, setZoneDialogState] =
     useState<MatchReplayZoneDialogState | null>(null);
   const openZone = useCallback((state: MatchReplayZoneDialogState) => {
@@ -123,7 +131,15 @@ export function MatchTimelineBoard({
     onLast: goToLastAction,
   });
 
-  if (missingPosition) return <StatusMessage tone="error">This saved replay position is no longer available. <button type="button" onClick={() => { setSelectedActionIndex(0); }}>Start from the first step</button></StatusMessage>;
+  if (missingPosition) {
+    return (
+      <ErrorState
+        icon="missing"
+        title="This saved replay position is no longer available."
+        actions={<button type="button" className="control-button" onClick={() => { setSelectedActionIndex(0); }}>Start from the first step</button>}
+      />
+    );
+  }
 
   if (!currentAction) {
     return (

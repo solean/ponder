@@ -25,6 +25,9 @@ func TestRequestWritesWaitForBackgroundWriter(t *testing.T) {
 		{"card metadata", func(ctx context.Context, s *Store) error {
 			return s.UpsertCardMetadata(ctx, map[int64]CardMetadata{1: {ColorIdentity: "G"}})
 		}, "SELECT COUNT(*) FROM card_metadata"},
+		{"card previews", func(ctx context.Context, s *Store) error {
+			return s.UpsertCardPreviews(ctx, []CardPreview{{ArenaID: 1, Name: "Forest", ImageURL: "https://img/forest.jpg"}})
+		}, "SELECT COUNT(*) FROM card_previews"},
 		{"sets", func(ctx context.Context, s *Store) error {
 			return s.UpsertSets(ctx, map[string]model.SetInfo{"tst": {Name: "Test"}})
 		}, "SELECT COUNT(*) FROM set_catalog"},
@@ -32,6 +35,10 @@ func TestRequestWritesWaitForBackgroundWriter(t *testing.T) {
 			return s.UpsertCardStatSnapshot(ctx, "TST", "PremierDraft", "", []model.CardStat{{ArenaID: 1}}, time.Now())
 		}, "SELECT COUNT(*) FROM card_stat_snapshots"},
 		{"match analytics", func(ctx context.Context, s *Store) error { return s.EnsureMatchAnalytics(ctx, 1) }, "SELECT COUNT(*) FROM match_analytics_coverage"},
+		{"deck note", func(ctx context.Context, s *Store) error {
+			_, err := s.CreateDeckNote(ctx, 1, DeckNoteInput{Kind: DeckNoteKindGeneral, Title: "Notes"})
+			return err
+		}, "SELECT COUNT(*) FROM deck_notes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +59,9 @@ func TestRequestWritesWaitForBackgroundWriter(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := store.UpsertMatchStart(ctx, tx, "match", "Ladder", 1, "2026-09-29T00:00:00Z"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.UpsertDeck(ctx, tx, "deck", "Ladder", "Deck", "Standard", "test", "2026-09-29T00:00:00Z", nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := tx.Commit(); err != nil {

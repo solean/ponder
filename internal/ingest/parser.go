@@ -95,6 +95,15 @@ type parseState struct {
 	pendingGameDeckSnapshot   *pendingGameDeckSnapshot
 }
 
+const (
+	// connectingToMatchPrefix precedes the match ID Arena logs when it opens a
+	// match connection, before that connection's first GRE message.
+	connectingToMatchPrefix = "[UnityCrossThreadLogger]Connecting to matchId "
+
+	deckSourceConnect = "gre_connect"
+	deckSourceSubmit  = "gre_submit_deck"
+)
+
 type pendingGameDeckSnapshot struct {
 	MainCardIDs      []int64
 	SideboardCardIDs []int64
@@ -128,6 +137,12 @@ func (s *parseState) rememberPendingGameDeckSnapshot(
 	if arenaMatchID == "" {
 		return
 	}
+	if pending := s.pendingGameDeckSnapshot; pending != nil && source == deckSourceConnect &&
+		pending.Source == deckSourceSubmit && pending.ArenaMatchID == arenaMatchID {
+		// Reconnecting between games must not discard the list already
+		// submitted for the next one.
+		return
+	}
 	s.pendingGameDeckSnapshot = &pendingGameDeckSnapshot{
 		MainCardIDs:      append([]int64(nil), deck.DeckCards...),
 		SideboardCardIDs: append([]int64(nil), deck.SideboardCards...),
@@ -146,7 +161,56 @@ func (s *parseState) activateMatch(arenaMatchID string) {
 	if pending := s.pendingGameDeckSnapshot; pending != nil && pending.ArenaMatchID != arenaMatchID {
 		s.pendingGameDeckSnapshot = nil
 	}
+	if arenaMatchID != s.activeMatchID {
+		// Arena plays one match at a time, so a new match means every other
+		// match is over, including one abandoned without a MatchCompleted.
+		s.forgetMatchesExcept(arenaMatchID)
+	}
 	s.activeMatchID = arenaMatchID
+}
+
+// forgetMatch drops a finished match's per-match state. Every checkpoint
+// serializes the whole parseState, so keeping it would grow each save with
+// every match played in the log; replayByMatchGame holds full game objects.
+func (s *parseState) forgetMatch(arenaMatchID string) {
+	arenaMatchID = strings.TrimSpace(arenaMatchID)
+	if arenaMatchID == "" {
+		return
+	}
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID == arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesExcept(arenaMatchID string) {
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID != arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesWhere(forget func(matchID string) bool) {
+	deleteMatches(s.selfSeatByMatch, forget)
+	deleteMatches(s.turnByMatch, forget)
+	deleteMatches(s.activePlayerByMatch, forget)
+	deleteMatches(s.phaseByMatch, forget)
+	deleteMatches(s.zoneTypeByMatch, forget)
+	deleteMatches(s.zoneVisibilityByMatch, forget)
+	deleteMatches(s.zoneOwnerSeatByMatch, forget)
+	deleteMatches(s.gameNumberByMatch, forget)
+	for key := range s.replayByMatchGame {
+		// Keys are "<matchID>:<game>"; Arena match IDs are UUIDs, without colons.
+		matchID := key
+		if i := strings.LastIndexByte(key, ':'); i >= 0 {
+			matchID = key[:i]
+		}
+		if forget(matchID) {
+			delete(s.replayByMatchGame, key)
+		}
+	}
+}
+
+func deleteMatches[V any](byMatch map[string]V, forget func(matchID string) bool) {
+	for matchID := range byMatch {
+		if forget(matchID) {
+			delete(byMatch, matchID)
+		}
+	}
 }
 
 func (s *parseState) pendingGameDeckMatches(arenaMatchID string, gameNumber int64) bool {
@@ -412,6 +476,13 @@ func (s *parseState) clearPendingResponse() {
 	s.pendingResponseMethod = ""
 	s.pendingResponseRequestID = ""
 	s.pendingResponseObservedAt = ""
+}
+
+// PersonaID returns the Arena account the parser last saw log in, or "".
+func (p *Parser) PersonaID() string {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	return p.personaID
 }
 
 func (p *Parser) rememberPersonaID(personaID string) {
@@ -926,6 +997,13 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 		state.clearPendingResponse()
 	}
 
+	if arenaMatchID, ok := strings.CutPrefix(line, connectingToMatchPrefix); ok {
+		// ConnectResp carries game 1's deck but no match ID, and often arrives
+		// before the room state that names the match.
+		state.activateMatch(arenaMatchID)
+		return nil
+	}
+
 	if payload, ok := strings.CutPrefix(line, draftNotifyPrefix); ok {
 		return p.handleDraftNotify(ctx, tx, payload, state.lastUnityLogTimestamp)
 	}
@@ -968,7 +1046,7 @@ func (p *Parser) handleClientToGREJSON(payload []byte, state *parseState) error 
 	state.rememberPendingGameDeckSnapshot(
 		env.Payload.SubmitDeckResp.Deck,
 		state.lastUnityLogTimestamp,
-		"gre_submit_deck",
+		deckSourceSubmit,
 		state.activeMatchID,
 		expectedGame,
 	)

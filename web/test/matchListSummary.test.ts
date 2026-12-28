@@ -66,6 +66,15 @@ describe("matchListSummary", () => {
     ).toBe("10010 matches • 5733-4095 (58%)");
   });
 
+  test("uses the singular for one match", () => {
+    const one = { shown: 1, fetched: 1, total: 1, record: record(1, 0) };
+    expect(matchListSummary({ ...one, filtersActive: false })).toBe("1 match • 1-0 (100%)");
+    expect(matchListSummary({ ...one, filtersActive: true })).toBe("1 of 1 match • 1-0 (100%)");
+    expect(matchListSummary({ ...one, total: 0, fetched: 0, shown: 0, filtersActive: false, record: record(0, 0) })).toBe(
+      "0 matches • 0-0 (-)",
+    );
+  });
+
   // The bug this module exists to prevent: a capped fetch used to render its
   // own length as the user's lifetime count, so a 10k-match player saw "1000
   // matches" and a win rate computed from only the newest 1000.

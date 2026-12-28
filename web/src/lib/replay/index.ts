@@ -1,5 +1,5 @@
 export { replayHandIdentityKnown } from "./handVisibility";
-import type { CardPreview } from "../scryfall";
+import type { CardPreview } from "../cardPreviews";
 import type {
   MatchCardPlay,
   MatchReplayChange,
@@ -362,6 +362,18 @@ export function sortReplayObjects(
     replayObjectSortValue(a) - replayObjectSortValue(b) ||
     a.instanceId - b.instanceId
   );
+}
+
+/**
+ * Spells and abilities on the stack, top first. Stack positions count down
+ * from the top: position 1 resolves next, so ascending order is top-first.
+ */
+export function replayStackObjects(
+  objects: MatchReplayFrameObject[],
+): MatchReplayFrameObject[] {
+  return objects
+    .filter((object) => boardZoneKind(object.zoneType) === "stack")
+    .sort(sortReplayObjects);
 }
 
 export function replayChangePriority(action: string): number {
@@ -1342,7 +1354,7 @@ function replayChangeIsLimboParking(change: MatchReplayChange): boolean {
   return boardZoneKind(change.fromZoneType ?? "") !== "battlefield";
 }
 
-function replayChangeIsCast(change: MatchReplayChange): boolean {
+export function replayChangeIsCast(change: MatchReplayChange): boolean {
   if (change.action !== "enter_public" && change.action !== "move_public") {
     return false;
   }
@@ -1598,7 +1610,8 @@ export function summarizeReplayGame(
       concedingPlayerSide === "unknown"
         ? "A player conceded."
         : `${timelinePlayerLabel(concedingPlayerSide)} conceded.`;
-  } else if (normalizedReason) {
+  } else if (normalizedReason && normalizedReason !== "Game") {
+    // "Game" is Arena's generic reason; "Ended by game." says nothing.
     detail = `Ended by ${formatReplayWinReason(normalizedReason)}.`;
   } else if (result === "win") {
     detail = "You won this game.";
@@ -2695,6 +2708,39 @@ export function buildReplayBeat(
     ) {
       return {
         text: `${replayChangeName(lead)} becomes ${object.power}/${object.toughness}${others(statChanges.length)}`,
+      };
+    }
+  }
+
+  const counterChanges = withAction("counters_change");
+  if (counterChanges.length > 0) {
+    const lead = counterChanges[0]!;
+    const countersIn = (source: MatchReplayFrame | null) => {
+      const object = source?.objects?.find(
+        (candidate) => candidate.instanceId === lead.instanceId,
+      );
+      return object ? replayObjectCounterSummaries(object) : [];
+    };
+    const before = countersIn(previousFrame);
+    const after = countersIn(frame);
+    const changed =
+      after.find(
+        ({ label, count }) =>
+          before.find((counter) => counter.label === label)?.count !== count,
+      ) ??
+      before.find(
+        ({ label }) => !after.some((counter) => counter.label === label),
+      );
+    if (changed) {
+      const count =
+        after.find((counter) => counter.label === changed.label)?.count ?? 0;
+      const label = changed.label.toLowerCase();
+      const total =
+        label === "loyalty"
+          ? `${count} loyalty`
+          : `${count || "no"} ${label} ${count === 1 ? "counter" : "counters"}`;
+      return {
+        text: `${replayChangeName(lead)} now has ${total}${others(counterChanges.length)}`,
       };
     }
   }

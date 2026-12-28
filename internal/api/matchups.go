@@ -14,6 +14,7 @@ import (
 
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
+	"github.com/solean/ponder/internal/version"
 )
 
 const (
@@ -149,7 +150,8 @@ func classifyOpponent(quantities map[int64]int64, facts map[int64]opponentCardFa
 
 // resolveCardMetadata returns color identity and mana value for the given
 // cards, reading the local cache first, then the MTGA raw card database, then
-// Scryfall, caching anything newly resolved.
+// the synced card previews, then Scryfall, caching what the MTGA database and
+// Scryfall find.
 func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[int64]db.CardMetadata {
 	cardIDs = uniqueCardIDs(cardIDs)
 	if len(cardIDs) == 0 {
@@ -182,11 +184,18 @@ func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[i
 		newlyResolved[cardID] = meta
 	}
 
-	unresolved = unresolved[:0]
-	for _, cardID := range cardIDs {
-		if _, ok := resolved[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
+	unresolved = unresolvedCardIDs(unresolved, resolved)
+	if len(unresolved) > 0 {
+		// Previews synced before color identity was stored can't answer.
+		for cardID, preview := range s.storedCardPreviews(ctx, unresolved) {
+			if preview.ColorIdentity != nil {
+				resolved[cardID] = db.CardMetadata{
+					ColorIdentity: *preview.ColorIdentity,
+					ManaValue:     preview.ManaValue,
+				}
+			}
 		}
+		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
 	if len(unresolved) > 0 {
 		fetched, fetchErr := s.fetchCardMetadataFromScryfall(ctx, unresolved)
@@ -342,7 +351,7 @@ func (s *Server) fetchCardMetadataBatch(ctx context.Context, cardIDs []int64) (m
 			return out, fmt.Errorf("build scryfall metadata request: %w", err)
 		}
 		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+		req.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 		res, err := s.doScryfallRequest(req)
 		if err != nil {
@@ -457,7 +466,7 @@ func (s *Server) handleDeckMatchups(w http.ResponseWriter, r *http.Request, deck
 	}
 	inputs, err := s.loadMatchupInputs(r.Context(), deckID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matchups", err)
 		return
 	}
 	full := buildMatchupsResponse(inputs.matchRows, inputs.observedByMatch, inputs.facts,
@@ -479,7 +488,7 @@ func (s *Server) handleDeckMatchupRefs(w http.ResponseWriter, r *http.Request, d
 	}
 	inputs, err := s.loadMatchupInputs(r.Context(), deckID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matchups", err)
 		return
 	}
 	// Rebuilding through the same builder is what guarantees the rows here
@@ -559,15 +568,16 @@ func (s *Server) resolveOwnDeckColors(ctx context.Context, matchRows []db.Matchu
 }
 
 // handleLimitedMatchups serves opponent color-pair records pooled per set
-// across every limited (draft/sealed) match.
+// across every limited (draft/sealed) match, optionally narrowed to one format
+// (a model.EventCategory name such as "Premier Draft").
 func (s *Server) handleLimitedMatchups(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	out, err := s.buildLimitedMatchups(r.Context())
+	out, err := s.buildLimitedMatchups(r.Context(), r.URL.Query().Get("format"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matchups", err)
 		return
 	}
 	for setIndex := range out.Sets {
@@ -589,25 +599,41 @@ func (s *Server) handleLimitedMatchupRefs(w http.ResponseWriter, r *http.Request
 	}
 	// Rebuilding through the same builder is what guarantees these rows group
 	// identically to the summary the client is drilling into.
-	out, err := s.buildLimitedMatchups(r.Context())
+	query := r.URL.Query()
+	out, err := s.buildLimitedMatchups(r.Context(), query.Get("format"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matchups", err)
 		return
 	}
-	query := r.URL.Query()
 	writeJSON(w, http.StatusOK, limitedMatchupRefs(out, query.Get("set"),
 		query.Get("group"), query.Has("group"), query.Get("colors")))
 }
 
-func (s *Server) buildLimitedMatchups(ctx context.Context) (model.LimitedMatchupsResponse, error) {
+// buildLimitedMatchups pools every limited match; a non-empty format keeps
+// only matches whose event is in that format.
+func (s *Server) buildLimitedMatchups(ctx context.Context, format string) (model.LimitedMatchupsResponse, error) {
 	inputs, err := s.loadMatchupInputs(ctx, 0)
 	if err != nil {
 		return model.LimitedMatchupsResponse{}, err
 	}
+	inputs.matchRows = matchRowsInFormat(inputs.matchRows, format)
 	ownColorsByMatch := s.resolveOwnDeckColors(ctx, inputs.matchRows)
 	return buildLimitedMatchupsResponse(inputs.matchRows, inputs.observedByMatch,
 		inputs.facts, inputs.names, inputs.gameSummaries, inputs.overrides,
 		ownColorsByMatch), nil
+}
+
+func matchRowsInFormat(rows []db.MatchupMatchRow, format string) []db.MatchupMatchRow {
+	if format == "" {
+		return rows
+	}
+	out := make([]db.MatchupMatchRow, 0, len(rows))
+	for _, row := range rows {
+		if model.EventCategory(row.EventName) == format {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // limitedMatchupRefs selects one cell's refs. Every key can legitimately be
@@ -616,13 +642,13 @@ func (s *Server) buildLimitedMatchups(ctx context.Context) (model.LimitedMatchup
 // hasGroup rather than by a blank value.
 func limitedMatchupRefs(
 	resp model.LimitedMatchupsResponse,
-	setCode string,
+	poolKey string,
 	groupKey string,
 	hasGroup bool,
 	colorsKey string,
 ) []model.MatchupMatchRef {
 	for _, set := range resp.Sets {
-		if set.SetCode != setCode {
+		if set.PoolKey != poolKey {
 			continue
 		}
 		rows := set.Rows
@@ -935,7 +961,7 @@ func buildLimitedMatchupsResponse(
 		groups map[string]*colorGroupState
 	}
 
-	setsByCode := make(map[string]*setState)
+	setsByPool := make(map[string]*setState)
 	setOrder := make([]string, 0)
 
 	for _, matchRow := range matchRows {
@@ -943,18 +969,24 @@ func buildLimitedMatchupsResponse(
 			continue
 		}
 		setCode := model.LimitedSetCode(matchRow.EventName)
+		poolKey := setCode
+		if setCode == "" {
+			if category := model.EventCategory(matchRow.EventName); strings.HasSuffix(category, "Cube Draft") {
+				poolKey = category
+			}
+		}
 		classification := classifyMatchupRow(matchRow, observedByMatch, facts, overrides)
 
-		state, ok := setsByCode[setCode]
+		state, ok := setsByPool[poolKey]
 		if !ok {
 			state = &setState{
-				set:    model.LimitedMatchupSet{SetCode: setCode},
+				set:    model.LimitedMatchupSet{PoolKey: poolKey, SetCode: setCode},
 				decks:  make(map[int64]bool),
 				cells:  make(map[string]*matchupCellState),
 				groups: make(map[string]*colorGroupState),
 			}
-			setsByCode[setCode] = state
-			setOrder = append(setOrder, setCode)
+			setsByPool[poolKey] = state
+			setOrder = append(setOrder, poolKey)
 		}
 		addMatchResult(&state.set.Matches, matchRow.Result)
 		if !state.decks[matchRow.DeckID] {
@@ -1010,8 +1042,8 @@ func buildLimitedMatchupsResponse(
 	// Match rows arrive newest first, so first-seen set order is most
 	// recently played first.
 	out := model.LimitedMatchupsResponse{Sets: make([]model.LimitedMatchupSet, 0, len(setOrder))}
-	for _, setCode := range setOrder {
-		state := setsByCode[setCode]
+	for _, poolKey := range setOrder {
+		state := setsByPool[poolKey]
 		for _, colorsKey := range state.order {
 			state.set.Rows = append(state.set.Rows, state.cells[colorsKey].finalize())
 		}
@@ -1062,7 +1094,7 @@ func (s *Server) handleMatchOpponentArchetype(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err := s.store.SetMatchOpponentArchetypeOverride(r.Context(), matchID, archetype); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "save the opponent archetype", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "archetype": archetype})

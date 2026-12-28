@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import {
   MODE_STORAGE_KEY,
@@ -14,10 +14,17 @@ import {
   type ThemeMode,
 } from "../lib/theme";
 import { APP_NAME } from "../lib/branding";
+import { useArenaAccountRefresh } from "../lib/useArenaAccounts";
+import { useScrollRestoration } from "../lib/useScrollRestoration";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
+import { CommandPalette } from "./CommandPalette";
+import { ConfigResetNotice } from "./ConfigResetNotice";
+import { DetailedLogsNotice } from "./DetailedLogsNotice";
 import { AppErrorFallback, ErrorBoundary } from "./ErrorBoundary";
-import { LiveMatchBanner } from "./LiveMatchBanner";
+import { LiveStatus } from "./LiveStatus";
 import { Plasma } from "./Plasma";
+import { UpdateIndicator } from "./UpdateIndicator";
+import { OrbLogo } from "./OrbLogo";
 
 const tabs = [
   { to: "/", label: "Overview" },
@@ -30,11 +37,16 @@ const tabs = [
 
 // Temporary kill switch while investigating frontend jank from the fixed WebGL background.
 const ENABLE_BACKGROUND_ANIMATION = false;
-const scrollPositions = new Map<string, number>();
+
+/* Matches is locked to the window's height; Drafts fills it but can outgrow it. */
+const SHELL_LAYOUT_CLASS: Record<string, string> = {
+  "/matches": " is-viewport-page",
+  "/drafts": " is-fill-page",
+};
 
 export function Layout() {
+  useArenaAccountRefresh();
   const location = useLocation();
-  const navigationType = useNavigationType();
   // The content pane, not the document, scrolls so the titlebar and scrollbar
   // never overlap.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -65,17 +77,15 @@ export function Layout() {
     }
   }, [mode, modePreference, scheme]);
 
+  // Panels animate in on first load only; later navigations render in place.
   useEffect(() => {
-    const scroller = scrollRef.current;
-    return () => {
-      if (scroller) scrollPositions.set(location.key, scroller.scrollTop);
-    };
-  }, [location.key]);
+    const timer = window.setTimeout(() => {
+      document.documentElement.classList.add("has-entered");
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
 
-  useEffect(() => {
-    const top = navigationType === "POP" ? (scrollPositions.get(location.key) ?? 0) : 0;
-    scrollRef.current?.scrollTo({ top, left: 0, behavior: "auto" });
-  }, [location.key, navigationType]);
+  useScrollRestoration(scrollRef);
 
   return (
     <ThemeContext.Provider value={themeContextValue}>
@@ -95,7 +105,7 @@ export function Layout() {
         <div className="app-frame">
           <header className="titlebar">
             <div className="brand">
-              <span className="title-sigil" aria-hidden="true" />
+              <OrbLogo className="brand-logo" />
               <h1>{APP_NAME}</h1>
             </div>
             <nav className="tabs" aria-label="Primary">
@@ -110,18 +120,31 @@ export function Layout() {
                 </NavLink>
               ))}
             </nav>
+            <div className="topbar-controls">
+              <ErrorBoundary label="CommandPalette" fallback={() => null}>
+                <CommandPalette />
+              </ErrorBoundary>
+              <ErrorBoundary label="UpdateIndicator" fallback={() => null}>
+                <UpdateIndicator />
+              </ErrorBoundary>
+              <ErrorBoundary label="LiveStatus" fallback={() => null}>
+                <LiveStatus />
+              </ErrorBoundary>
+              <ThemeToggle mode={mode} onToggle={() => setModePreference(mode === "dark" ? "light" : "dark")} />
+            </div>
           </header>
           <div ref={scrollRef} className="app-scroll">
-            <div className={`app-shell${location.pathname === "/matches" ? " is-viewport-page" : ""}`}>
+            <div className={`app-shell${SHELL_LAYOUT_CLASS[location.pathname] ?? ""}`}>
               <main id="main-content" className="content">
                 <div className="page-context-bar">
-                  {location.pathname === "/" || location.pathname === "/settings" ? null : (
-                    <ErrorBoundary label="LiveMatchBanner">
-                      <LiveMatchBanner />
-                    </ErrorBoundary>
-                  )}
                   <Breadcrumbs />
                 </div>
+                <ErrorBoundary label="ConfigResetNotice" fallback={() => null}>
+                  <ConfigResetNotice />
+                </ErrorBoundary>
+                <ErrorBoundary label="DetailedLogsNotice" fallback={() => null}>
+                  <DetailedLogsNotice onOverview={location.pathname === "/"} />
+                </ErrorBoundary>
                 <ErrorBoundary
                   key={location.pathname}
                   label="page"
@@ -135,5 +158,29 @@ export function Layout() {
         </div>
       </BreadcrumbProvider>
     </ThemeContext.Provider>
+  );
+}
+
+function ThemeToggle({ mode, onToggle }: { mode: ThemeMode; onToggle: () => void }) {
+  const next = mode === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={onToggle}
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode`}
+    >
+      {mode === "dark" ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+        </svg>
+      )}
+    </button>
   );
 }

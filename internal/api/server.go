@@ -23,6 +23,7 @@ import (
 	"github.com/solean/ponder/internal/ai"
 	"github.com/solean/ponder/internal/appstate"
 	"github.com/solean/ponder/internal/db"
+	"github.com/solean/ponder/internal/features"
 	"github.com/solean/ponder/internal/model"
 	"github.com/solean/ponder/internal/version"
 )
@@ -33,17 +34,31 @@ type Server struct {
 	staticAssets          fs.FS
 	appState              *appstate.Service
 	desktop               Desktop
+	arenaLocator          appstate.ArenaLocator
+	arenaLauncher         func() error // nil uses appstate.LaunchArena; tests stub it
 	httpClient            *http.Client
 	scryfallRequestMu     sync.Mutex
 	scryfallNextRequest   time.Time
 	scryfallCooldownUntil time.Time
+	aiEnabled             bool // features.AI; tests turn it off
 	aiProvider            *ai.Service
 	aiGenBusy             sync.Mutex
 	cardStatsMu           sync.Mutex
 	cardStats             map[string]*cardStatsEntry
+	cardStatsWrites       sync.WaitGroup // background snapshot writes
+	cardPreviewMissMu     sync.Mutex
+	cardPreviewMisses     map[string]time.Time
+	cardPrintingsMu       sync.Mutex
+	cardPrintings         map[int64]*cardPrintingsEntry
+	arenaAccountsMu       sync.Mutex
+	arenaAccounts         []model.ArenaAccount
+	arenaAccountsAt       time.Time
 }
 
 func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *Server {
+	if store != nil {
+		store.SetCardFaceSource(new(arenaCardFaces).load)
+	}
 	return &Server{
 		store:     store,
 		staticDir: staticDir,
@@ -51,6 +66,7 @@ func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *S
 		httpClient: &http.Client{
 			Timeout: 8 * time.Second,
 		},
+		aiEnabled:  features.AI,
 		aiProvider: ai.NewService(),
 	}
 }
@@ -109,12 +125,14 @@ func (s *Server) routes() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/features", s.handleFeatures)
 	mux.HandleFunc("/api/overview", s.handleOverview)
 	mux.HandleFunc("/api/activity", s.handleActivity)
 	mux.HandleFunc("/api/rank-history", s.handleRankHistory)
 	mux.HandleFunc("/api/economy", s.handleEconomy)
 	mux.HandleFunc("/api/matches", s.handleMatches)
 	mux.HandleFunc("/api/matches/", s.handleMatchDetail)
+	mux.HandleFunc("/api/match-tags", s.handleMatchTagUsage)
 	mux.HandleFunc("/api/limited/matchups", s.handleLimitedMatchups)
 	mux.HandleFunc("/api/limited/matchups/refs", s.handleLimitedMatchupRefs)
 	mux.HandleFunc("/api/decks", s.handleDecks)
@@ -125,13 +143,19 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/drafts/", s.handleDraftPicks)
 	mux.HandleFunc("/api/sets", s.handleSets)
 	mux.HandleFunc("/api/card-stats", s.handleCardStats)
+	mux.HandleFunc("/api/cards", s.handleCardIndex)
+	mux.HandleFunc("/api/cards/", s.handleCardDetail)
+	mux.HandleFunc("/api/cards/previews", s.handleCardPreviews)
 	mux.HandleFunc("/api/ai/status", s.handleAIStatus)
 	mux.HandleFunc("/api/live", s.handleLive)
 	mux.HandleFunc("/api/live/draft", s.handleLiveDraft)
+	mux.HandleFunc("/api/client-error", s.handleClientError)
+	mux.HandleFunc("/api/arena-accounts", s.handleArenaAccounts)
 	if s.appState != nil {
 		mux.HandleFunc("/api/overlay/settings", s.handleOverlaySettings)
 		mux.HandleFunc("/api/runtime/status", s.handleRuntimeStatus)
 		mux.HandleFunc("/api/runtime/config", s.handleRuntimeConfig)
+		mux.HandleFunc("/api/runtime/config-reset/dismiss", s.handleRuntimeConfigResetDismiss)
 		mux.HandleFunc("/api/runtime/import", s.handleRuntimeImport)
 		mux.HandleFunc("/api/runtime/live/start", s.handleRuntimeLiveStart)
 		mux.HandleFunc("/api/runtime/live/stop", s.handleRuntimeLiveStop)
@@ -140,6 +164,12 @@ func (s *Server) routes() http.Handler {
 		mux.HandleFunc("/api/runtime/pick-log", s.handleRuntimePickLog)
 		mux.HandleFunc("/api/runtime/reveal", s.handleRuntimeReveal)
 		mux.HandleFunc("/api/runtime/open-url", s.handleRuntimeOpenURL)
+		mux.HandleFunc("/api/runtime/arena", s.handleRuntimeArena)
+		mux.HandleFunc("/api/runtime/arena/launch", s.handleRuntimeArenaLaunch)
+		mux.HandleFunc("/api/runtime/data/backup", s.handleRuntimeDataBackup)
+		mux.HandleFunc("/api/runtime/data/restore", s.handleRuntimeDataRestore)
+		mux.HandleFunc("/api/runtime/data/delete", s.handleRuntimeDataDelete)
+		mux.HandleFunc("/api/runtime/data/export", s.handleRuntimeDataExport)
 	}
 
 	staticAssets := s.staticAssets
@@ -157,7 +187,7 @@ func (s *Server) routes() http.Handler {
 		})
 	}
 
-	return withGzip(mux)
+	return withGzip(s.withArenaAccount(mux))
 }
 
 // SetStaticAssets serves the frontend from the given filesystem (typically
@@ -265,6 +295,21 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	})
 }
 
+// writeInternalError reports an unexpected failure. Users see a short message
+// built from action, such as "Couldn't load this deck." for "load this deck".
+// The underlying error can carry SQL and file details, so it only goes to the
+// log.
+func writeInternalError(w http.ResponseWriter, action string, err error) {
+	log.Printf("http 500: %s: %v", action, err)
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error": internalErrorMessage(action),
+	})
+}
+
+func internalErrorMessage(action string) string {
+	return "Couldn't " + action + "."
+}
+
 func decodeJSONBody(r *http.Request, dst any) error {
 	if err := requireJSONContentType(r); err != nil {
 		return err
@@ -289,6 +334,29 @@ func decodeJSONBody(r *http.Request, dst any) error {
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// featuresResponse tells the web app which build-time features this binary
+// includes, so it can hide what isn't there.
+type featuresResponse struct {
+	AI bool `json:"ai"`
+}
+
+func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, featuresResponse{AI: s.aiEnabled})
+}
+
+// requireAI answers 404, like any unknown route, when AI is not built in.
+func (s *Server) requireAI(w http.ResponseWriter) bool {
+	if !s.aiEnabled {
+		writeError(w, http.StatusNotFound, "not found")
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleRuntimeStatus(w http.ResponseWriter, r *http.Request) {
@@ -320,8 +388,21 @@ func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status, err := s.appState.UpdateConfig(input)
+	if errors.Is(err, appstate.ErrInvalidAppIcon) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, appstate.ErrLiveRestartFailed) {
+		// The settings were saved, so report success. The status shows live
+		// tracking stopped, with the reason in lastError.
+		if !isLogSetupError(err) {
+			log.Printf("save settings: %v", err)
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "save settings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -350,11 +431,32 @@ func (s *Server) handleRuntimeImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := s.appState.ParseNow(r.Context(), resume)
-	if err != nil {
+	if isLogSetupError(err) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err != nil {
+		writeInternalError(w, "import the logs", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// isLogSetupError reports whether an import or live-tracking error is one users
+// can fix, by stopping live tracking or changing the log path.
+func isLogSetupError(err error) bool {
+	for _, target := range []error{
+		appstate.ErrLiveTrackingRunning,
+		appstate.ErrNoDefaultLogs,
+		appstate.ErrNoLogPath,
+		appstate.ErrLogNotFound,
+		appstate.ErrLogPathIsDirectory,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleRuntimeLiveStart(w http.ResponseWriter, r *http.Request) {
@@ -368,8 +470,12 @@ func (s *Server) handleRuntimeLiveStart(w http.ResponseWriter, r *http.Request) 
 	}
 
 	status, err := s.appState.StartLive()
-	if err != nil {
+	if isLogSetupError(err) {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		writeInternalError(w, "start live tracking", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -387,10 +493,22 @@ func (s *Server) handleRuntimeLiveStop(w http.ResponseWriter, r *http.Request) {
 
 	status, err := s.appState.StopLive()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "stop live tracking", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleRuntimeConfigResetDismiss(w http.ResponseWriter, r *http.Request) {
+	if s.appState == nil {
+		writeError(w, http.StatusNotFound, "runtime controls unavailable")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.appState.DismissConfigReset())
 }
 
 func (s *Server) handleRuntimeAutostart(w http.ResponseWriter, r *http.Request) {
@@ -554,7 +672,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.store.Overview(r.Context(), limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load the overview", err)
 		return
 	}
 	s.enrichMatchDeckColors(r.Context(), out.Recent)
@@ -564,7 +682,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRankHistory(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.ListRankHistory(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load rank history", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, rows)
@@ -577,17 +695,17 @@ func (s *Server) handleEconomy(w http.ResponseWriter, r *http.Request) {
 	}
 	history, err := s.store.ListEconomyHistory(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load economy history", err)
 		return
 	}
 	transactions, err := s.store.ListEconomyLedger(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load economy history", err)
 		return
 	}
 	eventRuns, err := s.store.ListEventRunEconomies(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load economy history", err)
 		return
 	}
 	for index := range eventRuns {
@@ -624,12 +742,12 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := s.store.ListMatches(r.Context(), limit, event, result)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matches", err)
 		return
 	}
 	total, err := s.store.CountMatches(r.Context(), event, result)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load matches", err)
 		return
 	}
 	s.enrichMatchDeckColors(r.Context(), rows)
@@ -662,16 +780,25 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 		case "opponent-archetype":
 			s.handleMatchOpponentArchetype(w, r, id)
 			return
+		case "bookmark":
+			s.handleMatchBookmark(w, r, id)
+			return
+		case "tags":
+			s.handleMatchTags(w, r, id)
+			return
 		case "timeline":
 			rows, err := s.store.ListMatchCardPlays(r.Context(), id)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeInternalError(w, "load the match timeline", err)
 				return
 			}
 			s.enrichMatchCardPlayNames(r.Context(), rows)
 			writeJSON(w, http.StatusOK, rows)
 			return
 		case "review":
+			if !s.requireAI(w) {
+				return
+			}
 			s.handleGameReview(w, r, id)
 			return
 		case "replay-status":
@@ -681,7 +808,7 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeInternalError(w, "load the replay status", err)
 				return
 			}
 			writeJSON(w, http.StatusOK, status)
@@ -689,11 +816,11 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 		case "replay":
 			frames, err := s.store.ListMatchReplayFrames(r.Context(), id)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeInternalError(w, "load the replay", err)
 				return
 			}
 			s.enrichMatchReplayNames(r.Context(), frames)
-			writeJSON(w, http.StatusOK, frames)
+			writeJSON(w, http.StatusOK, model.NewCompactReplay(frames))
 			return
 		default:
 			writeError(w, http.StatusNotFound, "not found")
@@ -707,8 +834,15 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 	if cardIDs, err := s.store.ListMatchAnalyticsCardIDs(r.Context(), id); err == nil {
 		s.ensureCardTypeLines(r.Context(), cardIDs)
 	}
+	// The rest of the deck only feeds the expected land count, so it can't hold
+	// up the page: saving new type lines waits while startup maintenance writes.
+	if cardIDs, err := s.store.ListMatchDeckCardIDs(r.Context(), id); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), deckTypeLookupLimit)
+		s.ensureCardTypeLines(ctx, cardIDs)
+		cancel()
+	}
 	if err := s.store.EnsureMatchAnalytics(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load this match", err)
 		return
 	}
 	out, err := s.store.GetMatchDetail(r.Context(), id)
@@ -717,7 +851,7 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load this match", err)
 		return
 	}
 
@@ -745,7 +879,7 @@ func (s *Server) handleDecks(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := s.store.ListDecksByScope(r.Context(), scope)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load decks", err)
 		return
 	}
 	s.enrichDeckSummaryColors(r.Context(), rows)
@@ -769,7 +903,14 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "primer" {
+		if !s.requireAI(w) {
+			return
+		}
 		s.handleDeckPrimer(w, r, id)
+		return
+	}
+	if len(parts) >= 2 && parts[1] == "notes" {
+		s.handleDeckNotes(w, r, id, parts[2:])
 		return
 	}
 	if len(parts) == 2 && parts[1] == "analytics" {
@@ -794,8 +935,12 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := s.store.GetDeckDetail(r.Context(), id, 50)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "deck not found")
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load this deck", err)
 		return
 	}
 	s.enrichDeckCardNames(r.Context(), out.Cards)
@@ -813,7 +958,7 @@ func (s *Server) handleDrafts(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.store.ListDraftSessions(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load drafts", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, rows)
@@ -837,7 +982,7 @@ func (s *Server) handleDraftPicks(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.store.ListDraftPicks(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, "load draft picks", err)
 		return
 	}
 	s.enrichDraftPickCardNames(r.Context(), rows)
@@ -859,10 +1004,14 @@ func ParseAddr(raw string) (string, error) {
 }
 
 const (
-	scryfallSearchURL          = "https://api.scryfall.com/cards/search"
-	scryfallSearchBatchMax     = 40
-	scryfallMinRequestInterval = 500 * time.Millisecond
+	scryfallSearchURL      = "https://api.scryfall.com/cards/search"
+	scryfallSearchBatchMax = 40
+	// Scryfall allows 2 searches or collection lookups a second per IP. Half
+	// that leaves room for a second Ponder process (a dev build beside the
+	// app) sharing the address.
+	scryfallMinRequestInterval = time.Second
 	scryfallDefaultCooldown    = 60 * time.Second
+	cardNameMissRetryInterval  = 24 * time.Hour
 	mtgaRawCardDBEnvVar        = "MTGA_RAW_CARD_DB"
 )
 
@@ -932,45 +1081,8 @@ func (s *Server) resolveCardNames(ctx context.Context, cardIDs []int64) map[int6
 		resolvedNames = map[int64]string{}
 	}
 
-	newlyResolved := make(map[int64]string, len(cardIDs))
-	unresolved := unresolvedCardIDs(cardIDs, resolvedNames)
-
-	if len(unresolved) > 0 {
-		localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, unresolved)
-		if localErr != nil {
-			log.Printf("local MTGA card lookup failed: %v", localErr)
-		}
-		for cardID, name := range localNames {
-			trimmed := strings.TrimSpace(name)
-			if trimmed == "" {
-				continue
-			}
-			resolvedNames[cardID] = trimmed
-			newlyResolved[cardID] = trimmed
-		}
-
-		unresolved = unresolvedCardIDs(cardIDs, resolvedNames)
-	}
-
-	if len(unresolved) > 0 {
-		fetchedNames, fetchErr := s.fetchCardNamesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
-		}
-		for cardID, name := range fetchedNames {
-			trimmed := strings.TrimSpace(name)
-			if trimmed == "" {
-				continue
-			}
-			resolvedNames[cardID] = trimmed
-			newlyResolved[cardID] = trimmed
-		}
-	}
-
-	if len(newlyResolved) > 0 {
-		if err := s.store.UpsertCardNames(ctx, newlyResolved); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
-		}
+	for cardID, name := range s.fetchUncachedCardNames(ctx, unresolvedCardIDs(cardIDs, resolvedNames)) {
+		resolvedNames[cardID] = name
 	}
 
 	return resolvedNames
@@ -1042,50 +1154,7 @@ func (s *Server) enrichDeckCardNames(ctx context.Context, cards []model.DeckCard
 		return
 	}
 
-	resolvedNames, err := s.store.LookupCardNames(ctx, missingCardIDs)
-	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
-		resolvedNames = map[int64]string{}
-	}
-	newlyResolved := make(map[int64]string, len(missingCardIDs))
-
-	unresolved := make([]int64, 0, len(missingCardIDs))
-	for _, cardID := range missingCardIDs {
-		if _, ok := resolvedNames[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
-		}
-	}
-
-	if len(unresolved) > 0 {
-		localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, unresolved)
-		if localErr != nil {
-			log.Printf("local MTGA card lookup failed: %v", localErr)
-		}
-		for cardID, name := range localNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-
-		unresolved = unresolvedCardIDs(missingCardIDs, resolvedNames)
-	}
-
-	if len(unresolved) > 0 {
-		fetchedNames, fetchErr := s.fetchCardNamesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
-		}
-		if len(fetchedNames) > 0 {
-			for cardID, name := range fetchedNames {
-				resolvedNames[cardID] = name
-				newlyResolved[cardID] = name
-			}
-		}
-	}
-	if len(newlyResolved) > 0 {
-		if err := s.store.UpsertCardNames(ctx, newlyResolved); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
-		}
-	}
+	resolvedNames := s.resolveCardNames(ctx, missingCardIDs)
 
 	for i := range cards {
 		if strings.TrimSpace(cards[i].CardName) != "" {
@@ -1168,49 +1237,7 @@ func (s *Server) enrichOpponentObservedCardNames(ctx context.Context, cards []mo
 		return
 	}
 
-	resolvedNames, err := s.store.LookupCardNames(ctx, missingCardIDs)
-	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
-		resolvedNames = map[int64]string{}
-	}
-	newlyResolved := make(map[int64]string, len(missingCardIDs))
-
-	unresolved := make([]int64, 0, len(missingCardIDs))
-	for _, cardID := range missingCardIDs {
-		if _, ok := resolvedNames[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
-		}
-	}
-
-	if len(unresolved) > 0 {
-		localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, unresolved)
-		if localErr != nil {
-			log.Printf("local MTGA card lookup failed: %v", localErr)
-		}
-		for cardID, name := range localNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-
-		unresolved = unresolvedCardIDs(missingCardIDs, resolvedNames)
-	}
-
-	if len(unresolved) > 0 {
-		fetchedNames, fetchErr := s.fetchCardNamesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
-		}
-		for cardID, name := range fetchedNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-	}
-
-	if len(newlyResolved) > 0 {
-		if err := s.store.UpsertCardNames(ctx, newlyResolved); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
-		}
-	}
+	resolvedNames := s.resolveCardNames(ctx, missingCardIDs)
 
 	for i := range cards {
 		if strings.TrimSpace(cards[i].CardName) != "" {
@@ -1243,49 +1270,7 @@ func (s *Server) enrichMatchCardPlayNames(ctx context.Context, plays []model.Mat
 		return
 	}
 
-	resolvedNames, err := s.store.LookupCardNames(ctx, missingCardIDs)
-	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
-		resolvedNames = map[int64]string{}
-	}
-	newlyResolved := make(map[int64]string, len(missingCardIDs))
-
-	unresolved := make([]int64, 0, len(missingCardIDs))
-	for _, cardID := range missingCardIDs {
-		if _, ok := resolvedNames[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
-		}
-	}
-
-	if len(unresolved) > 0 {
-		localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, unresolved)
-		if localErr != nil {
-			log.Printf("local MTGA card lookup failed: %v", localErr)
-		}
-		for cardID, name := range localNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-
-		unresolved = unresolvedCardIDs(missingCardIDs, resolvedNames)
-	}
-
-	if len(unresolved) > 0 {
-		fetchedNames, fetchErr := s.fetchCardNamesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
-		}
-		for cardID, name := range fetchedNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-	}
-
-	if len(newlyResolved) > 0 {
-		if err := s.store.UpsertCardNames(ctx, newlyResolved); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
-		}
-	}
+	resolvedNames := s.resolveCardNames(ctx, missingCardIDs)
 
 	for i := range plays {
 		if strings.TrimSpace(plays[i].CardName) != "" {
@@ -1330,48 +1315,7 @@ func (s *Server) enrichMatchReplayNames(ctx context.Context, frames []model.Matc
 		return
 	}
 
-	resolvedNames, err := s.store.LookupCardNames(ctx, missingCardIDs)
-	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
-		resolvedNames = map[int64]string{}
-	}
-	newlyResolved := make(map[int64]string, len(missingCardIDs))
-
-	unresolved := make([]int64, 0, len(missingCardIDs))
-	for _, cardID := range missingCardIDs {
-		if _, ok := resolvedNames[cardID]; !ok {
-			unresolved = append(unresolved, cardID)
-		}
-	}
-
-	if len(unresolved) > 0 {
-		localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, unresolved)
-		if localErr != nil {
-			log.Printf("local MTGA card lookup failed: %v", localErr)
-		}
-		for cardID, name := range localNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-		unresolved = unresolvedCardIDs(missingCardIDs, resolvedNames)
-	}
-
-	if len(unresolved) > 0 {
-		fetchedNames, fetchErr := s.fetchCardNamesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
-		}
-		for cardID, name := range fetchedNames {
-			resolvedNames[cardID] = name
-			newlyResolved[cardID] = name
-		}
-	}
-
-	if len(newlyResolved) > 0 {
-		if err := s.store.UpsertCardNames(ctx, newlyResolved); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
-		}
-	}
+	resolvedNames := s.resolveCardNames(ctx, missingCardIDs)
 
 	for i := range frames {
 		for j := range frames[i].Objects {
@@ -1393,7 +1337,7 @@ func (s *Server) enrichMatchReplayNames(ctx context.Context, frames []model.Matc
 	}
 }
 
-func unresolvedCardIDs(cardIDs []int64, resolved map[int64]string) []int64 {
+func unresolvedCardIDs[V any](cardIDs []int64, resolved map[int64]V) []int64 {
 	unresolved := make([]int64, 0, len(cardIDs))
 	for _, cardID := range cardIDs {
 		if _, ok := resolved[cardID]; !ok {
@@ -1401,6 +1345,84 @@ func unresolvedCardIDs(cardIDs []int64, resolved map[int64]string) []int64 {
 		}
 	}
 	return unresolved
+}
+
+// fetchUncachedCardNames asks the MTGA raw card database, then Scryfall, for
+// card IDs the local catalog cannot name, and caches what they return. IDs that
+// neither source knows are remembered, and are not asked about again until
+// cardNameMissRetryInterval has passed.
+func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) map[int64]string {
+	found := make(map[int64]string, len(cardIDs))
+	if len(cardIDs) == 0 {
+		return found
+	}
+
+	now := time.Now()
+	recentMisses, err := s.store.RecentCardNameMisses(ctx, cardIDs, now.Add(-cardNameMissRetryInterval))
+	if err != nil {
+		log.Printf("card name miss lookup failed: %v", err)
+	}
+	pending := make([]int64, 0, len(cardIDs))
+	for _, cardID := range cardIDs {
+		if _, missed := recentMisses[cardID]; !missed {
+			pending = append(pending, cardID)
+		}
+	}
+	if len(pending) == 0 {
+		return found
+	}
+
+	// A miss is only recorded when every source answered; a failed lookup
+	// says nothing about whether the card exists.
+	sourcesAnswered := true
+
+	localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, pending)
+	if localErr != nil {
+		log.Printf("local MTGA card lookup failed: %v", localErr)
+		sourcesAnswered = false
+	}
+	for cardID, name := range localNames {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			found[cardID] = trimmed
+		}
+	}
+
+	var unchecked map[int64]struct{}
+	if remaining := unresolvedCardIDs(pending, found); len(remaining) > 0 {
+		fetchedNames, failedIDs, fetchErr := s.fetchCardNamesFromScryfall(ctx, remaining)
+		if fetchErr != nil {
+			logScryfallError("scryfall card name lookup failed: %v", fetchErr)
+		}
+		for cardID, name := range fetchedNames {
+			if trimmed := strings.TrimSpace(name); trimmed != "" {
+				found[cardID] = trimmed
+			}
+		}
+		unchecked = make(map[int64]struct{}, len(failedIDs))
+		for _, cardID := range failedIDs {
+			unchecked[cardID] = struct{}{}
+		}
+	}
+
+	if len(found) > 0 {
+		if err := s.store.UpsertCardNames(ctx, found); err != nil {
+			log.Printf("card name cache upsert failed: %v", err)
+		}
+	}
+
+	if sourcesAnswered {
+		misses := make([]int64, 0)
+		for _, cardID := range unresolvedCardIDs(pending, found) {
+			if _, skipped := unchecked[cardID]; !skipped {
+				misses = append(misses, cardID)
+			}
+		}
+		if err := s.store.RecordCardNameMisses(ctx, misses, now); err != nil {
+			log.Printf("card name miss record failed: %v", err)
+		}
+	}
+
+	return found
 }
 
 func (s *Server) fetchCardNamesFromMTGARaw(ctx context.Context, cardIDs []int64) (map[int64]string, error) {
@@ -1513,27 +1535,26 @@ func discoverMTGARawCardDBPath() string {
 	return newestPath
 }
 
-func (s *Server) fetchCardNamesFromScryfall(ctx context.Context, cardIDs []int64) (map[int64]string, error) {
-	out := make(map[int64]string, len(cardIDs))
-	if len(cardIDs) == 0 {
-		return out, nil
-	}
-
-	var firstErr error
+// fetchCardNamesFromScryfall looks card IDs up in batches. failed lists the
+// IDs whose batch errored, so Scryfall gave no answer for them either way.
+func (s *Server) fetchCardNamesFromScryfall(ctx context.Context, cardIDs []int64) (names map[int64]string, failed []int64, err error) {
+	names = make(map[int64]string, len(cardIDs))
 	for start := 0; start < len(cardIDs); start += scryfallSearchBatchMax {
 		end := min(start+scryfallSearchBatchMax, len(cardIDs))
-		batchNames, err := s.fetchCardNameBatch(ctx, cardIDs[start:end])
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
+		batch := cardIDs[start:end]
+		batchNames, batchErr := s.fetchCardNameBatch(ctx, batch)
+		if batchErr != nil {
+			if err == nil {
+				err = batchErr
 			}
+			failed = append(failed, batch...)
 			continue
 		}
 		for cardID, name := range batchNames {
-			out[cardID] = name
+			names[cardID] = name
 		}
 	}
-	return out, firstErr
+	return names, failed, err
 }
 
 func (s *Server) fetchCardNameBatch(ctx context.Context, cardIDs []int64) (map[int64]string, error) {
@@ -1563,7 +1584,7 @@ func (s *Server) fetchCardNameBatch(ctx context.Context, cardIDs []int64) (map[i
 		return nil, fmt.Errorf("build scryfall request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+	req.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 	res, err := s.doScryfallRequest(req)
 	if err != nil {
@@ -1602,7 +1623,7 @@ func (s *Server) fetchCardNameBatch(ctx context.Context, cardIDs []int64) (map[i
 			return names, fmt.Errorf("build scryfall next page request: %w", err)
 		}
 		nextReq.Header.Set("Accept", "application/json")
-		nextReq.Header.Set("User-Agent", "ponder/0.1 (local tracker)")
+		nextReq.Header.Set("User-Agent", version.UserAgent("local tracker"))
 
 		nextRes, err := s.doScryfallRequest(nextReq)
 		if err != nil {

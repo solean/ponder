@@ -32,13 +32,14 @@ import {
   replayObjectLoyalty,
   replayObjectStatePills,
   replayObjectStatusText,
+  replayStackObjects,
   replayTurnBoundaryCount,
   replayTurnLabel,
   replayTurnValue,
   sideboardChangeCardTotal,
   summarizeReplayGame,
 } from "../src/lib/replay";
-import type { CardPreview } from "../src/lib/scryfall";
+import type { CardPreview } from "../src/lib/cardPreviews";
 import type {
   MatchReplayChange,
   MatchReplayFrame,
@@ -72,6 +73,7 @@ function object(
     controllerSeatId: values.controllerSeatId,
     playerSide: values.playerSide ?? "self",
     zoneType: values.zoneType ?? "Battlefield",
+    zonePosition: values.zonePosition,
     power: values.power,
     toughness: values.toughness,
     attackState: values.attackState,
@@ -181,6 +183,18 @@ describe("planeswalker loyalty", () => {
     expect(
       replayObjectLoyalty(object({ detailsJson: "not-json" })),
     ).toBeNull();
+  });
+});
+
+describe("spell stack", () => {
+  test("lists only stack objects, top first", () => {
+    const objects = [
+      object({ instanceId: 20, zoneType: "ZoneType_Stack", zonePosition: 2 }),
+      object({ instanceId: 21, zoneType: "ZoneType_Battlefield", zonePosition: 1 }),
+      object({ instanceId: 22, zoneType: "ZoneType_Stack", zonePosition: 1 }),
+    ];
+    expect(replayStackObjects(objects).map((o) => o.instanceId)).toEqual([22, 20]);
+    expect(replayStackObjects([])).toEqual([]);
   });
 });
 
@@ -1465,6 +1479,32 @@ describe("play-by-play beats", () => {
         null,
       ),
     ).toEqual({ text: "Kaito, Bane of Nightmares becomes 4/5" });
+  });
+
+  test("reports the new counter total instead of announcing that it changed", () => {
+    const withCounters = (id: number, label: string, count: number) =>
+      frame({
+        id,
+        changes: [
+          change({ action: "counters_change", instanceId: 9, cardName: "Parallax Wave" }),
+        ],
+        objects: [
+          object({
+            instanceId: 9,
+            cardName: "Parallax Wave",
+            counterSummaryJson: count
+              ? JSON.stringify([{ label, count }])
+              : undefined,
+          }),
+        ],
+      });
+    const beat = (label: string, from: number, to: number) =>
+      buildReplayBeat(withCounters(2, label, to), withCounters(1, label, from));
+
+    expect(beat("Fade", 5, 4)).toEqual({ text: "Parallax Wave now has 4 fade counters" });
+    expect(beat("Fade", 2, 1)).toEqual({ text: "Parallax Wave now has 1 fade counter" });
+    expect(beat("Fade", 1, 0)).toEqual({ text: "Parallax Wave now has no fade counters" });
+    expect(beat("Loyalty", 4, 5)).toEqual({ text: "Parallax Wave now has 5 loyalty" });
   });
 
   test("apostrophizes a card name that already ends in s", () => {

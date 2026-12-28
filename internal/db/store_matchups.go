@@ -26,10 +26,10 @@ type MatchupMatchRow struct {
 // positive deckID restricts to that deck. Matches without a deck link are
 // excluded: matchup aggregation is deck-scoped.
 func (s *Store) ListMatchupMatchRows(ctx context.Context, deckID int64) ([]MatchupMatchRow, error) {
-	where := ""
+	where := "WHERE " + accountScope(ctx, "m.persona_id")
 	args := []any{}
 	if deckID > 0 {
-		where = "WHERE md.deck_id = ?"
+		where += " AND md.deck_id = ?"
 		args = append(args, deckID)
 	}
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`

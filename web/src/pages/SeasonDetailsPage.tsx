@@ -2,8 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { StatusMessage } from "../components/StatusMessage";
+import { LoadingMessage } from "../components/LoadingMessage";
+import { QueryErrorState } from "../components/ErrorState";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { api } from "../lib/api";
+import { useQueryError } from "../lib/useQueryError";
 import { pct, winRateTone } from "../lib/format";
 import {
   formatRankLabel,
@@ -14,6 +18,7 @@ import {
   rankStateFor,
   rankStepIndex,
   type Ladder,
+  seasonViewOptions,
   type SeasonView,
 } from "../lib/rankProgress";
 import type { RankHistoryPoint, RankState } from "../lib/types";
@@ -141,10 +146,12 @@ export function SeasonDetailsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedLadder = searchParams.get("ladder");
   const requestedSeason = searchParams.get("season");
-  const { data, isLoading, error } = useQuery({
+  const pageQuery = useQuery({
     queryKey: ["rank-history"],
     queryFn: api.rankHistory,
   });
+  const { data, isLoading } = pageQuery;
+  const pageError = useQueryError(pageQuery);
   const ladder: Ladder =
     requestedLadder === "constructed" || requestedLadder === "limited"
       ? requestedLadder
@@ -255,19 +262,25 @@ export function SeasonDetailsPage() {
     return [...bySeason.values()].sort((left, right) => right.season - left.season);
   }, [allMatches]);
 
-  if (isLoading) return <StatusMessage>Loading season details…</StatusMessage>;
-  if (error) return <StatusMessage tone="error">{(error as Error).message}</StatusMessage>;
+  if (pageError.error) {
+    return (
+      <div className="stack-lg season-details-page">
+        <PageHeader title="Season details" />
+        <QueryErrorState view={pageError} size="page" />
+      </div>
+    );
+  }
+  if (isLoading) return <LoadingMessage page>Loading season details…</LoadingMessage>;
 
   const seasonScopeLabel =
     selectedSeason == null ? "all seasons" : `season ${selectedSeason}`;
 
   return (
     <div className="stack-lg season-details-page">
-      <header className="page-heading">
-        <div>
-          <p className="eyebrow">{LADDER_CONFIG[ladder].label} · {seasonScopeLabel}</p>
-          <h2>Season details</h2>
-        </div>
+      <PageHeader
+        title="Season details"
+        meta={`${LADDER_CONFIG[ladder].label} · ${seasonScopeLabel}`}
+        actions={
         <div className="rank-controls" role="group" aria-label="Season details filters">
           <div className="tabs rank-toggle" role="group" aria-label="Ladder">
             {ladderOptions.map((value) => (
@@ -285,21 +298,15 @@ export function SeasonDetailsPage() {
           </div>
           <label className="rank-season-select">
             <span>Season</span>
-            <select
+            <Select<SeasonView>
               value={seasonView}
-              onChange={(event) => setSeasonView(event.target.value as SeasonView)}
-            >
-              <option value="all">All seasons</option>
-              <option value="current">
-                {currentSeasonOrdinal == null ? "Current season" : `Season ${currentSeasonOrdinal}`}
-              </option>
-              {hasPreviousSeason ? (
-                <option value="previous">Season {previousSeasonOrdinal}</option>
-              ) : null}
-            </select>
+              options={seasonViewOptions(currentSeasonOrdinal, hasPreviousSeason ? previousSeasonOrdinal : null)}
+              onChange={(view) => setSeasonView(view)}
+            />
           </label>
         </div>
-      </header>
+        }
+      />
 
       {matches.length === 0 ? (
         <section className="panel empty-panel">

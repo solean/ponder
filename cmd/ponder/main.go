@@ -160,9 +160,9 @@ func compactReplays(ctx context.Context, store *db.Store) {
 		log.Printf("db maintenance failed (%+v): %v", result, err)
 		return
 	}
-	if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
-		log.Printf("db maintenance: archived %d replays, recompressed %d archives, pruned %d raw events, refreshed %d analytics records in %s",
-			result.ReplaysArchived, result.ArchivesRecompressed, result.RawEventsPruned, result.AnalyticsRefreshed, time.Since(started).Round(time.Millisecond))
+	if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.ArchivesConverted > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
+		log.Printf("db maintenance: archived %d replays, recompressed %d archives, converted %d archives, pruned %d raw events, refreshed %d analytics records in %s",
+			result.ReplaysArchived, result.ArchivesRecompressed, result.ArchivesConverted, result.RawEventsPruned, result.AnalyticsRefreshed, time.Since(started).Round(time.Millisecond))
 	}
 }
 
@@ -326,6 +326,7 @@ func runServe(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer runtimeService.ShutdownLive()
 
 	go compactReplays(ctx, store)
 
@@ -337,6 +338,7 @@ func runServe(ctx context.Context, args []string) error {
 
 	server := api.NewServer(store, staticDir, runtimeService)
 	server.StartUpdateChecker(ctx)
+	server.StartCardPreviewSync(ctx)
 	return server.Run(ctx, opts.addr)
 }
 

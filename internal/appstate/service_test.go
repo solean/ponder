@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/solean/ponder/internal/ai"
@@ -93,6 +94,36 @@ func TestNewServiceAutoStartsLiveByDefault(t *testing.T) {
 	if _, err := service.StopLive(); err != nil {
 		t.Fatalf("stop live: %v", err)
 	}
+}
+
+func TestStopLiveWaitsForLoopExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		loopDone := make(chan struct{})
+		service := &Service{liveRunning: true, liveCancel: cancel, liveDone: loopDone}
+		var status Status
+		var returned bool
+		go func() {
+			status, _ = service.StopLive()
+			returned = true
+		}()
+
+		<-ctx.Done()
+		time.Sleep(3 * time.Second) // Advance past the former two-second timeout.
+		synctest.Wait()
+		if !service.Status().LiveRunning {
+			t.Error("tracking reported stopped while the cancelled loop was still running")
+		}
+		if returned {
+			t.Error("StopLive returned before the loop exited")
+		}
+
+		close(loopDone)
+		synctest.Wait()
+		if !returned || status.LiveRunning {
+			t.Errorf("after the loop exited: StopLive returned=%t, live running=%t", returned, status.LiveRunning)
+		}
+	})
 }
 
 // Stopping live tracking cancels any parse in flight. That cancellation must
@@ -277,4 +308,61 @@ func TestStartLiveRestoresMatchContextAfterStop(t *testing.T) {
 	if plays != 2 || opponentCards != 2 || frames != 2 || correctContext != 2 {
 		t.Fatalf("after repeated stop/start: plays=%d opponent=%d frames=%d correct context=%d, want 2 each", plays, opponentCards, frames, correctContext)
 	}
+}
+
+func TestAutoStartLiveWaitsForMissingLog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		dbPath := filepath.Join(dir, "ponder.db")
+		database, err := db.Open(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer database.Close()
+		if err := db.Init(t.Context(), database); err != nil {
+			t.Fatal(err)
+		}
+
+		logDir := filepath.Join(dir, "arena")
+		logPath := filepath.Join(logDir, "Player.log")
+		parsed := make(chan struct{}, 1)
+		service, err := NewService(Options{
+			Store:               db.NewStore(database),
+			DBPath:              dbPath,
+			SupportDir:          dir,
+			DefaultLogPath:      logPath,
+			DefaultPrevLogPath:  filepath.Join(logDir, "Player-prev.log"),
+			DefaultPollInterval: time.Second,
+			LiveDataChanged:     func() { parsed <- struct{}{} },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer service.StopLive()
+		started, err := service.MaybeAutoStartLive()
+		if err != nil || !started {
+			t.Fatalf("auto-start with no log: started=%t, error=%v", started, err)
+		}
+
+		time.Sleep(3 * time.Second)
+		if status := service.Status(); !status.LiveRunning || status.ActiveLogPathExists || status.LastError != "" || status.LiveLastTickAt != "" {
+			t.Fatalf("while waiting: live=%t, log exists=%t, error=%q, last tick=%q",
+				status.LiveRunning, status.ActiveLogPathExists, status.LastError, status.LiveLastTickAt)
+		}
+		if err := os.Mkdir(logDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logPath, []byte("Arena log line\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-parsed:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("the log was not picked up by the file change check")
+		}
+		status := service.Status()
+		if status.LastLiveActivity == nil || status.LastLiveActivity.LinesRead != 1 || status.LastError != "" {
+			t.Fatalf("after the log appeared: activity=%+v, error=%q", status.LastLiveActivity, status.LastError)
+		}
+	})
 }

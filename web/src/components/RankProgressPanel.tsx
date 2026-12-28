@@ -3,12 +3,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { LoadingMessage } from "./LoadingMessage";
+import { QueryErrorState } from "./ErrorState";
 import { api } from "../lib/api";
+import { useQueryError } from "../lib/useQueryError";
 import { eventDisplayName, parseEventName } from "../lib/events";
 import { formatDateTime } from "../lib/format";
 import { rankBadgeUrl } from "../lib/rankBadgeAssets";
 import { useEventSets } from "../lib/useEventSets";
 import { RankSymbol } from "./RankSymbol";
+import { Select } from "./Select";
 import {
   buildGraphPoints,
   fillMissingRankClasses,
@@ -20,6 +24,7 @@ import {
   tierLabelAt,
   type Ladder,
   type RankProgressSeries,
+  seasonViewOptions,
   type SeasonView,
 } from "../lib/rankProgress";
 import { CHART_THEME_TOKENS } from "../lib/chartTheme";
@@ -98,10 +103,12 @@ export function RankProgressPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedLadder = searchParams.get("ladder");
   const requestedSeason = searchParams.get("season");
-  const { data, isLoading, error } = useQuery({
+  const rankQuery = useQuery({
     queryKey: ["rank-history"],
     queryFn: api.rankHistory,
   });
+  const { data, isLoading } = rankQuery;
+  const rankError = useQueryError(rankQuery);
   const ladder: Ladder =
     requestedLadder === "constructed" || requestedLadder === "limited"
       ? requestedLadder
@@ -413,23 +420,17 @@ export function RankProgressPanel() {
           </div>
           <label className="rank-season-select">
             <span>Season</span>
-            <select
+            <Select<SeasonView>
               value={seasonView}
-              onChange={(event) => updateSelection(ladder, event.target.value as SeasonView)}
-            >
-              <option value="all">All seasons</option>
-              <option value="current">
-                {currentSeasonOrdinal == null
-                  ? "Current season"
-                  : `Season ${currentSeasonOrdinal}`}
-              </option>
-              {hasPreviousSeason ? (
-                <option value="previous">Season {previousSeasonOrdinal}</option>
-              ) : null}
-            </select>
+              options={seasonViewOptions(currentSeasonOrdinal, hasPreviousSeason ? previousSeasonOrdinal : null)}
+              onChange={(view) => updateSelection(ladder, view)}
+            />
           </label>
-          <Link className="text-link" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
+          <Link className="btn btn--ghost" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
             Season details
+            <svg className="btn-chevron" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M4.5 2.5 8 6l-3.5 3.5" />
+            </svg>
           </Link>
         </div>
       </div>
@@ -466,9 +467,12 @@ export function RankProgressPanel() {
         role="region"
         aria-labelledby={headingId}
       >
-        {isLoading ? <p className="state">Loading ladder data…</p> : null}
-        {error ? <p className="state error">{(error as Error).message}</p> : null}
-        {!isLoading && !error && !readyState ? (
+        {rankError.error ? (
+          <QueryErrorState view={rankError} />
+        ) : isLoading ? (
+          <LoadingMessage>Loading ladder data…</LoadingMessage>
+        ) : null}
+        {!isLoading && !rankError.error && !readyState ? (
           <p className="state">{emptyStateMessage(seasonView)}</p>
         ) : null}
         {readyState && !hasChartableTrend ? (

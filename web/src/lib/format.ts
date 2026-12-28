@@ -21,6 +21,32 @@ export function formatDateTime(ts: string): string {
   return d.toLocaleString();
 }
 
+const mediumDateTimeFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** "Nov 4, 2026, 8:11 PM" in the viewer's locale. */
+export function formatMediumDateTime(ts: string): string {
+  if (!ts) return "-";
+  const d = parseTimestamp(ts);
+  if (!d) return ts;
+  return mediumDateTimeFormatter.format(d);
+}
+
+const shortDateTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** "Nov 13, 8:37 PM"; the year is added only when it is not the current one. */
+export function formatShortDateTime(ts: string): string {
+  if (!ts) return "-";
+  const d = parseTimestamp(ts);
+  if (!d) return ts;
+  if (d.getFullYear() !== new Date().getFullYear()) return mediumDateTimeFormatter.format(d);
+  return shortDateTimeFormatter.format(d);
+}
+
 export function formatCompactDateTime(ts: string): string {
   if (!ts) return "-";
   const d = parseTimestamp(ts);
@@ -104,7 +130,7 @@ export function winRateTone(rate: number | null | undefined): WinRateTone {
 
 /** Abbreviate a macOS home-directory prefix: /Users/name/… → ~/… */
 export function shortenHomePath(path: string): string {
-  return path.replace(/^\/Users\/[^/]+(?=\/)/, "~");
+  return path.replace(/^\/Users\/(?!Shared\/)[^/]+(?=\/)/, "~");
 }
 
 /** Human-readable byte count: 1536 → "1.5 KB". */

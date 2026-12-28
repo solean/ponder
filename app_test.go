@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/solean/ponder/internal/api"
+	"github.com/solean/ponder/internal/appstate"
+	"github.com/solean/ponder/internal/db"
 )
 
 func TestDesktopDatabasePath(t *testing.T) {
@@ -26,6 +32,95 @@ func TestDesktopDatabasePath(t *testing.T) {
 		t.Setenv(desktopDBEnvVar, "  "+explicit+"  ")
 		if got := desktopDatabasePath(supportDir); got != explicit {
 			t.Fatalf("desktopDatabasePath() = %q, want %q", got, explicit)
+		}
+	})
+}
+
+func TestOverlayWindowStepFor(t *testing.T) {
+	tests := []struct {
+		name                                 string
+		isLive, hidden, attached, windowTick bool
+		want                                 overlayWindowStep
+	}{
+		{name: "nothing live", attached: true, windowTick: true, want: overlayWindowDetach},
+		{name: "hidden on wake", isLive: true, hidden: true, attached: true, want: overlayWindowDetach},
+		{name: "attached wake skips window work", isLive: true, attached: true, want: overlayWindowKeep},
+		{name: "attached tick syncs", isLive: true, attached: true, windowTick: true, want: overlayWindowCheck},
+		{name: "detached wake attaches", isLive: true, want: overlayWindowCheck},
+		{name: "detached tick attaches", isLive: true, windowTick: true, want: overlayWindowCheck},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := overlayWindowStepFor(tt.isLive, tt.hidden, tt.attached, tt.windowTick); got != tt.want {
+				t.Fatalf("overlayWindowStepFor() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestShutdownWaitsForLiveLoopBeforeClosingDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		dbPath := filepath.Join(dir, "ponder.db")
+		database, err := db.Open(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer database.Close()
+		if err := db.Init(t.Context(), database); err != nil {
+			t.Fatal(err)
+		}
+		logPath := filepath.Join(dir, "Player.log")
+		if err := os.WriteFile(logPath, []byte("Arena log line\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		tickStarted := make(chan struct{})
+		finishTick := make(chan struct{})
+		service, err := appstate.NewService(appstate.Options{
+			Store:              db.NewStore(database),
+			DBPath:             dbPath,
+			SupportDir:         dir,
+			DefaultLogPath:     logPath,
+			DefaultPrevLogPath: filepath.Join(dir, "Player-prev.log"),
+			LiveDataChanged: func() {
+				close(tickStarted)
+				<-finishTick
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer service.ShutdownLive()
+		if _, err := service.StartLive(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-tickStarted:
+		case <-time.After(5 * time.Second):
+			close(finishTick)
+			t.Fatal("live tick did not start")
+		}
+
+		background, cancel := context.WithCancel(t.Context())
+		app := &App{database: database, runtimeService: service, cancel: cancel}
+		shutdownDone := make(chan struct{})
+		go func() {
+			app.shutdown()
+			close(shutdownDone)
+		}()
+		<-background.Done()
+		synctest.Wait()
+		if err := database.Ping(); err != nil {
+			t.Errorf("database closed before live loop exited: %v", err)
+		}
+		close(finishTick)
+		<-shutdownDone
+		if err := database.Ping(); err == nil {
+			t.Error("database is still open after shutdown")
+		}
+		if status, err := service.StartLive(); err == nil || status.LiveRunning {
+			t.Errorf("tracking could restart after shutdown: running=%t, error=%v", status.LiveRunning, err)
 		}
 	})
 }
@@ -79,5 +174,38 @@ func TestAPIMiddlewareAllowsNativeDevelopmentHealthRequest(t *testing.T) {
 	handler.ServeHTTP(response, req)
 	if response.Code != http.StatusOK {
 		t.Fatalf("native development health status=%d; body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestOverlayPointerFeed(t *testing.T) {
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) time.Time { return start.Add(d) }
+	over := overlayPointerScript(0.25, 0.5, true)
+	moved := overlayPointerScript(0.3, 0.5, true)
+
+	var feed overlayPointerFeed
+	steps := []struct {
+		name   string
+		script string
+		at     time.Duration
+		reset  bool
+		want   bool
+	}{
+		{name: "first position", script: over, want: true},
+		{name: "still cursor", script: over, at: 33 * time.Millisecond, want: false},
+		{name: "moved", script: moved, at: 66 * time.Millisecond, want: true},
+		{name: "still again", script: moved, at: 400 * time.Millisecond, want: false},
+		{name: "refresh after interval", script: moved, at: 566 * time.Millisecond, want: true},
+		{name: "reset forces a resend", script: moved, at: 600 * time.Millisecond, reset: true, want: true},
+		{name: "left the overlay", script: overlayPointerScript(1.5, 0.5, true), at: 633 * time.Millisecond, want: true},
+		{name: "unsupported matches off-overlay", script: overlayPointerScript(0, 0, false), at: 666 * time.Millisecond, want: false},
+	}
+	for _, step := range steps {
+		if step.reset {
+			feed.reset()
+		}
+		if got := feed.shouldSend(step.script, at(step.at)); got != step.want {
+			t.Fatalf("%s: shouldSend() = %v, want %v", step.name, got, step.want)
+		}
 	}
 }

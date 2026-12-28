@@ -155,7 +155,7 @@ test("appearance changes at once and is remembered", async ({ page }) => {
   await expect(root).toHaveAttribute("data-scheme", "ember");
   const appearance = section(page, "Appearance");
   const schemes = appearance.getByRole("radiogroup", { name: "Colour scheme" });
-  await expect(schemes.getByRole("radio")).toHaveText(["Magic", "Bamboo", "Steel", "Island", "Charcoal"]);
+  await expect(schemes.getByRole("radio")).toHaveText(["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris"]);
   await appearance.getByRole("radio", { name: "Light" }).click();
   await appearance.getByRole("radio", { name: "Bamboo" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
@@ -225,6 +225,23 @@ test.describe("your data", () => {
   });
 });
 
+for (const [name, dark, light] of [
+  ["Lotus", "#d3abff", "#7736ac"],
+  ["Verdigris", "#57e0cf", "#006c65"],
+]) {
+  test(`${name} persists and uses the matching palette in both modes`, async ({ page }) => {
+    const appearance = section(page, "Appearance");
+    const scheme = appearance.getByRole("radiogroup", { name: "Colour scheme" });
+    await scheme.getByRole("radio", { name, exact: true }).click();
+    await page.reload();
+    await expect(scheme.getByRole("radio", { name, exact: true })).toBeChecked();
+    const accent = () => page.locator("html").evaluate(root => getComputedStyle(root).getPropertyValue("--accent").trim());
+    await expect.poll(accent).toBe(dark);
+    await appearance.getByRole("radio", { name: "Light", exact: true }).click();
+    await expect.poll(accent).toBe(light);
+  });
+}
+
 test("the macOS icon picker offers only light and dark icons for each scheme", async ({ page }) => {
   // The browser server has no native Dock. Simulate that capability and its saved selection.
   let appIcon = "blue";
@@ -238,18 +255,18 @@ test("the macOS icon picker offers only light and dark icons for each scheme", a
   await page.reload();
   const picker = page.getByRole("radiogroup", { name: "App icon" });
   await expect(picker.getByText("Classic")).toHaveCount(0);
-  await expect(picker.getByRole("radio")).toHaveCount(10);
-  await expect(picker.locator("img")).toHaveCount(10);
+  await expect(picker.getByRole("radio")).toHaveCount(14);
+  await expect(picker.locator("img")).toHaveCount(14);
   await expect.poll(() => picker.locator("img").evaluateAll(images =>
     images.every(image => image instanceof HTMLImageElement && image.naturalWidth === 128))).toBe(true);
   for (const mode of ["Light", "Dark"]) {
-    for (const scheme of ["Magic", "Bamboo", "Steel", "Island", "Charcoal"]) {
+    for (const scheme of ["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris"]) {
       await expect(picker.getByRole("radio", { name: `${scheme} ${mode}` })).toBeVisible();
     }
   }
-  await picker.getByRole("radio", { name: "Magic Dark" }).click();
-  await expect.poll(() => appIcon).toBe("ember-dark");
+  await picker.getByRole("radio", { name: "Verdigris Dark" }).click();
+  await expect.poll(() => appIcon).toBe("verdigris-dark");
   await expect(page.getByText("All changes saved")).toBeVisible();
   await page.reload();
-  await expect(picker.getByRole("radio", { name: "Magic Dark" })).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Verdigris Dark" })).toBeChecked();
 });

@@ -5,7 +5,7 @@ export type ThemeMode = "dark" | "light";
 export type ModePreference = ThemeMode | "system";
 
 /** Palette identity applied on top of the mode. */
-export const COLOR_SCHEMES = ["ember", "bamboo", "steel", "white", "charcoal", "lotus", "verdigris"] as const;
+export const COLOR_SCHEMES = ["ember", "bamboo", "steel", "white", "charcoal", "lotus", "verdigris", "gilt", "solarized", "tokyo"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
 const DEFAULT_SCHEME: ColorScheme = "ember";
@@ -18,6 +18,9 @@ export const SCHEME_LABELS: Record<ColorScheme, string> = {
   charcoal: "Charcoal",
   lotus: "Lotus",
   verdigris: "Verdigris",
+  gilt: "Gilt",
+  solarized: "Solarized",
+  tokyo: "Tokyo",
 };
 
 export type ThemeContextValue = {
@@ -91,6 +94,9 @@ export const THEME_COLORS: Record<ColorScheme, Record<ThemeMode, string>> = {
   charcoal: { dark: "#191919", light: "#fcfcfb" },
   lotus: { dark: "#191423", light: "#f6f2fc" },
   verdigris: { dark: "#0c2023", light: "#f6f4ea" },
+  gilt: { dark: "#101923", light: "#f5ebd2" },
+  solarized: { dark: "#002b36", light: "#fdf6e3" },
+  tokyo: { dark: "#1a1b26", light: "#e1e2e7" },
 };
 
 export function applyTheme(mode: ThemeMode, scheme: ColorScheme) {

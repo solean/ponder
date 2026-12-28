@@ -6,6 +6,7 @@ import type { PonderServer } from "./support/server";
 import { logHeader, matchWon } from "./support/arenaLog";
 import { choose, combobox } from "./support/ui";
 
+const schemeNames = ["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris", "Gilt", "Solarized", "Tokyo"];
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const savedConfig = (server: PonderServer) =>
   JSON.parse(readFileSync(path.join(server.supportDir, "config.json"), "utf8")) as Record<string, unknown>;
@@ -155,7 +156,7 @@ test("appearance changes at once and is remembered", async ({ page }) => {
   await expect(root).toHaveAttribute("data-scheme", "ember");
   const appearance = section(page, "Appearance");
   const schemes = appearance.getByRole("radiogroup", { name: "Colour scheme" });
-  await expect(schemes.getByRole("radio")).toHaveText(["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris"]);
+  await expect(schemes.getByRole("radio")).toHaveText(schemeNames);
   await appearance.getByRole("radio", { name: "Light" }).click();
   await appearance.getByRole("radio", { name: "Bamboo" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
@@ -228,6 +229,9 @@ test.describe("your data", () => {
 for (const [name, dark, light] of [
   ["Lotus", "#d3abff", "#7736ac"],
   ["Verdigris", "#57e0cf", "#006c65"],
+  ["Gilt", "#f7cf72", "#825300"],
+  ["Solarized", "#5db7ee", "#11659b"],
+  ["Tokyo", "#7aa2f7", "#254ca9"],
 ]) {
   test(`${name} persists and uses the matching palette in both modes`, async ({ page }) => {
     const appearance = section(page, "Appearance");
@@ -255,12 +259,12 @@ test("the macOS icon picker offers only light and dark icons for each scheme", a
   await page.reload();
   const picker = page.getByRole("radiogroup", { name: "App icon" });
   await expect(picker.getByText("Classic")).toHaveCount(0);
-  await expect(picker.getByRole("radio")).toHaveCount(14);
-  await expect(picker.locator("img")).toHaveCount(14);
+  await expect(picker.getByRole("radio")).toHaveCount(schemeNames.length * 2);
+  await expect(picker.locator("img")).toHaveCount(schemeNames.length * 2);
   await expect.poll(() => picker.locator("img").evaluateAll(images =>
     images.every(image => image instanceof HTMLImageElement && image.naturalWidth === 128))).toBe(true);
   for (const mode of ["Light", "Dark"]) {
-    for (const scheme of ["Magic", "Bamboo", "Steel", "Island", "Charcoal", "Lotus", "Verdigris"]) {
+    for (const scheme of schemeNames) {
       await expect(picker.getByRole("radio", { name: `${scheme} ${mode}` })).toBeVisible();
     }
   }

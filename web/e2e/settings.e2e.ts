@@ -151,14 +151,15 @@ test.describe("AI", () => {
 });
 
 test("appearance changes at once and is remembered", async ({ page }) => {
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-scheme", "ember");
   const appearance = section(page, "Appearance");
   await appearance.getByRole("radio", { name: "Light" }).click();
-  await appearance.getByRole("radio", { name: "Ember" }).click();
-  const root = page.locator("html");
+  await appearance.getByRole("radio", { name: "Bamboo" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
-  await expect(root).toHaveAttribute("data-scheme", "ember");
+  await expect(root).toHaveAttribute("data-scheme", "bamboo");
   await page.reload();
-  await expect(root).toHaveAttribute("data-scheme", "ember");
+  await expect(root).toHaveAttribute("data-scheme", "bamboo");
   await appearance.getByRole("radio", { name: "System" }).click();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(root).toHaveAttribute("data-theme", "dark");

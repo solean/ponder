@@ -8,6 +8,8 @@ export type ModePreference = ThemeMode | "system";
 export const COLOR_SCHEMES = ["bamboo", "ember", "steel", "white", "charcoal"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
+const DEFAULT_SCHEME: ColorScheme = "ember";
+
 export const SCHEME_LABELS: Record<ColorScheme, string> = {
   bamboo: "Bamboo",
   ember: "Ember",
@@ -30,7 +32,7 @@ export const ThemeContext = createContext<ThemeContextValue>({
   mode: "dark",
   modePreference: "dark",
   setModePreference: () => {},
-  scheme: "bamboo",
+  scheme: DEFAULT_SCHEME,
   setScheme: () => {},
 });
 
@@ -59,7 +61,7 @@ export function readStoredModePreference(): ModePreference {
 }
 
 export function readStoredScheme(): ColorScheme {
-  if (typeof window === "undefined") return "bamboo";
+  if (typeof window === "undefined") return DEFAULT_SCHEME;
   try {
     const stored = window.localStorage.getItem(SCHEME_STORAGE_KEY);
     if (stored === "blue") return "white";
@@ -68,9 +70,9 @@ export function readStoredScheme(): ColorScheme {
     }
     const legacy = window.localStorage.getItem(MODE_STORAGE_KEY);
     if (legacy === "steel") return legacy;
-    return "bamboo";
+    return DEFAULT_SCHEME;
   } catch {
-    return "bamboo";
+    return DEFAULT_SCHEME;
   }
 }
 

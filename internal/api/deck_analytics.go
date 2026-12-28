@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -63,7 +62,7 @@ func (s *Server) ensureCardTypeLines(ctx context.Context, cardIDs []int64) {
 	}
 	if len(basicLandTypeLines) > 0 {
 		if err := s.store.UpsertCardTypeLines(ctx, basicLandTypeLines); err != nil {
-			log.Printf("basic land type cache upsert failed: %v", err)
+			logRequestError("basic land type cache upsert failed: %v", err)
 		}
 	}
 }

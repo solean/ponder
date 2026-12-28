@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -160,7 +159,7 @@ func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[i
 
 	resolved, err := s.store.LookupCardMetadata(ctx, cardIDs)
 	if err != nil {
-		log.Printf("card metadata lookup failed: %v", err)
+		logRequestError("card metadata lookup failed: %v", err)
 		resolved = map[int64]db.CardMetadata{}
 	}
 
@@ -177,7 +176,7 @@ func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[i
 	newlyResolved := make(map[int64]db.CardMetadata)
 	localMetadata, localErr := s.fetchCardMetadataFromMTGARaw(ctx, unresolved)
 	if localErr != nil {
-		log.Printf("local MTGA card metadata lookup failed: %v", localErr)
+		logRequestError("local MTGA card metadata lookup failed: %v", localErr)
 	}
 	for cardID, meta := range localMetadata {
 		resolved[cardID] = meta
@@ -210,7 +209,7 @@ func (s *Server) resolveCardMetadata(ctx context.Context, cardIDs []int64) map[i
 
 	if len(newlyResolved) > 0 {
 		if err := s.store.UpsertCardMetadata(ctx, newlyResolved); err != nil {
-			log.Printf("card metadata cache upsert failed: %v", err)
+			logRequestError("card metadata cache upsert failed: %v", err)
 		}
 	}
 	return resolved
@@ -547,7 +546,7 @@ func (s *Server) resolveOwnDeckColors(ctx context.Context, matchRows []db.Matchu
 	}
 	deckCardQuantitiesByMatch, err := s.store.ListMatchDeckCardQuantities(ctx, matchIDs)
 	if err != nil {
-		log.Printf("limited matchup deck color lookup failed: %v", err)
+		logRequestError("limited matchup deck color lookup failed: %v", err)
 		return map[int64]ownDeckColors{}
 	}
 

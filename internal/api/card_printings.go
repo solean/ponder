@@ -127,8 +127,7 @@ func (s *Server) handleCardPrintings(w http.ResponseWriter, r *http.Request, car
 	case errors.Is(err, errCardNotOnScryfall):
 		writeError(w, http.StatusNotFound, "Scryfall has no printings of this card")
 	case err != nil:
-		logScryfallError("scryfall printings lookup failed: %v", err)
-		writeError(w, http.StatusBadGateway, "Couldn’t reach Scryfall for printings and prices")
+		writeBadGateway(w, "Couldn’t reach Scryfall for printings and prices", err)
 	default:
 		writeJSON(w, http.StatusOK, out)
 	}
@@ -160,7 +159,9 @@ func (s *Server) resolveCardPrintings(ctx context.Context, cardID int64) (*model
 		s.cardPrintings = make(map[int64]*cardPrintingsEntry)
 	}
 	if err != nil {
-		if errors.Is(err, errCardNotOnScryfall) {
+		// A dropped request says nothing about Scryfall, so it must not delay
+		// the next one.
+		if errors.Is(err, errCardNotOnScryfall) || ctx.Err() != nil {
 			return nil, err
 		}
 		next := &cardPrintingsEntry{retryAt: now.Add(cardPrintingsRetryAfter)}

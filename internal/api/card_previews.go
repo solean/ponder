@@ -119,7 +119,7 @@ func (s *Server) resolveCardPreviews(ctx context.Context, requests []cardPreview
 	}
 	stored, err := s.store.LookupCardPreviews(ctx, ids)
 	if err != nil {
-		log.Printf("card preview lookup failed: %v", err)
+		logRequestError("card preview lookup failed: %v", err)
 		stored = map[int64]db.CardPreview{}
 	}
 
@@ -222,7 +222,7 @@ func (s *Server) resolveCardPreviews(ctx context.Context, requests []cardPreview
 		}
 		byName, err := s.store.LookupCardPreviewsByName(ctx, names)
 		if err != nil {
-			log.Printf("card preview name lookup failed: %v", err)
+			logRequestError("card preview name lookup failed: %v", err)
 		}
 		for _, i := range pending {
 			if p, ok := byName[db.NormalizeCardPreviewName(requests[i].Name)]; ok {
@@ -274,7 +274,7 @@ func (s *Server) resolveCardPreviews(ctx context.Context, requests []cardPreview
 			previews = append(previews, p)
 		}
 		if err := s.store.UpsertCardPreviews(ctx, previews); err != nil {
-			log.Printf("card preview cache upsert failed: %v", err)
+			logRequestError("card preview cache upsert failed: %v", err)
 		}
 	}
 	return out
@@ -842,7 +842,7 @@ func (s *Server) storedCardPreviews(ctx context.Context, cardIDs []int64) map[in
 	}
 	stored, err := s.store.LookupCardPreviews(ctx, cardIDs)
 	if err != nil {
-		log.Printf("stored card preview lookup failed: %v", err)
+		logRequestError("stored card preview lookup failed: %v", err)
 		return nil
 	}
 	return stored

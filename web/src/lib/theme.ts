@@ -5,17 +5,17 @@ export type ThemeMode = "dark" | "light";
 export type ModePreference = ThemeMode | "system";
 
 /** Palette identity applied on top of the mode. */
-export const COLOR_SCHEMES = ["bamboo", "ember", "steel", "white", "charcoal"] as const;
+export const COLOR_SCHEMES = ["ember", "bamboo", "steel", "white", "charcoal"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
 const DEFAULT_SCHEME: ColorScheme = "ember";
 
 export const SCHEME_LABELS: Record<ColorScheme, string> = {
+  ember: "Magic",
   bamboo: "Bamboo",
-  ember: "Ember",
-  steel: "Cold Steel",
-  white: "Ponder White",
-  charcoal: "Ponder Charcoal",
+  steel: "Steel",
+  white: "Island",
+  charcoal: "Charcoal",
 };
 
 export type ThemeContextValue = {

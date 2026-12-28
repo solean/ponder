@@ -154,6 +154,8 @@ test("appearance changes at once and is remembered", async ({ page }) => {
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-scheme", "ember");
   const appearance = section(page, "Appearance");
+  const schemes = appearance.getByRole("radiogroup", { name: "Colour scheme" });
+  await expect(schemes.getByRole("radio")).toHaveText(["Magic", "Bamboo", "Steel", "Island", "Charcoal"]);
   await appearance.getByRole("radio", { name: "Light" }).click();
   await appearance.getByRole("radio", { name: "Bamboo" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");

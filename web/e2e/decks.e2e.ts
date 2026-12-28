@@ -80,6 +80,26 @@ test.describe("deck detail", () => {
     }
   });
 
+  test("the curve view's card size slider resizes the cards and survives a reload", async ({ page }) => {
+    const slider = page.getByRole("slider", { name: "Card size" });
+    await expect(slider).toHaveCount(0);
+    await page.getByRole("group", { name: "Deck display mode" }).getByRole("button", { name: "Curve" }).click();
+    await expect(slider).toHaveValue("100");
+
+    const card = page
+      .getByRole("article", { name: "Mainboard arranged by mana value" })
+      .getByRole("link", { name: /Skyfire Dragon/ })
+      .first();
+    const width = async () => (await card.boundingBox())?.width ?? 0;
+    const initial = await width();
+    await slider.fill("150");
+    await expect.poll(width).toBeCloseTo(initial * 1.5, 0);
+
+    await page.reload();
+    await expect(slider).toHaveValue("150");
+    await expect.poll(width).toBeCloseTo(initial * 1.5, 0);
+  });
+
   test("an older version shows its own cards", async ({ page }) => {
     const panel = page.getByRole("tabpanel", { name: "Decklist" });
     await expect(panel.getByRole("link", { name: /Rubble Golem/ })).toHaveCount(0);

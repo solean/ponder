@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -116,7 +115,7 @@ func (s *Server) knownArenaAccounts(ctx context.Context) []model.ArenaAccount {
 	}
 	accounts, err := s.store.ListArenaAccounts(ctx)
 	if err != nil {
-		log.Printf("list arena accounts: %v", err)
+		logRequestError("list arena accounts: %v", err)
 		return cached
 	}
 	s.cacheArenaAccounts(accounts)

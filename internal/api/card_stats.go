@@ -144,8 +144,8 @@ func (s *Server) handleCardStats(w http.ResponseWriter, r *http.Request) {
 
 	snapshot, stale, err := s.resolveCardStats(r.Context(), expansion, eventType, userGroup)
 	if err != nil {
-		log.Printf("17Lands card stats %s %s %q: %v", expansion, eventType, userGroup, err)
-		writeError(w, http.StatusBadGateway, "17Lands card ratings are unavailable right now")
+		writeBadGateway(w, "17Lands card ratings are unavailable right now",
+			fmt.Errorf("%s %s %q: %w", expansion, eventType, userGroup, err))
 		return
 	}
 
@@ -210,6 +210,11 @@ func (s *Server) resolveCardStats(ctx context.Context, expansion, eventType, use
 
 	cards, err := s.fetchSeventeenLandsCardStats(ctx, expansion, eventType, userGroup)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The page dropped the request; 17Lands did not fail, so the next
+			// request asks it again right away.
+			return nil, false, err
+		}
 		entry.retryAt = time.Now().Add(cardStatsRetryDelay)
 		if entry.snapshot != nil {
 			log.Printf("refresh 17Lands card stats %s %s %q, serving cached copy: %v", expansion, eventType, userGroup, err)

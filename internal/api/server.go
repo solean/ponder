@@ -114,6 +114,17 @@ func logScryfallError(format string, err error) {
 	if err == nil || errors.Is(err, errScryfallCooldown) {
 		return
 	}
+	logRequestError(format, err)
+}
+
+// logRequestError logs a failure met while answering a request, unless the
+// page went away or dropped the request: the overlay reloads whenever it
+// attaches to Arena, and nothing failed when that cancels its requests.
+// Timeouts are context.DeadlineExceeded, so they are still logged.
+func logRequestError(format string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	log.Printf(format, err)
 }
 
@@ -300,10 +311,17 @@ func writeError(w http.ResponseWriter, status int, message string) {
 // The underlying error can carry SQL and file details, so it only goes to the
 // log.
 func writeInternalError(w http.ResponseWriter, action string, err error) {
-	log.Printf("http 500: %s: %v", action, err)
+	logRequestError("http 500: %v", fmt.Errorf("%s: %w", action, err))
 	writeJSON(w, http.StatusInternalServerError, map[string]any{
 		"error": internalErrorMessage(action),
 	})
+}
+
+// writeBadGateway reports that an outside service could not answer. As with
+// writeInternalError, users see message and err only goes to the log.
+func writeBadGateway(w http.ResponseWriter, message string, err error) {
+	logRequestError("http 502: %v", fmt.Errorf("%s: %w", message, err))
+	writeJSON(w, http.StatusBadGateway, map[string]any{"error": message})
 }
 
 func internalErrorMessage(action string) string {
@@ -1077,7 +1095,7 @@ func (s *Server) resolveCardNames(ctx context.Context, cardIDs []int64) map[int6
 
 	resolvedNames, err := s.store.LookupCardNames(ctx, cardIDs)
 	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
+		logRequestError("card name lookup failed: %v", err)
 		resolvedNames = map[int64]string{}
 	}
 
@@ -1360,7 +1378,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 	now := time.Now()
 	recentMisses, err := s.store.RecentCardNameMisses(ctx, cardIDs, now.Add(-cardNameMissRetryInterval))
 	if err != nil {
-		log.Printf("card name miss lookup failed: %v", err)
+		logRequestError("card name miss lookup failed: %v", err)
 	}
 	pending := make([]int64, 0, len(cardIDs))
 	for _, cardID := range cardIDs {
@@ -1378,7 +1396,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 
 	localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, pending)
 	if localErr != nil {
-		log.Printf("local MTGA card lookup failed: %v", localErr)
+		logRequestError("local MTGA card lookup failed: %v", localErr)
 		sourcesAnswered = false
 	}
 	for cardID, name := range localNames {
@@ -1406,7 +1424,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 
 	if len(found) > 0 {
 		if err := s.store.UpsertCardNames(ctx, found); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
+			logRequestError("card name cache upsert failed: %v", err)
 		}
 	}
 
@@ -1418,7 +1436,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 			}
 		}
 		if err := s.store.RecordCardNameMisses(ctx, misses, now); err != nil {
-			log.Printf("card name miss record failed: %v", err)
+			logRequestError("card name miss record failed: %v", err)
 		}
 	}
 

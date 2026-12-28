@@ -1,3 +1,5 @@
+import type { ColorScheme, ThemeMode } from "./theme";
+
 export type LiveDeckCard = DeckCard & {
   remaining?: number;
 };
@@ -976,7 +978,7 @@ export type DraftPickCard = {
   cardName?: string;
 };
 
-export type AppIconAppearance = "white" | "blue" | "charcoal";
+export type AppIconAppearance = "white" | "blue" | "charcoal" | `${ColorScheme}-${ThemeMode}`;
 
 export type RuntimeConfig = {
   appIcon: AppIconAppearance;

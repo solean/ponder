@@ -399,7 +399,7 @@ func (s Status) RevealablePaths() []string {
 
 // ErrInvalidAppIcon means UpdateConfig was asked for an app icon that doesn't
 // exist. It's the caller's mistake, so the API reports it as a bad request.
-var ErrInvalidAppIcon = errors.New("app icon must be white, blue, or charcoal")
+var ErrInvalidAppIcon = errors.New("unknown app icon")
 
 func (s *Service) UpdateConfig(next Config) (Status, error) {
 	s.updateMu.Lock()
@@ -810,7 +810,14 @@ func normalizeConfig(cfg Config, poll time.Duration) Config {
 }
 
 func validAppIcon(value string) bool {
-	return value == "white" || value == "blue" || value == "charcoal"
+	switch value {
+	case "white", "blue", "charcoal",
+		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
+		"steel-light", "steel-dark", "white-light", "white-dark",
+		"charcoal-light", "charcoal-dark":
+		return true
+	}
+	return false
 }
 
 func trackingConfigChanged(a, b Config) bool {

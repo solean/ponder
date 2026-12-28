@@ -13,9 +13,9 @@ const DEFAULT_SCHEME: ColorScheme = "ember";
 export const SCHEME_LABELS: Record<ColorScheme, string> = {
   ember: "Magic",
   bamboo: "Bamboo",
-  steel: "Cold Steel",
-  white: "Ponder White",
-  charcoal: "Ponder Charcoal",
+  steel: "Steel",
+  white: "Island",
+  charcoal: "Charcoal",
 };
 
 export type ThemeContextValue = {

@@ -52,6 +52,16 @@ test.describe("during a match", () => {
     await expect(page.getByRole("region", { name: "Lands" })).toContainText("Mountain");
   });
 
+  test("the overlay shows next-draw odds until they are turned off in Settings", async ({ page, context }) => {
+    await page.goto("/overlay");
+    const hound = page.getByRole("complementary", { name: "Cinder Aggro" }).getByRole("listitem").filter({ hasText: "Cinder Hound" });
+    await expect(hound.getByLabel(/^3 of 4 copies left, [\d.]+% chance of drawing next$/)).toBeVisible();
+    const settings = await context.newPage();
+    await settings.goto("/settings");
+    await settings.getByRole("switch", { name: "Next-draw odds" }).click();
+    await expect(hound.getByLabel("3 of 4 copies left", { exact: true })).toBeVisible();
+  });
+
   test("panels turned off in Settings leave the overlay", async ({ page, context }) => {
     await page.goto("/overlay");
     const opponent = page.getByRole("complementary", { name: "Wintergreen" });

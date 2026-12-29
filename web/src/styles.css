@@ -14006,6 +14006,23 @@ html.overlay-document .card-preview-popover {
   white-space: nowrap;
 }
 
+.overlay-draw-odds {
+  display: block;
+  text-align: right;
+  font-size: var(--text-2xs);
+  line-height: 1;
+  color: #b8c3cd;
+}
+
+/* Two lines in the count column, without making the rows any taller. */
+.overlay-card-list.has-draw-odds li {
+  padding-block: 0.15rem;
+}
+
+.overlay-card-list.has-draw-odds .overlay-card-count {
+  line-height: 1;
+}
+
 .overlay-card-count strong {
   color: #fff;
   font-size: var(--overlay-card-font-size, 0.75rem);
@@ -14133,6 +14150,22 @@ html.overlay-document .card-preview-popover {
 .overlay-card-list.is-fitted .card-preview-trigger,
 .overlay-card-list.is-fitted .overlay-card-count strong {
   font-size: var(--overlay-fit-font-size);
+}
+
+/* Shortened rows have no second line, so the odds take the deck quantity's place. */
+.overlay-card-list.is-fitted.has-draw-odds li {
+  grid-template-columns: 0.2rem minmax(0, 1fr) auto 3.4rem;
+  padding-block: 0;
+}
+
+.overlay-card-list.is-fitted .overlay-draw-odds {
+  display: inline-block;
+  min-width: 5ch;
+  margin-left: 0.3rem;
+}
+
+.overlay-card-list.is-fitted.has-draw-odds .overlay-card-quantity {
+  display: none;
 }
 
 /* A wrapped cost would spill into the rows above and below. */

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -25,6 +25,11 @@ import { useQueryError } from "../lib/useQueryError";
 import { useFeatures } from "../lib/useFeatures";
 import { formatArenaDeck } from "../lib/arenaDeck";
 import { copyTextToClipboard } from "../lib/clipboard";
+import {
+  CURVE_CARD_SCALE,
+  readCurveCardScale,
+  storeCurveCardScale,
+} from "../lib/curveCardScale";
 import { deckVersionChangeTotals, deckVersionChanges, type DeckVersionChange } from "../lib/deckVersionChanges";
 import { limitedMatchupKey } from "../lib/events";
 import { formatDateTime, formatDuration, formatGameFormat } from "../lib/format";
@@ -1152,6 +1157,8 @@ export function DeckDetailPage() {
   const activeSection: DeckSection = isRequestedSectionValid ? (requestedSection as DeckSection) : "decklist";
   const deckDisplayMode = parseDeckDisplayMode(searchParams.get("view"));
   const sectionTabBaseId = useId();
+  const curveCardScaleId = useId();
+  const [curveCardScale, setCurveCardScale] = useState(readCurveCardScale);
   const [arenaCopyStatus, setArenaCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
 
   const pageQuery = useQuery({
@@ -1663,6 +1670,26 @@ export function DeckDetailPage() {
                 <RaritySummaryGroup label="Main" cards={enrichedMainboardCards} />
                 <RaritySummaryGroup label="Side" cards={enrichedSideboardCards} />
               </div>
+              {deckDisplayMode === "curve" ? (
+                <div className="deck-curve-size">
+                  <label htmlFor={curveCardScaleId}>Card size</label>
+                  <input
+                    id={curveCardScaleId}
+                    type="range"
+                    min={CURVE_CARD_SCALE.min}
+                    max={CURVE_CARD_SCALE.max}
+                    step={CURVE_CARD_SCALE.step}
+                    value={curveCardScale}
+                    aria-valuetext={`${curveCardScale}%`}
+                    onChange={(event) => {
+                      const next = Number(event.target.value);
+                      setCurveCardScale(next);
+                      storeCurveCardScale(next);
+                    }}
+                  />
+                  <span className="deck-curve-size-value" aria-hidden="true">{curveCardScale}%</span>
+                </div>
+              ) : null}
             </div>
             <div className="deck-list-toolbar-group deck-list-toolbar-group--end">
               {selectedVersion ? (
@@ -1702,7 +1729,10 @@ export function DeckDetailPage() {
           </div>
           <DeckVersionChanges version={selectedVersion} previousVersion={previousVersion} />
 
-        <div className="stack-md">
+        <div
+          className="stack-md"
+          style={{ "--deck-curve-card-scale": curveCardScale / 100 } as CSSProperties}
+        >
           {deckDisplayMode === "curve" ? (
             isMainboardMetadataLoading ? (
               <DeckCurveSkeleton title="Mainboard" />

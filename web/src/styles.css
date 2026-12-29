@@ -2525,6 +2525,27 @@ h1 {
   gap: 0.4rem;
 }
 
+.deck-curve-size {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muted-strong);
+  font-size: var(--text-sm);
+}
+
+.deck-curve-size input[type="range"] {
+  width: 8rem;
+  min-width: 0;
+  min-height: var(--control-h-sm);
+  accent-color: var(--accent);
+}
+
+.deck-curve-size-value {
+  min-width: 2.5rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .deck-view-toggle .tab svg,
 .deck-arena-export-button svg {
   flex: none;
@@ -7247,9 +7268,12 @@ button.match-replay-zonechip.is-button {
 }
 
 .deck-curve-grid {
-  --deck-curve-card-width: clamp(132px, 11vw, 176px);
+  /* Breakpoints set the base sizes; the card size slider sets the scale. */
+  --deck-curve-base-width: clamp(132px, 11vw, 176px);
+  --deck-curve-base-peek: clamp(1.4rem, 1.55vw, 1.8rem);
+  --deck-curve-card-width: calc(var(--deck-curve-base-width) * var(--deck-curve-card-scale, 1));
   --deck-curve-card-height: calc(var(--deck-curve-card-width) * 88 / 63);
-  --deck-curve-card-peek: clamp(1.4rem, 1.55vw, 1.8rem);
+  --deck-curve-card-peek: calc(var(--deck-curve-base-peek) * var(--deck-curve-card-scale, 1));
   display: flex;
   justify-content: flex-start;
   align-items: flex-start;
@@ -7312,7 +7336,7 @@ button.match-replay-zonechip.is-button {
   width: var(--deck-curve-card-width);
   height: var(--deck-curve-card-height);
   aspect-ratio: 63 / 88;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--deck-curve-card-scale, 1));
   overflow: hidden;
   text-decoration: none;
   background: linear-gradient(
@@ -7365,6 +7389,16 @@ button.match-replay-zonechip.is-button {
   letter-spacing: var(--track-sm);
   text-align: center;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.26);
+}
+
+/* Shrinks with the card so the next one in the stack doesn't cover the count. */
+.deck-curve-card .deck-curve-card-qty {
+  --qty-scale: min(1, var(--deck-curve-card-scale, 1));
+  top: calc(0.1rem * var(--qty-scale));
+  right: calc(0.45rem * var(--qty-scale));
+  min-width: calc(2.25rem * var(--qty-scale));
+  padding: calc(0.18rem * var(--qty-scale)) calc(0.44rem * var(--qty-scale));
+  font-size: max(var(--text-2xs), calc(var(--text-sm) * var(--qty-scale)));
 }
 
 .deck-curve-card-preview {
@@ -9614,8 +9648,8 @@ button.match-replay-zonechip.is-button {
   }
 
   .deck-curve-grid {
-    --deck-curve-card-width: 140px;
-    --deck-curve-card-peek: 1.75rem;
+    --deck-curve-base-width: 140px;
+    --deck-curve-base-peek: 1.75rem;
   }
 }
 
@@ -9883,8 +9917,8 @@ button.match-replay-zonechip.is-button {
   }
 
   .deck-curve-grid {
-    --deck-curve-card-width: 128px;
-    --deck-curve-card-peek: 1.6rem;
+    --deck-curve-base-width: 128px;
+    --deck-curve-base-peek: 1.6rem;
   }
 
   .deck-visual-groups {
@@ -10013,8 +10047,8 @@ button.match-replay-zonechip.is-button {
   }
 
   .deck-curve-grid {
-    --deck-curve-card-width: 114px;
-    --deck-curve-card-peek: 1.45rem;
+    --deck-curve-base-width: 114px;
+    --deck-curve-base-peek: 1.45rem;
   }
 }
 

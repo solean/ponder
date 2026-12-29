@@ -15,7 +15,7 @@
 // overlay is hidden, so a second click undoes the first.
 static const CGFloat ponderButtonSize = 32;
 static const CGFloat ponderButtonLeft = 9;
-static const CGFloat ponderButtonTop = 11;
+static const CGFloat ponderButtonTop = 17;
 // Arena's top navigation on the draft screen; .overlay-panel-draft in
 // styles.css starts at the same height.
 static const CGFloat ponderDraftTop = 0.0675;
@@ -209,9 +209,11 @@ static NSPanel *ponderMakePanel(NSView *content) {
     NSRect bounds = self.bounds;
     BOOL lit = self.hovered || self.highlighted;
     NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
-                                                        xRadius:6
-                                                        yRadius:6];
-    [ponderColor(lit ? 0x3a3c40 : 0x202226, 1) setFill];
+                                                        xRadius:8
+                                                        yRadius:8];
+    const int accent = ponderButtonDraft ? 0xc2b0ff : 0xffb078;
+    const int tint = ponderButtonDraft ? 0x343042 : 0x402e25;
+    [ponderColor(lit ? 0x45454c : self.overlayHidden ? 0x202226 : tint, 1) setFill];
     [box fill];
     [ponderColor(0xffffff, 0.16) setStroke];
     [box stroke];
@@ -228,15 +230,20 @@ static NSPanel *ponderMakePanel(NSView *content) {
         }
         return;
     }
-    NSBezierPath *chevron = [NSBezierPath bezierPath];
-    [chevron moveToPoint:NSMakePoint(x + 2, y - 5)];
-    [chevron lineToPoint:NSMakePoint(x - 3, y)];
-    [chevron lineToPoint:NSMakePoint(x + 2, y + 5)];
-    chevron.lineWidth = 1.6;
-    chevron.lineCapStyle = NSLineCapStyleRound;
-    chevron.lineJoinStyle = NSLineJoinStyleRound;
-    [ponderColor(lit ? 0xffffff : 0xe6eaf0, 1) setStroke];
-    [chevron stroke];
+    // The visible overlay uses the same eye as the Focus panel headers.
+    NSBezierPath *eye = [NSBezierPath bezierPath];
+    [eye moveToPoint:NSMakePoint(x - 8, y)];
+    [eye curveToPoint:NSMakePoint(x + 8, y)
+        controlPoint1:NSMakePoint(x - 4, y - 8)
+        controlPoint2:NSMakePoint(x + 4, y - 8)];
+    [eye curveToPoint:NSMakePoint(x - 8, y)
+        controlPoint1:NSMakePoint(x + 4, y + 8)
+        controlPoint2:NSMakePoint(x - 4, y + 8)];
+    [eye closePath];
+    [eye appendBezierPathWithOvalInRect:NSMakeRect(x - 2.5, y - 2.5, 5, 5)];
+    eye.lineWidth = 1.5;
+    [ponderColor(lit ? 0xffffff : accent, 1) setStroke];
+    [eye stroke];
 }
 
 @end
@@ -281,7 +288,10 @@ void ponderOverlayButtonConfigure(bool overlayHidden, bool draft, NSString *shor
         // only where its pixels are opaque enough. Once set, all of it does.
         ponderButtonPanel.ignoresMouseEvents = NO;
     }
-    ponderButtonDraft = draft;
+    if (ponderButtonDraft != draft) {
+        ponderButtonDraft = draft;
+        ponderButton().needsDisplay = YES;
+    }
     ponderButton().shortcut = shortcut;
     ponderOverlayButtonSetOverlayHidden(overlayHidden);
 }

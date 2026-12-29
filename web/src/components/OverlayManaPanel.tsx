@@ -16,7 +16,7 @@ export function OverlayManaPanel({ mana }: { mana?: LiveMana }) {
       </div>
       <div className="overlay-mana-colors" aria-label="Available mana by color">
         {COLORS.map((color) => (
-          <span key={color} aria-label={`${COLOR_NAMES[color]}: ${mana ? mana.byColor[color] ?? 0 : "unknown"}`}>
+          <span key={color} className={mana && !mana.byColor[color] ? "is-zero" : undefined} aria-label={`${COLOR_NAMES[color]}: ${mana ? mana.byColor[color] ?? 0 : "unknown"}`}>
             <ManaSymbol token={color} /><strong>{mana ? mana.byColor[color] ?? 0 : "—"}</strong>
           </span>
         ))}

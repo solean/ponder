@@ -4,12 +4,12 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { OverlaySaveQueue } from "../lib/overlaySaveQueue";
 import { api } from "../lib/api";
-import { DEFAULT_OVERLAY_SETTINGS, overlayPanelWidth, overlayShortcutLabel, type OverlaySettings } from "../lib/overlaySettings";
+import { DEFAULT_OVERLAY_SETTINGS, overlayStyle, overlayShortcutLabel, type OverlaySettings } from "../lib/overlaySettings";
 import { ErrorState, QueryErrorState, rejectionReason } from "./ErrorState";
 import { useQueryError } from "../lib/useQueryError";
-import { CardPreviewName } from "./CardPreviewName";
+import { OverlayCard, OverlayCopies, OverlayEye, OverlayMenuLabel } from "./OverlayCard";
 import { Select } from "./Select";
-import { ManaSymbol } from "./ManaSymbol";
+import { fetchCardPreview } from "../lib/cardPreviews";
 import { SettingRow, ToggleRow } from "./SettingRow";
 import "./OverlaySettingsPanel.css";
 
@@ -81,7 +81,6 @@ export function OverlaySettingsPanel({ id, onStatusChange }: { id?: string; onSt
   const shortcut = shortcutDraft ?? settings.shortcut;
   const savedSettings = persisted.current ?? query.data;
   const unsaved = Boolean(savedSettings && JSON.stringify({ ...settings, shortcut: savedSettings.shortcut }) !== JSON.stringify(savedSettings));
-  const previewStyle = { "--sample-opacity": settings.opacity, "--sample-width": `${overlayPanelWidth(settings.panelSize)}rem`, "--sample-font-size": `${{ compact: .6875, default: .75, large: .875 }[settings.panelSize]}rem`, "--sample-row-height": `${{ compact: 1.75, default: 2, large: 2.3 }[settings.panelSize]}rem` } as CSSProperties;
 
   const patch = (values: Partial<OverlaySettings>) => {
     const next = { ...(latest.current ?? settings), ...values };
@@ -189,11 +188,11 @@ export function OverlaySettingsPanel({ id, onStatusChange }: { id?: string; onSt
                 <ShortcutField value={shortcut} disabled={status === "saving"} onChange={saveShortcut} />
               </SettingRow>
             </div>
-            <div className="overlay-settings-preview" style={previewStyle}>
+            <div className="overlay-settings-preview" style={overlayStyle(settings) as CSSProperties}>
               <span className="settings-group-label">Live preview</span>
               <div className="overlay-settings-samples">
-                {settings.showDeck ? <SamplePanel title="Your deck" opponent={false} previews={settings.cardPreviews} delay={settings.hoverDelayMs} /> : null}
-                {settings.showOpponent ? <SamplePanel title="Opponent cards" opponent previews={settings.cardPreviews} delay={settings.hoverDelayMs} /> : null}
+                {settings.showDeck ? <SamplePanel opponent={false} previews={settings.cardPreviews} delay={settings.hoverDelayMs} /> : null}
+                {settings.showOpponent ? <SamplePanel opponent previews={settings.cardPreviews} delay={settings.hoverDelayMs} /> : null}
                 {settings.showMana && <OverlayManaPanel mana={{ landsKnown: true, lands: 5, available: 4, byColor: { U: 3, B: 2 }, floating: 0, poolKnown: true, unresolved: 0 }} />}
                 {!settings.showDeck && !settings.showOpponent && !settings.showMana ? <p className="settings-row-help">All match panels are hidden.</p> : null}
               </div>
@@ -242,19 +241,44 @@ function ShortcutField({ value, disabled, onChange }: { value: string; disabled?
   );
 }
 
-function SamplePanel({ title, opponent, previews, delay }: { title: string; opponent: boolean; previews: boolean; delay: number }) {
-  return <div className="overlay-settings-sample">
-    <strong>{title}</strong>
-    <small>{opponent ? "3 cards seen" : "Library · 53 cards"}</small>
-    <SampleCard name={opponent ? "Lightning Strike" : "Llanowar Elves"} quantity={4} mana={opponent ? ["1", "R"] : ["G"]} previews={previews} delay={delay} />
-    <SampleCard name={opponent ? "Monastery Swiftspear" : "Elvish Archdruid"} quantity={3} mana={opponent ? ["R"] : ["1", "G", "G"]} previews={previews} delay={delay} />
-    {!opponent ? <div className="overlay-settings-sample-menus"><span>Lands <span>›</span></span><span>Sideboard <span>›</span></span></div> : null}
-  </div>;
+function SamplePanel({ opponent, previews, delay }: { opponent: boolean; previews: boolean; delay: number }) {
+  return (
+    <div className={`overlay-panel ${opponent ? "overlay-panel-opponent" : "overlay-panel-deck"}`}>
+      <div className="overlay-panel-head">
+        <OverlayEye />
+        <div className="overlay-panel-heading">
+          <p className="overlay-eyebrow">{opponent ? "Opponent · Revealed" : "Your library · Game 1"}</p>
+          <strong>{opponent ? "Wintergreen" : "Mono-Green Elves"}</strong>
+        </div>
+        <div className="overlay-total">
+          <strong>{opponent ? 3 : 53}</strong>
+          <span>{opponent ? "seen" : "left"}</span>
+        </div>
+      </div>
+      <ul className="overlay-card-list">
+        <SampleCard name={opponent ? "Monastery Swiftspear" : "Llanowar Elves"} count={opponent ? 2 : 4}
+          cost={opponent ? "{R}" : "{G}"} opponent={opponent} previews={previews} delay={delay} />
+        <SampleCard name={opponent ? "Lightning Strike" : "Elvish Archdruid"} count={opponent ? 1 : 3}
+          cost={opponent ? "{1}{R}" : "{1}{G}{G}"} opponent={opponent} previews={previews} delay={delay} />
+      </ul>
+      {!opponent && (
+        <div className="overlay-menus">
+          <div className="overlay-submenu overlay-settings-sample-menu"><OverlayMenuLabel title="Lands" total={20} remaining={17} /></div>
+          <div className="overlay-submenu overlay-settings-sample-menu"><OverlayMenuLabel title="Sideboard" total={15} /></div>
+        </div>
+      )}
+    </div>
+  );
 }
 
-function SampleCard({ name, quantity, mana, previews, delay }: {
-  name: string; quantity: number; mana: string[]; previews: boolean; delay: number;
+function SampleCard({ name, count, cost, opponent, previews, delay }: {
+  name: string; count: number; cost: string; opponent: boolean; previews: boolean; delay: number;
 }) {
+  const preview = useQuery({
+    queryKey: ["card-preview", 0, name],
+    queryFn: () => fetchCardPreview(0, name),
+    staleTime: 1000 * 60 * 60 * 24,
+  });
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [ready, setReady] = useState(false);
@@ -267,13 +291,14 @@ function SampleCard({ name, quantity, mana, previews, delay }: {
   }, [previews, active, delay]);
 
   return (
-    <div className="overlay-settings-sample-card" tabIndex={previews ? 0 : undefined}
+    <li tabIndex={previews ? 0 : undefined}
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
-      <span>{quantity}</span>
-      <CardPreviewName cardId={0} cardName={name} label={<span>{name}</span>}
-        passiveHover={previews && active && ready} />
-      <span className="overlay-settings-mana">{mana.map((token, index) => <ManaSymbol key={index} token={token} />)}</span>
-    </div>
+      <OverlayCard card={{ cardId: 0, cardName: name }} preview={preview.data} cost={cost} hovered={previews && active && ready}>
+        {opponent
+          ? <span className="overlay-card-count"><strong>{count}</strong></span>
+          : <OverlayCopies quantity={4} remaining={count} />}
+      </OverlayCard>
+    </li>
   );
 }

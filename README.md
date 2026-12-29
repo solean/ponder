@@ -93,7 +93,9 @@ Tracking**.
 During a live match, Ponder shows two panels flush with the top edges of
 Arena's window. Your side lists the cards left in your library, and the
 opponent's side lists the cards they've revealed. Both are sorted by mana
-value, with lands last. Hover any row to see the card.
+value, with lands last. The orange marks beside each card show how many copies
+are left. Larger stacks show the remaining and starting counts as a fraction.
+Hover **Lands** or **Sideboard** to open that list, or hover a row to see the card.
 
 A compact strip beneath your battlefield lands shows lands you control, estimated available
 mana, floating mana, and available mana by color. It counts untapped lands and

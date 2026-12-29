@@ -30,6 +30,8 @@
   border: 1px solid var(--muted);
   border-radius: 999px;
   background: transparent;
+  /* The checked knob's transform stacks it above the input; let clicks through. */
+  pointer-events: none;
   transition:
     background-color 120ms ease,
     border-color 120ms ease;

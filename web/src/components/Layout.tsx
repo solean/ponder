@@ -38,11 +38,14 @@ const tabs = [
 // Temporary kill switch while investigating frontend jank from the fixed WebGL background.
 const ENABLE_BACKGROUND_ANIMATION = false;
 
-/* Matches is locked to the window's height; Drafts fills it but can outgrow it. */
-const SHELL_LAYOUT_CLASS: Record<string, string> = {
-  "/matches": " is-viewport-page",
-  "/drafts": " is-fill-page",
-};
+/* Matches is locked to the window's height; Drafts and a deck's Matches tab
+   fill it but can outgrow it. */
+function shellLayoutClass(pathname: string, search: string): string {
+  if (pathname === "/matches") return " is-viewport-page";
+  if (pathname === "/drafts") return " is-fill-page";
+  if (pathname.startsWith("/decks/") && new URLSearchParams(search).get("tab") === "matches") return " is-fill-page";
+  return "";
+}
 
 export function Layout() {
   useArenaAccountRefresh();
@@ -134,7 +137,7 @@ export function Layout() {
             </div>
           </header>
           <div ref={scrollRef} className="app-scroll">
-            <div className={`app-shell${SHELL_LAYOUT_CLASS[location.pathname] ?? ""}`}>
+            <div className={`app-shell${shellLayoutClass(location.pathname, location.search)}`}>
               <main id="main-content" className="content">
                 <div className="page-context-bar">
                   <Breadcrumbs />

@@ -148,14 +148,72 @@ test.describe("deck detail", () => {
     await expect(panel.getByRole("link", { name: /^Cinder Hound/ })).toHaveCount(0);
   });
 
-  test("the Matches tab lists this deck's matches and opens them", async ({ page }) => {
+  test("the Matches tab lists this deck's matches, and a row opens its match", async ({ page }) => {
     const panel = await openTab(page, "Matches");
     await expect(panel.getByText("6 matches")).toBeVisible();
-    expect(await columnTexts(panel.getByRole("table"), 2)).toEqual([
+    const opponent = (await panel.getByRole("columnheader").allInnerTexts()).findIndex((text) => /^opponent$/i.test(text));
+    expect(await columnTexts(panel.getByRole("table"), opponent)).toEqual([
       "Larkspur", "Moonbright", "Copperfield", "Bramblewick", "Quillfeather", "Riverstone",
     ]);
-    await panel.getByRole("row", { name: /Copperfield/ }).getByRole("link", { name: "View" }).click();
+    await expect(panel.getByRole("columnheader", { name: "Deck" })).toHaveCount(0);
+
+    await panel.getByText("Copperfield").click();
     await expect(page).toHaveURL("/matches/11");
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Cinder Aggro" })).toBeVisible();
+    await page.goBack();
+    await panel.getByRole("link", { name: /Moonbright/ }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "vs Moonbright" })).toBeVisible();
+  });
+
+  test("matches can be saved and tagged from the Matches tab", async ({ page }) => {
+    const panel = await openTab(page, "Matches");
+    const row = panel.getByRole("link", { name: /Copperfield/ });
+    await row.getByRole("button", { name: "Save match" }).click();
+    await expect(row.getByRole("button", { name: "Unsave match" })).toBeVisible();
+    await row.getByRole("button", { name: "Add tags" }).click();
+    const editor = page.getByRole("dialog", { name: "Match tags" });
+    await editor.getByRole("combobox").fill("misplay");
+    await editor.getByRole("combobox").press("Enter");
+    await expect(row.getByRole("button", { name: "Edit tags: misplay" })).toBeVisible();
+    await editor.getByRole("combobox").press("Escape");
+    await expect(page).toHaveURL("/decks/1?tab=matches"); // The row itself wasn't opened.
+
+    await page.reload();
+    await expect(row.getByRole("button", { name: "Unsave match" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Edit tags: misplay" })).toBeVisible();
+  });
+
+  test("a long match list scrolls inside the window, and Back returns to the same place", async ({ page }) => {
+    await page.route("**/api/decks/1", async (route) => {
+      const response = await route.fetch();
+      const deck = await response.json();
+      const matches = Array.from({ length: 80 }, (_, index) => ({
+        ...deck.matches[index % deck.matches.length],
+        id: index < deck.matches.length ? deck.matches[index].id : 1000 + index,
+        opponent: `Opponent ${index + 1}`,
+      }));
+      // A real match far down the list, so opening it works.
+      [matches[0], matches[60]] = [matches[60], matches[0]];
+      await route.fulfill({ response, json: { ...deck, matches } });
+    });
+    await page.goto("/decks/1?tab=matches");
+    await expect(page.getByText("80 matches")).toBeVisible();
+
+    const pane = page.locator(".app-scroll");
+    expect(await pane.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+
+    const table = page.locator(".match-table-scroll");
+    await table.hover();
+    await page.mouse.wheel(0, 2300);
+    const row = table.getByRole("link", { name: /Opponent 1 / });
+    await expect(row).toBeInViewport({ ratio: 1 });
+    const position = await table.evaluate((element) => element.scrollTop);
+    await row.getByText("Opponent 1", { exact: true }).click();
+    await expect(page).toHaveURL(/\/matches\/\d+$/);
+    await page.goBack();
+    await expect.poll(() => table.evaluate((element) => element.scrollTop)).toBe(position);
+    await expect(row).toBeInViewport({ ratio: 1 });
   });
 
   test("generates a guide and keeps it", async ({ page }) => {

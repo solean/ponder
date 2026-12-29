@@ -9,15 +9,14 @@ import { CardPreviewName } from "../components/CardPreviewName";
 import { CardStatLine, CardStatsSource, useDraftCardStats } from "../components/CardStats";
 import { floatingCardPreviewPosition as floatingPopoverPosition } from "../lib/cardPreviewPosition";
 import { DeckAnalyticsPanel } from "../components/DeckAnalyticsPanel";
-import { ContextualLink, useBreadcrumbLabel } from "../components/Breadcrumbs";
-import { DeckColorIdentity } from "../components/MatchDeckColors";
+import { useBreadcrumbLabel } from "../components/Breadcrumbs";
 import { DeckNotesPanel } from "../components/DeckNotesPanel";
 import { DeckPrimerPanel } from "../components/DeckPrimerPanel";
 import { EventLabel } from "../components/EventLabel";
+import { MatchTable } from "../components/MatchTable";
 import { DeckMatchupsPanel, LimitedMatchupsPanel } from "../components/MatchupPanels";
 import { ManaSymbol } from "../components/ManaSymbol";
 import { RarityDot, RARITY_LABELS, RARITY_ORDER } from "../components/RarityDot";
-import { ResultPill } from "../components/ResultPill";
 import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
 import { StatusMessage } from "../components/StatusMessage";
 import { api } from "../lib/api";
@@ -32,7 +31,7 @@ import {
 } from "../lib/curveCardScale";
 import { deckVersionChangeTotals, deckVersionChanges, type DeckVersionChange } from "../lib/deckVersionChanges";
 import { limitedMatchupKey } from "../lib/events";
-import { formatDateTime, formatDuration, formatGameFormat } from "../lib/format";
+import { formatDateTime, formatGameFormat } from "../lib/format";
 import { fetchCardPreview, type CardPreview, type CardRarity } from "../lib/cardPreviews";
 import type { DeckVersion } from "../lib/types";
 import { useEventSets } from "../lib/useEventSets";
@@ -1607,7 +1606,7 @@ export function DeckDetailPage() {
     arenaCopyStatus === "copied" ? "Copied for Arena" : arenaCopyStatus === "failed" ? "Copy failed" : "Copy to Arena";
 
   return (
-    <div className="stack-lg deck-detail-stack">
+    <div className={`stack-lg deck-detail-stack${activeSection === "matches" ? " is-fill" : ""}`}>
       <section className="panel deck-detail-summary-panel">
         <div className="deck-detail-summary-row">
           <div className="deck-detail-identity">
@@ -1843,65 +1842,26 @@ export function DeckDetailPage() {
       ) : null}
 
       {activeSection === "matches" ? (
-        <section
+        <div
           id={sectionPanelID(sectionTabBaseId, "matches")}
-          className="panel"
+          className="deck-matches"
           role="tabpanel"
           aria-labelledby={sectionTabID(sectionTabBaseId, "matches")}
         >
-        <div className="panel-head">
-          <h3>Matches with this deck</h3>
-          <p>{matches.length} matches</p>
+          <section className="panel deck-matches-panel">
+            <div className="panel-head">
+              <h3>Matches with this deck</h3>
+              <p>
+                {matches.length.toLocaleString()} {matches.length === 1 ? "match" : "matches"}
+              </p>
+            </div>
+            {matches.length === 0 ? (
+              <StatusMessage>No matches recorded with this deck yet.</StatusMessage>
+            ) : (
+              <MatchTable matches={matches} setLookup={setLookup} singleDeck />
+            )}
+          </section>
         </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Started</th>
-                <th>Event</th>
-                <th>Opponent</th>
-                <th>Result</th>
-                <th>Turns</th>
-                <th>Duration</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((match) => (
-                <tr key={match.id}>
-                  <td>{formatDateTime(match.startedAt)}</td>
-                  <td>
-                    <EventLabel eventName={match.eventName} lookup={setLookup} />
-                  </td>
-                  <td>
-                    <div className="deck-match-opponent-cell">
-                      <span>{match.opponent || "-"}</span>
-                      <DeckColorIdentity
-                        className="deck-match-opponent-colors"
-                        colors={match.opponentDeckColors}
-                        known={match.opponentDeckColorsKnown}
-                      />
-                    </div>
-                  </td>
-                  <td>
-                    <ResultPill result={match.result} />
-                  </td>
-                  <td>{match.turnCount ?? "-"}</td>
-                  <td>{formatDuration(match.secondsCount ?? undefined)}</td>
-                  <td>
-                    <ContextualLink
-                      className="text-link"
-                      to={`/matches/${match.id}`}
-                    >
-                      View
-                    </ContextualLink>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </section>
       ) : null}
     </div>
   );

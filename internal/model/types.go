@@ -678,6 +678,8 @@ type LiveDraft struct {
 	Pack    []DraftPickCard `json:"pack"`
 	// DisplayPack follows Arena visual order when every card has local sort metadata.
 	DisplayPack []DraftPickCard `json:"displayPack,omitempty"`
+	// DeckView is "column" or "list", or empty when Arena's choice isn't known.
+	DeckView string `json:"deckView,omitempty"`
 }
 
 type LiveMatch struct {

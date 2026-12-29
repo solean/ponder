@@ -1,12 +1,5 @@
 export type OverlaySettings = {
   draftCardBadges: boolean;
-  draftBadgeLeft: number;
-  draftBadgeTop: number;
-  draftBadgeWidth: number;
-  draftBadgeHeight: number;
-  draftBadgeGapX: number;
-  draftBadgeGapY: number;
-  draftBadgeColumns: number;
   showMana: boolean;
   showDeck: boolean;
   showOpponent: boolean;
@@ -20,13 +13,6 @@ export type OverlaySettings = {
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   draftCardBadges: true,
-  draftBadgeLeft: 17.1,
-  draftBadgeTop: 16.1,
-  draftBadgeWidth: 7.1,
-  draftBadgeHeight: 17.7,
-  draftBadgeGapX: 1.25,
-  draftBadgeGapY: 0.9,
-  draftBadgeColumns: 8,
   showMana: true,
   showDeck: true,
   showOpponent: true,

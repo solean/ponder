@@ -157,15 +157,18 @@ test.describe("during a draft", () => {
       const pack = Array.from({ length: 15 }, (_, i) => draft.pack[i % draft.pack.length]);
       await route.fulfill({ json: { draft: { ...draft, pack, displayPack: pack } } });
     });
-    await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/overlay?cornerButton=1");
     const panel = page.getByRole("complementary", { name: "Pack 1 · Pick 2" });
     const badges = page.locator(".draft-card-badge");
     await expect(badges).toHaveCount(15);
     await expect(badges.first()).toContainText("62.4%");
-    const right = await panel.evaluate(el => el.getBoundingClientRect().right);
-    expect(right).toBeLessThan(await badges.first().evaluate(el => el.getBoundingClientRect().left));
-    await expect(panel.getByRole("listitem").last()).toBeInViewport({ ratio: 0.99 });
+    // A 16:9 window, and Arena on a laptop screen.
+    for (const viewport of [{ width: 1280, height: 720 }, { width: 1512, height: 945 }]) {
+      await page.setViewportSize(viewport);
+      const right = await panel.evaluate(el => el.getBoundingClientRect().right);
+      expect(right).toBeLessThan(await badges.first().evaluate(el => el.getBoundingClientRect().left));
+      await expect(panel.getByRole("listitem").last()).toBeInViewport({ ratio: 0.99 });
+    }
   });
 });
 

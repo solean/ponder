@@ -17,7 +17,8 @@
   background: rgb(15 18 24 / 96%);
   color: #f5f7fa;
   font-family: var(--font-mono);
-  font-size: clamp(10px, 0.95vw, 18px);
+  /* Arena scales its cards by window height. */
+  font-size: clamp(10px, 1.7vh, 18px);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;

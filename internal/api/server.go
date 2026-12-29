@@ -35,6 +35,7 @@ type Server struct {
 	appState              *appstate.Service
 	desktop               Desktop
 	arenaLocator          appstate.ArenaLocator
+	arenaDeckView         func(account string) appstate.ArenaDeckView
 	arenaLauncher         func() error // nil uses appstate.LaunchArena; tests stub it
 	httpClient            *http.Client
 	scryfallRequestMu     sync.Mutex

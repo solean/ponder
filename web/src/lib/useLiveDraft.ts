@@ -25,9 +25,12 @@ export function useLiveDraft(enabled = true) {
       const draft = (event as CustomEvent<LiveDraft | null>).detail;
       // Cancel first, including the initial fetch: an older response must not
       // restore a picked pack. The native snapshot deliberately has no display
-      // metadata, keeping badges hidden until the current pack is enriched.
+      // metadata, keeping badges hidden until the current pack is enriched. The
+      // deck view rarely changes, so keep it to hold the panel's width steady.
       void client.cancelQueries({ queryKey });
-      client.setQueryData(queryKey, { draft });
+      client.setQueryData<{ draft: LiveDraft | null }>(queryKey, (previous) => ({
+        draft: draft && { deckView: previous?.draft?.deckView, ...draft },
+      }));
       void client.invalidateQueries({ queryKey });
     };
     window.addEventListener("ponder:draft-changed", onDraftChanged);

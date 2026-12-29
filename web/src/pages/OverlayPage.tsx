@@ -6,6 +6,7 @@ import { LoadingLabel } from "../components/LoadingMessage";
 import { OverlayManaPanel } from "../components/OverlayManaPanel";
 import { OverlayCard, OverlayCopies, OverlayEye, OverlayMenuLabel } from "../components/OverlayCard";
 import { DraftCardBadges } from "../components/DraftCardBadges";
+import { draftPackLeft } from "../lib/draftBadgeLayout";
 import { CardStatLine, useDraftCardStats, type DraftCardStats } from "../components/CardStats";
 import { api } from "../lib/api";
 import { useLiveDraft } from "../lib/useLiveDraft";
@@ -475,10 +476,10 @@ export function OverlayPage() {
   if (draft) {
     return (
       <main className={`overlay-hud${cornerClass}`} aria-label="Ponder draft overlay" ref={hudRef}
-        style={settings.draftCardBadges ? { "--overlay-draft-left": `${settings.draftBadgeLeft}vw` } as CSSProperties : undefined}>
+        style={settings.draftCardBadges ? { "--overlay-draft-left": draftPackLeft(draft.deckView) } as CSSProperties : undefined}>
         {settings.showDraft && <DraftPackPanel key={draft.sessionId} draft={draft} hoveredCard={activePreview} />}
         {settings.draftCardBadges && !draftQuery.isError &&
-          <DraftCardBadges draft={draft} settings={settings} />}
+          <DraftCardBadges draft={draft} />}
       </main>
     );
   }

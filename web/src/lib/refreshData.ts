@@ -13,6 +13,7 @@ export async function refreshDataQueries(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: ["match-replay"] }),
     queryClient.invalidateQueries({ queryKey: ["match-replay-status"] }),
     queryClient.invalidateQueries({ queryKey: ["decks"] }),
+    queryClient.invalidateQueries({ queryKey: ["deck"] }),
     queryClient.invalidateQueries({ queryKey: ["card-index"] }),
     queryClient.invalidateQueries({ queryKey: ["card-detail"] }),
     queryClient.invalidateQueries({ queryKey: ["drafts"] }),

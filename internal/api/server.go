@@ -952,7 +952,8 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := s.store.GetDeckDetail(r.Context(), id, 50)
+	// The page lists every match and tallies the deck's record from them.
+	out, err := s.store.GetDeckDetail(r.Context(), id, matchListMaxLimit)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "deck not found")
 		return

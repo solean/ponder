@@ -2008,6 +2008,35 @@ h1 {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* The Matches tab takes the window's spare height, so its table scrolls on its
+   own under the deck summary. The panel is only as tall as its rows. */
+.deck-detail-stack.is-fill,
+.deck-matches,
+.deck-matches-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.deck-detail-stack.is-fill {
+  flex: 1 0 auto;
+}
+
+.deck-matches {
+  flex: 1 0 24rem;
+  min-height: 0;
+}
+
+.deck-matches-panel {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.deck-matches-panel .match-table-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
 .stack-md {
   display: grid;
   gap: 0.8rem;
@@ -3268,22 +3297,6 @@ h1 {
 
 .match-deck-colors-detail {
   margin-top: 0;
-}
-
-.deck-match-opponent-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.42rem;
-  min-width: 0;
-}
-
-.deck-match-opponent-cell > span:first-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.deck-match-opponent-colors {
-  flex: 0 0 auto;
 }
 
 /* ══════════════════════════════════════════

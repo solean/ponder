@@ -49,3 +49,17 @@ func TestRuntimeArenaLaunchRequiresInstall(t *testing.T) {
 		t.Fatalf("status = %d launched = %v, want 200 after launching", rec.Code, launched)
 	}
 }
+
+func TestLiveArenaDeckViewNeedsAnAccount(t *testing.T) {
+	server := NewServer(nil, "", &appstate.Service{})
+	if got := server.liveArenaDeckView(); got != "" {
+		t.Fatalf("deck view without a source = %q, want unknown", got)
+	}
+	server.SetArenaDeckViewSource(func(account string) appstate.ArenaDeckView {
+		t.Errorf("asked for the deck view of account %q", account)
+		return appstate.ArenaDeckViewList
+	})
+	if got := server.liveArenaDeckView(); got != "" {
+		t.Fatalf("deck view without an account = %q, want unknown", got)
+	}
+}

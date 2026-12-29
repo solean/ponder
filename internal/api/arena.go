@@ -12,6 +12,25 @@ func (s *Server) SetArenaLocator(locate appstate.ArenaLocator) {
 	s.arenaLocator = locate
 }
 
+// SetArenaDeckViewSource supplies the deck view an Arena account last used.
+// Without one the view stays unknown. Call before Handler.
+func (s *Server) SetArenaDeckViewSource(load func(account string) appstate.ArenaDeckView) {
+	s.arenaDeckView = load
+}
+
+// liveArenaDeckView returns the deck view of the account now in Arena, or ""
+// if it isn't known.
+func (s *Server) liveArenaDeckView() appstate.ArenaDeckView {
+	if s.arenaDeckView == nil || s.appState == nil {
+		return ""
+	}
+	account := s.appState.LiveArenaAccount()
+	if account == "" {
+		return ""
+	}
+	return s.arenaDeckView(account)
+}
+
 func (s *Server) locateArena() appstate.ArenaStatus {
 	if s.arenaLocator != nil {
 		return s.arenaLocator()

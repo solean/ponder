@@ -8,4 +8,8 @@
 // instance is open.
 char *ponderArenaLocate(const char *bundleID, bool *running);
 
+// ponderArenaColumnView reads the deck view the account last used in Arena:
+// 1 for columns, 0 for the list, -1 if Arena has not saved one.
+int ponderArenaColumnView(const char *bundleID, const char *account);
+
 #endif

@@ -13,16 +13,6 @@ import { fetchCardPreview } from "../lib/cardPreviews";
 import { SettingRow, ToggleRow } from "./SettingRow";
 import "./OverlaySettingsPanel.css";
 
-const badgeCalibrationFields = [
-  { key: "draftBadgeLeft", label: "First card left", min: 0, max: 90 },
-  { key: "draftBadgeTop", label: "First card top", min: 0, max: 90 },
-  { key: "draftBadgeWidth", label: "Card width", min: 1, max: 60 },
-  { key: "draftBadgeHeight", label: "Card height", min: 1, max: 60 },
-  { key: "draftBadgeGapX", label: "Horizontal gap", min: 0, max: 20 },
-  { key: "draftBadgeGapY", label: "Vertical gap", min: 0, max: 20 },
-  { key: "draftBadgeColumns", label: "Columns", min: 1, max: 15 },
-] as const;
-
 export function OverlaySettingsPanel({ id, onStatusChange }: { id?: string; onStatusChange?: (status: "idle" | "saving" | "error") => void }) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["overlay-settings"], queryFn: api.overlaySettings });
@@ -132,32 +122,8 @@ export function OverlaySettingsPanel({ id, onStatusChange }: { id?: string; onSt
 
               <h4 className="settings-group-label has-rule">Show while drafting</h4>
               <ToggleRow compact label="17Lands ratings" checked={settings.showDraft} onChange={(value) => change("showDraft", value)} />
-              <ToggleRow compact label="Ratings on the cards" help="Experimental. Assumes Arena’s default rarity order and 16:9 draft layout, and needs local Arena card data."
+              <ToggleRow compact label="Ratings on the cards" help="Experimental. Assumes Arena’s default card order and needs local Arena card data."
                 checked={settings.draftCardBadges} onChange={(value) => change("draftCardBadges", value)} />
-              <details className="settings-expander overlay-badge-calibration">
-                <summary>
-                  <span>Adjust card positions</span>
-                  <small>If the ratings do not line up with the cards</small>
-                </summary>
-                <div className="settings-expander-body">
-                  {badgeCalibrationFields.map(({ key, label, min, max }) => (
-                    <SettingRow compact key={key} label={label} htmlFor={`overlay-${key}`}>
-                      <input id={`overlay-${key}`} type="range" min={min} max={max} step={key === "draftBadgeColumns" ? 1 : 0.05} value={settings[key]} disabled={!settings.draftCardBadges} onChange={(event) => change(key, Number(event.target.value), false)} {...sliderEvents} />
-                      <span className="settings-range-value">{settings[key]}{key === "draftBadgeColumns" ? "" : "%"}</span>
-                    </SettingRow>
-                  ))}
-                  <SettingRow compact label={<span className="settings-row-help">Positions and sizes are a percentage of the game window.</span>}>
-                    <button type="button" className="settings-button" disabled={status === "saving"} onClick={() => {
-                      const next = { ...(latest.current ?? settings) };
-                      for (const { key } of badgeCalibrationFields) next[key] = DEFAULT_OVERLAY_SETTINGS[key];
-                      latest.current = next;
-                      setDraft(next);
-                      enqueue(next);
-                    }}>Reset positions</button>
-                  </SettingRow>
-                </div>
-              </details>
-
               <SettingRow label={<span id="overlay-size-label">Panel size</span>}>
                 <div className="settings-segmented" role="radiogroup" aria-labelledby="overlay-size-label">
                   {(["compact", "default", "large"] as const).map((size) => (

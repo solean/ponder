@@ -38,6 +38,8 @@ export type LiveDraft = {
   pack: { cardId: number; cardName?: string }[];
   /** Arena's default rarity/color order; absent if local sort metadata is unavailable. */
   displayPack?: { cardId: number; cardName?: string }[];
+  /** How Arena shows the drafted deck, which decides the pack's grid; absent if unknown. */
+  deckView?: "column" | "list";
 };
 
 export type SetInfo = {

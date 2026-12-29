@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DraftCardBadges } from "../src/components/DraftCardBadges";
-import { DEFAULT_OVERLAY_SETTINGS } from "../src/lib/overlaySettings";
-import { draftBadgePosition } from "../src/lib/draftBadgeLayout";
+import { draftBadgePosition, draftPackLeft } from "../src/lib/draftBadgeLayout";
 import type { LiveDraft } from "../src/lib/types";
 
 const draft: LiveDraft = {
@@ -18,7 +17,7 @@ function render(value: LiveDraft, status = "ok", printingAliases?: Record<string
       gpWinRate: 0.55, iwd: 0.05, ata: 3, alsa: 4 }],
   });
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>
-    <DraftCardBadges draft={value} settings={DEFAULT_OVERLAY_SETTINGS} />
+    <DraftCardBadges draft={value} />
   </QueryClientProvider>);
   client.clear();
   return html;
@@ -41,24 +40,36 @@ describe("on-card draft ratings", () => {
     expect(render({ ...draft, displayPack: draft.displayPack!.slice(1) })).toBe("");
     expect(render(draft, "unsupported")).toBe("");
   });
-  test("wraps into the calibrated second row without recentering short packs", () => {
-    const first = draftBadgePosition(0, DEFAULT_OVERLAY_SETTINGS);
-    const ninth = draftBadgePosition(8, DEFAULT_OVERLAY_SETTINGS);
-    expect(ninth.left).toBe(first.left);
-    expect(ninth.top - first.top).toBeCloseTo(18.6);
-    expect(draftBadgePosition(7, DEFAULT_OVERLAY_SETTINGS).left).toBeLessThan(100);
+  test("uses the grid for Arena's deck view, and the column grid when it is unknown", () => {
+    expect(render(draft)).toBe(render({ ...draft, deckView: "column" }));
+    expect(render({ ...draft, deckView: "list" })).not.toBe(render(draft));
+    // The first card of the second row sits under the first card.
+    expect(draftBadgePosition(8).left).toBe(draftBadgePosition(0).left);
+    expect(draftBadgePosition(5, "list").left).toBe(draftBadgePosition(0, "list").left);
   });
-  test("places all thirteen badges inside the cards in the full-window screenshot", () => {
-    // Card rectangles measured in the user's 2048 × 1154 reference rendering.
-    // The first reference was cropped and must not define viewport percentages.
-    for (let index = 0; index < 13; index++) {
-      const { left, top } = draftBadgePosition(index, DEFAULT_OVERLAY_SETTINGS);
-      const cardLeft = 350 + (index % 8) * 171;
-      const cardTop = 186 + Math.floor(index / 8) * 214;
-      expect(left * 2048 / 100).toBeGreaterThan(cardLeft + 20);
-      expect(left * 2048 / 100).toBeLessThan(cardLeft + 146 - 20);
-      expect(top * 1154 / 100).toBeGreaterThan(cardTop + 150);
-      expect(top * 1154 / 100).toBeLessThan(cardTop + 204 - 10);
-    }
-  });
+
+  // Cards measured in full-window captures of real drafts, in column view.
+  const captures = [
+    { name: "16:9 window", width: 2048, height: 1154, left: 350, top: 186, stepX: 171, stepY: 214, cardWidth: 146, cardHeight: 204 },
+    { name: "laptop screen below the notch", width: 3024, height: 1890, left: 406, top: 306, stepX: 280, stepY: 350, cardWidth: 238, cardHeight: 333 },
+  ];
+  for (const capture of captures) {
+    test(`places every rating inside its card in a ${capture.name}`, () => {
+      const pixels = (value: string, size: number) => {
+        const [, offset] = /^calc\(50% \+ (-?[\d.]+)vh\)$/.exec(value)!;
+        return size / 2 + Number(offset) * capture.height / 100;
+      };
+      for (let index = 0; index < 14; index++) {
+        const position = draftBadgePosition(index);
+        const x = pixels(position.left, capture.width) - (capture.left + (index % 8) * capture.stepX);
+        const y = pixels(position.top, capture.height) - (capture.top + Math.floor(index / 8) * capture.stepY);
+        expect(Math.abs(x - capture.cardWidth / 2)).toBeLessThan(capture.cardWidth * 0.05);
+        expect(y).toBeGreaterThan(capture.cardHeight * 0.75);
+        expect(y).toBeLessThan(capture.cardHeight * 0.95);
+      }
+      const [, edge] = /^calc\(50vw - ([\d.]+)vh\)$/.exec(draftPackLeft())!;
+      const packLeft = capture.width / 2 - Number(edge) * capture.height / 100;
+      expect(Math.abs(packLeft - capture.left)).toBeLessThan(capture.cardWidth * 0.05);
+    });
+  }
 });

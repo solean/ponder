@@ -13992,7 +13992,7 @@ html.overlay-document .card-preview-popover {
   margin-top: 6.75vh;
   max-height: 93.25vh;
   border-radius: 0 13px 13px 0;
-  /* Keep the first calibrated column clear even while waiting between picks. */
+  /* Keep the first card column clear even while waiting between picks. */
   max-width: max(10.5rem, var(--overlay-draft-left, 100vw) - 2px);
 }
 
@@ -16202,6 +16202,11 @@ html.overlay-document .card-preview-popover {
   border-top: 0;
 }
 
+/* Compact rows have no padding to hold the next row's hairline off their text. */
+.settings-row.is-compact + .settings-row:not(.is-compact) {
+  margin-top: 0.5rem;
+}
+
 .settings-row--status {
   min-height: 4.5rem;
   padding: 0.625rem 0;
@@ -16493,26 +16498,6 @@ h4.settings-group-label.has-rule {
 
 .settings-expander-body > .state {
   margin-bottom: 0.75rem;
-}
-
-.overlay-badge-calibration {
-  border-top: 0;
-}
-
-.overlay-badge-calibration > summary {
-  min-height: 2.25rem;
-  padding: 0;
-  font-size: var(--text-sm);
-}
-
-.overlay-badge-calibration > summary::before {
-  content: "+";
-  width: 0.75rem;
-  font-family: var(--font-mono);
-}
-
-.overlay-badge-calibration[open] > summary::before {
-  content: "−";
 }
 
 /* Blocks hold a control too wide for the right side of a row. */

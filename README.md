@@ -107,9 +107,8 @@ You can hide this panel separately in **Settings → Overlay**.
 
 During a draft, the overlay lists the cards in the current pack with their
 17Lands ratings. It can also show ratings on the cards themselves. That part is
-experimental: it assumes Arena's default rarity order and a 16:9 layout. If the
-ratings don't line up, use **Adjust card positions** under **Settings →
-Overlay**.
+experimental: it assumes Arena's default card order. You can turn it off under
+**Settings → Overlay**.
 
 The overlay only appears while Arena is the frontmost app and a match or draft
 is in progress. Apart from the button in its top-left corner, it never captures

@@ -8,44 +8,30 @@ import (
 )
 
 type OverlaySettings struct {
-	DraftCardBadges   bool    `json:"draftCardBadges"`
-	DraftBadgeLeft    float64 `json:"draftBadgeLeft"`
-	DraftBadgeTop     float64 `json:"draftBadgeTop"`
-	DraftBadgeWidth   float64 `json:"draftBadgeWidth"`
-	DraftBadgeHeight  float64 `json:"draftBadgeHeight"`
-	DraftBadgeGapX    float64 `json:"draftBadgeGapX"`
-	DraftBadgeGapY    float64 `json:"draftBadgeGapY"`
-	DraftBadgeColumns int     `json:"draftBadgeColumns"`
-	ShowMana          bool    `json:"showMana"`
-	ShowDeck          bool    `json:"showDeck"`
-	ShowOpponent      bool    `json:"showOpponent"`
-	ShowDraft         bool    `json:"showDraft"`
-	PanelSize         string  `json:"panelSize"`
-	Opacity           float64 `json:"opacity"`
-	CardPreviews      bool    `json:"cardPreviews"`
-	HoverDelayMs      int     `json:"hoverDelayMs"`
-	Shortcut          string  `json:"shortcut"`
+	DraftCardBadges bool    `json:"draftCardBadges"`
+	ShowMana        bool    `json:"showMana"`
+	ShowDeck        bool    `json:"showDeck"`
+	ShowOpponent    bool    `json:"showOpponent"`
+	ShowDraft       bool    `json:"showDraft"`
+	PanelSize       string  `json:"panelSize"`
+	Opacity         float64 `json:"opacity"`
+	CardPreviews    bool    `json:"cardPreviews"`
+	HoverDelayMs    int     `json:"hoverDelayMs"`
+	Shortcut        string  `json:"shortcut"`
 }
 
 func DefaultOverlaySettings() OverlaySettings {
 	return OverlaySettings{
-		DraftCardBadges:   true,
-		DraftBadgeLeft:    17.1,
-		DraftBadgeTop:     16.1,
-		DraftBadgeWidth:   7.1,
-		DraftBadgeHeight:  17.7,
-		DraftBadgeGapX:    1.25,
-		DraftBadgeGapY:    0.9,
-		DraftBadgeColumns: 8,
-		ShowMana:          true,
-		ShowDeck:          true,
-		ShowOpponent:      true,
-		ShowDraft:         true,
-		PanelSize:         "default",
-		Opacity:           0.9,
-		CardPreviews:      true,
-		HoverDelayMs:      250,
-		Shortcut:          "CmdOrCtrl+Shift+O",
+		DraftCardBadges: true,
+		ShowMana:        true,
+		ShowDeck:        true,
+		ShowOpponent:    true,
+		ShowDraft:       true,
+		PanelSize:       "default",
+		Opacity:         0.9,
+		CardPreviews:    true,
+		HoverDelayMs:    250,
+		Shortcut:        "CmdOrCtrl+Shift+O",
 	}
 }
 
@@ -57,44 +43,11 @@ func (s *OverlaySettings) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return err
 	}
-	// The first experimental grid was measured from a cropped screenshot.
-	// Migrate only that exact preset, leaving calibrated layouts and toggles intact.
-	if settings.DraftBadgeLeft == 18.7 && settings.DraftBadgeTop == 28.5 &&
-		settings.DraftBadgeWidth == 7.9 && settings.DraftBadgeHeight == 31.6 &&
-		settings.DraftBadgeGapX == 1.3 && settings.DraftBadgeGapY == 1.6 && settings.DraftBadgeColumns == 8 {
-		defaults := DefaultOverlaySettings()
-		settings.DraftBadgeLeft = defaults.DraftBadgeLeft
-		settings.DraftBadgeTop = defaults.DraftBadgeTop
-		settings.DraftBadgeWidth = defaults.DraftBadgeWidth
-		settings.DraftBadgeHeight = defaults.DraftBadgeHeight
-		settings.DraftBadgeGapX = defaults.DraftBadgeGapX
-		settings.DraftBadgeGapY = defaults.DraftBadgeGapY
-		settings.DraftBadgeColumns = defaults.DraftBadgeColumns
-	}
 	*s = OverlaySettings(settings)
 	return nil
 }
 
 func ValidateOverlaySettings(settings OverlaySettings) error {
-	for _, field := range []struct {
-		name            string
-		value, min, max float64
-	}{
-		{"draft badge left", settings.DraftBadgeLeft, 0, 90},
-		{"draft badge top", settings.DraftBadgeTop, 0, 90},
-		{"draft badge width", settings.DraftBadgeWidth, 1, 60},
-		{"draft badge height", settings.DraftBadgeHeight, 1, 60},
-		{"draft badge horizontal gap", settings.DraftBadgeGapX, 0, 20},
-		{"draft badge vertical gap", settings.DraftBadgeGapY, 0, 20},
-	} {
-		if math.IsNaN(field.value) || math.IsInf(field.value, 0) || field.value < field.min || field.value > field.max {
-			return fmt.Errorf("%s must be between %g and %g", field.name, field.min, field.max)
-		}
-	}
-	if settings.DraftBadgeColumns < 1 || settings.DraftBadgeColumns > 15 {
-		return fmt.Errorf("draft badge columns must be between 1 and 15")
-	}
-
 	if settings.PanelSize != "compact" && settings.PanelSize != "default" && settings.PanelSize != "large" {
 		return fmt.Errorf("panel size must be compact, default, or large")
 	}

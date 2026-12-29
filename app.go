@@ -336,6 +336,7 @@ func (a *App) startup() {
 	server := api.NewServer(store, "", runtimeService)
 	server.SetDesktop(a)
 	server.SetArenaLocator(locateArena)
+	server.SetArenaDeckViewSource(arenaDeckView)
 	// The dev API listener below serves the whole app to a plain browser, so
 	// give it the embedded frontend; deep links fall back to index.html there.
 	server.SetStaticAssets(a.staticAssets)

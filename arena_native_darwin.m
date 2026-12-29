@@ -35,3 +35,20 @@ char *ponderArenaLocate(const char *rawBundleID, bool *running) {
         return path == NULL ? NULL : strdup(path);
     }
 }
+
+int ponderArenaColumnView(const char *rawBundleID, const char *rawAccount) {
+    if (rawBundleID == NULL || rawAccount == NULL) {
+        return -1;
+    }
+    @autoreleasepool {
+        CFStringRef bundleID = (__bridge CFStringRef)[NSString stringWithUTF8String:rawBundleID];
+        NSString *key = [NSString stringWithFormat:@"%s.DeckBuilder.ColumnView", rawAccount];
+        // Drops this process's cached copy, so a change made in Arena shows up.
+        CFPreferencesAppSynchronize(bundleID);
+        id value = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, bundleID));
+        if (![value isKindOfClass:[NSNumber class]]) {
+            return -1;
+        }
+        return [value boolValue] ? 1 : 0;
+    }
+}

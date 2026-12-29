@@ -38,3 +38,20 @@ func locateArena() appstate.ArenaStatus {
 		CanLaunch: true,
 	}
 }
+
+// arenaDeckView reads the deck view the account last used from Arena's
+// preferences.
+func arenaDeckView(account string) appstate.ArenaDeckView {
+	cBundleID := C.CString(mtgaBundleID)
+	defer C.free(unsafe.Pointer(cBundleID))
+	cAccount := C.CString(account)
+	defer C.free(unsafe.Pointer(cAccount))
+
+	switch C.ponderArenaColumnView(cBundleID, cAccount) {
+	case 1:
+		return appstate.ArenaDeckViewColumn
+	case 0:
+		return appstate.ArenaDeckViewList
+	}
+	return ""
+}

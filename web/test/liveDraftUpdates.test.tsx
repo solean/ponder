@@ -5,7 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DraftCardBadges } from "../src/components/DraftCardBadges";
 import { api } from "../src/lib/api";
-import { DEFAULT_OVERLAY_SETTINGS } from "../src/lib/overlaySettings";
 import type { LiveDraft } from "../src/lib/types";
 import { useLiveDraft } from "../src/lib/useLiveDraft";
 
@@ -55,7 +54,7 @@ afterEach(async () => {
 
 function Harness() {
   const { data } = useLiveDraft();
-  return data?.draft ? <DraftCardBadges draft={data.draft} settings={DEFAULT_OVERLAY_SETTINGS} /> : null;
+  return data?.draft ? <DraftCardBadges draft={data.draft} /> : null;
 }
 function render() {
   act(() => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
@@ -98,6 +97,13 @@ test("the next pack shows badges only after its own display metadata arrives", a
   expect(container.querySelectorAll(".draft-card-badge")).toHaveLength(1);
   await notify(null);
   expect(container.querySelectorAll(".draft-card-badge")).toHaveLength(0);
+});
+
+test("a pushed pick keeps the deck view already known", async () => {
+  client.setQueryData(["live-draft"], { draft: { ...pack, deckView: "list" } });
+  render();
+  await notify({ ...pack, waiting: true, pack: [], displayPack: undefined });
+  expect(client.getQueryData<{ draft: LiveDraft }>(["live-draft"])?.draft.deckView).toBe("list");
 });
 
 test("draft completion cancels even the initial fetch and removes its listener on unmount", async () => {

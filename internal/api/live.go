@@ -184,5 +184,6 @@ func (s *Server) handleLiveDraft(w http.ResponseWriter, r *http.Request) {
 		draft.Pack[i].CardName = names[draft.Pack[i].CardID]
 	}
 	draft.DisplayPack = draftDisplayPack(ctx, draft.Pack)
+	draft.DeckView = string(s.liveArenaDeckView())
 	writeJSON(w, http.StatusOK, map[string]any{"draft": draft})
 }

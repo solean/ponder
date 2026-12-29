@@ -42,6 +42,17 @@ export function overlayPanelWidth(size: OverlaySettings["panelSize"]): number {
   return { compact: 16, default: 18, large: 21 }[size];
 }
 
+/** The live overlay and the Settings sample use the same dimensions. */
+export function overlayStyle(settings: OverlaySettings) {
+  const size = settings.panelSize;
+  return {
+    "--overlay-panel-width": `${overlayPanelWidth(size)}rem`,
+    "--overlay-opacity": String(settings.opacity),
+    "--overlay-card-font-size": size === "large" ? "0.875rem" : size === "compact" ? "0.6875rem" : "0.8125rem",
+    "--overlay-row-height": size === "large" ? "2.3rem" : size === "compact" ? "1.75rem" : "2rem",
+  };
+}
+
 export function overlayShortcutLabel(shortcut: string, mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac")): string {
   return shortcut.split("+").map((key) => {
     if (key === "CmdOrCtrl") return mac ? "⌘" : "Ctrl";

@@ -144,4 +144,20 @@ export const CHART_THEME_TOKENS: Record<`${ColorScheme}-${ThemeMode}`, ChartThem
     accent: "#006c65", contrast: "#984317", axisText: "#344f4c",
     tooltipBackground: "#fffef6", tooltipText: "#142e2d",
   }),
+  "solarized-dark": iconChartTheme({
+    accent: "#5db7ee", contrast: "#dcb049", axisText: "#b2c5c4",
+    tooltipBackground: "#073642", tooltipText: "#c4d5d3",
+  }),
+  "solarized-light": iconChartTheme({
+    accent: "#11659b", contrast: "#885900", axisText: "#39555c",
+    tooltipBackground: "#fff9e9", tooltipText: "#344e55",
+  }),
+  "tokyo-dark": iconChartTheme({
+    accent: "#7aa2f7", contrast: "#bb9af7", axisText: "#b0bce2",
+    tooltipBackground: "#24283b", tooltipText: "#c0caf5",
+  }),
+  "tokyo-light": iconChartTheme({
+    accent: "#254ca9", contrast: "#7138a3", axisText: "#404967",
+    tooltipBackground: "#ecedf3", tooltipText: "#343b58",
+  }),
 };

@@ -29,6 +29,7 @@ func TestAppIconPersistenceAndLegacyConfig(t *testing.T) {
 		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
 		"steel-light", "steel-dark", "white-light", "white-dark",
 		"verdigris-light", "verdigris-dark",
+		"solarized-light", "solarized-dark", "tokyo-light", "tokyo-dark",
 		"charcoal-light", "charcoal-dark",
 	}
 	for _, choice := range choices {

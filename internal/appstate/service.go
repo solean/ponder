@@ -815,6 +815,7 @@ func validAppIcon(value string) bool {
 		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
 		"steel-light", "steel-dark", "white-light", "white-dark",
 		"verdigris-light", "verdigris-dark",
+		"solarized-light", "solarized-dark", "tokyo-light", "tokyo-dark",
 		"charcoal-light", "charcoal-dark":
 		return true
 	}

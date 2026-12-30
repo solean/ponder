@@ -45,11 +45,18 @@ func (s *Service) ExportData(ctx context.Context, dataset, format, dest string) 
 // RestoreDatabase replaces all tracked data with the backup at src, after
 // saving a safety copy of the current data. Live tracking pauses while the
 // data is swapped and resumes after, reading any log lines the backup hadn't
-// seen yet.
+// seen yet. src is copied and checked first, so one that can't be restored
+// leaves tracking and the safety backups alone.
 func (s *Service) RestoreDatabase(ctx context.Context, src string) (DataFileResult, error) {
+	prepared, err := s.store.PrepareRestore(ctx, src)
+	if err != nil {
+		return DataFileResult{Status: s.Status()}, err
+	}
+	defer prepared.Close()
+	// src can itself be the last safety backup, when undoing a restore.
 	safety, err := s.replaceData(ctx, "before-restore", func() error {
-		return s.store.RestoreFrom(ctx, src)
-	})
+		return prepared.Apply(ctx)
+	}, src)
 	if err != nil {
 		return DataFileResult{SafetyBackupPath: safety, Status: s.Status()}, err
 	}
@@ -76,23 +83,23 @@ func (s *Service) DeleteAllData(ctx context.Context) (DataFileResult, error) {
 }
 
 // replaceData runs change with live tracking stopped, after a safety backup.
+// Once change succeeds, the earlier safety backups for reason are deleted,
+// except any files named in keep; if it fails they all stay.
 // Holding liveMu keeps tracking from being started meanwhile; tracking that
 // was running starts again afterwards, even if change failed.
-func (s *Service) replaceData(ctx context.Context, reason string, change func() error) (string, error) {
+func (s *Service) replaceData(ctx context.Context, reason string, change func() error, keep ...string) (string, error) {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
 	wasRunning := s.liveDone != nil
 	s.stopLive()
 
 	safety, err := s.store.SafetyBackup(ctx, reason)
-	if err == nil || safety != "" {
-		if err != nil {
-			// Only pruning an older copy failed; the new one is complete.
-			log.Printf("appstate: %v", err)
-		}
-		err = change()
-	} else {
+	if err != nil {
 		err = fmt.Errorf("save a safety copy of the current data first: %w", err)
+	} else if err = change(); err == nil {
+		if pruneErr := s.store.PruneSafetyBackups(ctx, reason, append(keep, safety)...); pruneErr != nil {
+			log.Printf("appstate: prune old safety backups: %v", pruneErr)
+		}
 	}
 
 	if wasRunning && !s.liveClosed {

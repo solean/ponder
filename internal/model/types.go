@@ -3,6 +3,9 @@ package model
 import "time"
 
 type ParseStats struct {
+	// HistoryChanged covers committed history only, excluding replay-only
+	// traffic and cursor updates. A later batch can still fail.
+	HistoryChanged   bool
 	LogPath          string
 	LinesRead        int64
 	BytesRead        int64

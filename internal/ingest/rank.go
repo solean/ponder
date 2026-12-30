@@ -91,7 +91,7 @@ func (p *Parser) handleMethodResponse(ctx context.Context, tx *sql.Tx, stats *mo
 
 	switch method {
 	case "BotDraftDraftStatus", "BotDraftDraftPick":
-		return p.handleBotDraftStatusResponse(ctx, tx, line, observedAt)
+		return p.handleBotDraftStatusResponse(ctx, tx, state, line, observedAt)
 	case "RankGetCombinedRankInfo":
 	default:
 		return nil

@@ -64,6 +64,7 @@ func decodeBotDraftStatusResponse(line string) (botDraftStatusResponse, bool) {
 func (p *Parser) handleBotDraftStatusResponse(
 	ctx context.Context,
 	tx *sql.Tx,
+	state *parseState,
 	line string,
 	observedAt string,
 ) error {
@@ -72,6 +73,7 @@ func (p *Parser) handleBotDraftStatusResponse(
 		return nil
 	}
 
+	state.historyChanged = true
 	sessionID, err := p.store.EnsureDraftSession(ctx, tx, response.EventName, nil, true, observedAt)
 	if err != nil {
 		return err
@@ -99,7 +101,7 @@ type draftNotify struct {
 	PackCards string `json:"PackCards"`
 }
 
-func (p *Parser) handleDraftNotify(ctx context.Context, tx *sql.Tx, payload, observedAt string) error {
+func (p *Parser) handleDraftNotify(ctx context.Context, tx *sql.Tx, state *parseState, payload string) error {
 	var notify draftNotify
 	if err := json.Unmarshal([]byte(payload), &notify); err != nil {
 		return nil
@@ -109,6 +111,8 @@ func (p *Parser) handleDraftNotify(ctx context.Context, tx *sql.Tx, payload, obs
 		return nil
 	}
 
+	state.historyChanged = true
+	observedAt := state.lastUnityLogTimestamp
 	draftID := notify.DraftID
 	sessionID, err := p.store.EnsureDraftSession(ctx, tx, "", &draftID, false, observedAt)
 	if err != nil {

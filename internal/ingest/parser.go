@@ -63,6 +63,8 @@ func NewParser(store *db.Store) *Parser {
 }
 
 type parseState struct {
+	// History writes that don't have their own ParseStats counter.
+	historyChanged bool
 	// Legacy prefix recovery must not hydrate old diffs from newer stored frames.
 	reconstructingCheckpoint bool
 	// Analytics read committed replay data. This batch-local set is drained
@@ -735,6 +737,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 			if err := p.reconstructCheckpoint(ctx, file, logPath, progress, state); err != nil {
 				return stats, err
 			}
+			state.historyChanged = false // Reconstructing the prefix rolls back its writes.
 		}
 	}
 	startOffset, startLine := progress.Offset, progress.LineNo
@@ -792,6 +795,11 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 		}
 		return true, p.store.ClaimPersonaRows(ctx, tx, state.personaID, state.personaRowsSince)
 	}
+	recordCommit := func() {
+		stats.HistoryChanged = stats.HistoryChanged || state.historyChanged ||
+			stats.MatchesUpserted > 0 || stats.RankSnapshots > 0 || stats.DecksUpserted > 0 ||
+			stats.DraftPicksAdded > 0 || stats.EconomySnapshots > 0
+	}
 	commit := func() error {
 		claimed, err := claimPersonaRows()
 		if err != nil {
@@ -804,6 +812,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit tx: %w", err)
 		}
+		recordCommit()
 		if err := p.refreshCompletedMatchAnalytics(ctx, state); err != nil {
 			return err
 		}
@@ -870,6 +879,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 	if err := tx.Commit(); err != nil {
 		return stats, fmt.Errorf("commit final tx: %w", err)
 	}
+	recordCommit()
 	if err := p.refreshCompletedMatchAnalytics(ctx, state); err != nil {
 		return stats, err
 	}
@@ -937,6 +947,7 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 			}
 			// Discard the former account's match, deck and response context.
 			*state = parseState{
+				historyChanged:           true,
 				reconstructingCheckpoint: state.reconstructingCheckpoint,
 				lastUnityLogTimestamp:    state.lastUnityLogTimestamp,
 				personaRowsSince:         rowsSince,
@@ -956,6 +967,7 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 	}
 	if state.playerName != "" {
 		if p.rememberPlayerName(state.personaID, state.playerName) {
+			state.historyChanged = true
 			if err := p.store.SavePlayerName(ctx, tx, state.personaID, state.playerName); err != nil {
 				return err
 			}
@@ -1017,7 +1029,7 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 	}
 
 	if payload, ok := strings.CutPrefix(line, draftNotifyPrefix); ok {
-		return p.handleDraftNotify(ctx, tx, payload, state.lastUnityLogTimestamp)
+		return p.handleDraftNotify(ctx, tx, state, payload)
 	}
 
 	if strings.HasPrefix(line, "{") {
@@ -1159,6 +1171,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		if err := p.store.UpsertEventRunJoin(ctx, tx, req.EventName, req.EntryCurrencyType, req.EntryCurrencyPaid, observedAt); err != nil {
 			return err
 		}
+		state.historyChanged = true
 	case "EventClaimPrize":
 		var req eventClaimPrizeRequest
 		if err := json.Unmarshal(requestPayload, &req); err != nil {
@@ -1168,6 +1181,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if err := p.store.MarkEventRunClaimed(ctx, tx, req.EventName, observedAt); err != nil {
 				return err
 			}
+			state.historyChanged = true
 		}
 	case "EventSetDeckV2", "EventSetDeckV3":
 		var req eventSetDeckRequest
@@ -1240,6 +1254,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		if err := p.store.CompleteDraftSession(ctx, tx, req.EventName, nil, req.IsBotDraft, observedAt); err != nil {
 			return err
 		}
+		state.historyChanged = true
 	case "LogBusinessEvents":
 		switch evt.EventType {
 		case 24:
@@ -1269,6 +1284,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if err := p.store.InsertDraftPick(ctx, tx, sessionID, evt.PackNumber, evt.PickNumber, picked, evt.CardsInPack, draftTS); err != nil {
 				return err
 			}
+			state.historyChanged = true
 		case 3:
 			if evt.MatchID == "" {
 				return nil
@@ -1295,6 +1311,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if evt.MatchID == "" {
 				return nil
 			}
+			state.historyChanged = true
 			state.clearPendingGameDeckForMatch(evt.MatchID)
 			_, result, changed, err := p.store.UpdateMatchEnd(ctx, tx, evt.MatchID, evt.TeamID, evt.WinningTeamID, evt.TurnCount, evt.SecondsCount, evt.WinningReason, evt.EventTime)
 			if err != nil {

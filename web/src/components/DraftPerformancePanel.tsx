@@ -132,6 +132,8 @@ export function DraftPerformancePanel({
         gridIndex: 1,
         type: "category",
         boundaryGap: false,
+        // Keep each bar centred under its line point rather than inset to fit.
+        containShape: false,
         data: points.map((point) => String(point.eventNumber)),
         axisLine: { lineStyle: { color: chartTheme.axisLine } },
         axisTick: { show: false },
@@ -216,6 +218,8 @@ export function DraftPerformancePanel({
         {
           name: "Event wins",
           type: "bar",
+          // The first and last bars overhang the plot by half their width.
+          clip: false,
           xAxisIndex: 1,
           yAxisIndex: 1,
           barCategoryGap: "22%",

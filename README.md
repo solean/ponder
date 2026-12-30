@@ -191,7 +191,7 @@ parses Arena logs into SQLite and serves a JSON API, and the React frontend
 
 ### Prerequisites
 
-- Go 1.26+
+- Go 1.26.12+
 - [Bun](https://bun.sh) 1.3+
 - Xcode Command Line Tools (`xcode-select --install`)
 - The Wails CLI:

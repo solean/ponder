@@ -37,8 +37,8 @@ export type NetGemsSummary = {
   /** "+300", "−650", "±0", or "—" when the net is unknown. */
   value: string;
   tone: "positive" | "negative" | "neutral" | "unknown";
-  /** What the net is made of, e.g. "1,500 gems entry · winnings not captured". */
-  detail: string;
+  /** What the net is made of, e.g. ["1,500 gems entry", "winnings not captured"]. */
+  detail: string[];
 };
 
 /**
@@ -46,10 +46,10 @@ export type NetGemsSummary = {
  * not the negative entry cost: showing −1,500 there would read as a loss.
  */
 export function netGemsSummary(run: EventRunEconomy | null | undefined): NetGemsSummary {
-  if (!run) return { value: "—", tone: "unknown", detail: "No economy data" };
+  if (!run) return { value: "—", tone: "unknown", detail: ["No economy data"] };
   const entry = `${eventEntryLabel(run).replace(/^[−+]/, "")} entry`;
   if (run.linkConfidence === "none") {
-    return { value: "—", tone: "unknown", detail: `${entry} · winnings not captured` };
+    return { value: "—", tone: "unknown", detail: [entry, "winnings not captured"] };
   }
   const reward = eventRewardLabel(run);
   const won = reward === "—" ? "no rewards" : `${reward.replace(/\+/g, "")} won`;
@@ -57,7 +57,7 @@ export function netGemsSummary(run: EventRunEconomy | null | undefined): NetGems
   return {
     value: net === 0 ? "±0" : formatEconomyDelta(net),
     tone: net > 0 ? "positive" : net < 0 ? "negative" : "neutral",
-    detail: `${entry} · ${won}`,
+    detail: [entry, won],
   };
 }
 

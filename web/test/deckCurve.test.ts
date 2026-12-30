@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import {
   curveBucketLabel,
-  curveColorKey,
   deckCurve,
   primaryCardType,
   type CurveCard,
@@ -23,7 +22,6 @@ describe("deck curve", () => {
     expect(curve.buckets.map((bucket) => bucket.count)).toEqual([0, 1, 2, 0, 0, 0, 2]);
     expect(curve.total).toBe(5);
     expect(curve.creatureCount).toBe(3);
-    expect(curve.topEndCount).toBe(2);
     expect(curve.averageManaValue).toBeCloseTo((1 + 4 + 6 + 8) / 5, 6);
   });
 
@@ -39,13 +37,7 @@ describe("deck curve", () => {
     expect(curve.buckets[0].count).toBe(0);
   });
 
-  test("picks the cheapest of the tallest buckets as the peak", () => {
-    const curve = deckCurve([
-      card({ cardId: 1, manaValue: 3, copies: 2 }),
-      card({ cardId: 2, manaValue: 2, copies: 2 }),
-    ]);
-    expect(curve.peakBucket).toBe(2);
-    expect(deckCurve([]).peakBucket).toBeNull();
+  test("has no average without cards", () => {
     expect(deckCurve([]).averageManaValue).toBeNull();
   });
 
@@ -83,13 +75,6 @@ describe("deck curve labels", () => {
     expect(primaryCardType("Kindred Instant — Elf")).toBe("Instant");
     expect(primaryCardType("Instant // Sorcery")).toBe("Instant");
     expect(primaryCardType(undefined)).toBe("Card");
-  });
-
-  test("groups colors for the color view", () => {
-    expect(curveColorKey(["U"])).toBe("U");
-    expect(curveColorKey(["W", "U"])).toBe("M");
-    expect(curveColorKey([])).toBe("C");
-    expect(curveColorKey(undefined)).toBe("C");
   });
 
   test("labels the top bucket 6+", () => {

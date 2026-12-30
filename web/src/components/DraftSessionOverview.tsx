@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId } from "react";
 
 import { EventLabel } from "./EventLabel";
 import {
@@ -13,41 +13,36 @@ import { formatDuration, formatMediumDateTime, pct } from "../lib/format";
 import type { DraftPick, DraftSession } from "../lib/types";
 import { useEventSets } from "../lib/useEventSets";
 
+/** A labelled column in the header strip: plain facts, or a headline result with a tone. */
 function HeaderStat({
   label,
   value,
   detail,
-  tone = "neutral",
+  tone,
 }: {
   label: string;
   value: string;
-  detail: string;
+  detail?: string[];
   tone?: "positive" | "negative" | "neutral" | "unknown";
 }) {
   return (
     <div>
       <dt>{label}</dt>
       <dd>
-        <strong className={`is-${tone}`}>{value}</strong>
-        <span>{detail}</span>
+        {tone ? <strong className={`is-${tone}`}>{value}</strong> : value}
+        {detail ? (
+          <span className="draft-report-stat-detail">
+            {/* Each part gets its own line beside the value; the dot is for screen readers. */}
+            {detail.map((part, index) => (
+              <span key={part}>
+                {index > 0 ? <span className="visually-hidden"> · </span> : null}
+                {part}
+              </span>
+            ))}
+          </span>
+        ) : null}
       </dd>
     </div>
-  );
-}
-
-/** Joins the meta line's parts with dot separators that screen readers skip. */
-function MetaLine({ items }: { items: ReactNode[] }) {
-  return (
-    <p className="draft-report-meta">
-      {items.flatMap((item, index) => [
-        index > 0 ? (
-          <span key={`sep-${index}`} className="draft-report-meta-sep" aria-hidden="true">
-            ·
-          </span>
-        ) : null,
-        <span key={index}>{item}</span>,
-      ])}
-    </p>
   );
 }
 
@@ -73,47 +68,30 @@ export function DraftSessionOverview({
     ? { value: record.label, detail: record.winRate == null ? "Result unavailable" : pct(record.winRate) }
     : { value: "—", detail: status === "in-progress" || record ? "No matches yet" : "Result unavailable" };
 
-  const meta: ReactNode[] = [
-    <>
-      {session.isBotDraft ? "Bot draft" : "Player draft"} ({session.isBotDraft ? "Arena bots" : "human pod"})
-    </>,
-  ];
-  if (session.startedAt) {
-    meta.push(
-      <>
-        Started <span className="draft-report-meta-value">{formatMediumDateTime(session.startedAt)}</span>
-      </>,
-    );
-  }
-  if (duration != null) {
-    meta.push(
-      <>
-        Drafted in <span className="draft-report-meta-value">{formatDuration(duration)}</span>
-      </>,
-    );
-  } else if (status === "in-progress") {
-    meta.push(<>Drafting now</>);
-  }
+  const draftedIn = duration != null ? formatDuration(duration) : status === "in-progress" ? "Drafting now" : null;
 
   return (
     <section className="panel draft-report-overview" aria-labelledby={headingID}>
       <div className="draft-report-header">
         <div className="draft-report-heading">
           <div className="draft-report-kicker-row">
-            <p className="draft-report-kicker">Draft #{session.id}</p>
+            <p className="draft-report-kicker">
+              Draft #{session.id} · {session.isBotDraft ? "Bot pod" : "Human pod"}
+            </p>
             <span className={`draft-report-status is-${status}`}>{draftSessionStatusLabel(status)}</span>
           </div>
           <h2 id={headingID}>
             <EventLabel eventName={session.eventName} lookup={setLookup} />
           </h2>
-          <MetaLine items={meta} />
         </div>
 
-        <dl className="draft-report-stats" aria-label="Draft results">
+        <dl className="draft-report-stats" aria-label="Draft summary">
+          {session.startedAt ? <HeaderStat label="Started" value={formatMediumDateTime(session.startedAt)} /> : null}
+          {draftedIn ? <HeaderStat label="Drafted in" value={draftedIn} /> : null}
           <HeaderStat
             label="Record"
             value={recordStat.value}
-            detail={recordStat.detail}
+            detail={[recordStat.detail]}
             tone={recordStat.value === "—" ? "unknown" : "neutral"}
           />
           <HeaderStat label="Net gems" value={netGems.value} detail={netGems.detail} tone={netGems.tone} />

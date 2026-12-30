@@ -29,7 +29,7 @@ func (s *Store) GetMatchReplayStatus(ctx context.Context, matchID int64) (model.
 		FROM matches m
 		LEFT JOIN match_replay_archives a ON a.match_id = m.id
 		LEFT JOIN match_replay_frames f ON f.match_id = m.id
-		WHERE m.id = ?
+		WHERE m.id = ? AND `+accountScope(ctx, "m.persona_id")+`
 		GROUP BY m.id
 	`, matchID).Scan(&matchUpdatedAt, &archiveUpdatedAt, &frameCount, &frameUpdatedAt, &out.Complete)
 	if err != nil {
@@ -323,6 +323,9 @@ func (s *Store) LoadLatestMatchReplayFrameState(
 }
 
 func (s *Store) ListMatchReplayFrames(ctx context.Context, matchID int64) ([]model.MatchReplayFrameRow, error) {
+	if err := s.CheckMatchScope(ctx, matchID); err != nil {
+		return nil, err
+	}
 	live, err := s.listLiveMatchReplayFrames(ctx, matchID)
 	if err != nil {
 		return nil, err

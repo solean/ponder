@@ -67,8 +67,8 @@ export function trackerSummary(status: RuntimeStatus | undefined, isError: boole
 export function LiveStatus() {
   const queryClient = useQueryClient();
   const { data } = useQuery({
-    queryKey: ["live"],
-    queryFn: api.live,
+    queryKey: ["live", "titlebar"],
+    queryFn: api.titlebarLive,
     refetchInterval: (query) => (query.state.data?.live ? 2000 : 5000),
     refetchIntervalInBackground: false,
   });

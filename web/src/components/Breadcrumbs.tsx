@@ -24,6 +24,7 @@ type ResolvedBreadcrumbLabel = {
 };
 
 type BreadcrumbContextValue = {
+  account: string;
   resolvedLabel: ResolvedBreadcrumbLabel | null;
   setResolvedLabel: Dispatch<SetStateAction<ResolvedBreadcrumbLabel | null>>;
 };
@@ -32,11 +33,11 @@ const NAV_SECTION_PATHS = new Set(["/matches", "/decks", "/drafts", "/economy", 
 
 const BreadcrumbContext =createContext<BreadcrumbContextValue | null>(null);
 
-export function BreadcrumbProvider({ children }: { children: ReactNode }) {
+export function BreadcrumbProvider({ children, account }: { children: ReactNode; account: string }) {
   const [resolvedLabel, setResolvedLabel] = useState<ResolvedBreadcrumbLabel | null>(null);
   const value = useMemo(
-    () => ({ resolvedLabel, setResolvedLabel }),
-    [resolvedLabel],
+    () => ({ account, resolvedLabel, setResolvedLabel }),
+    [account, resolvedLabel],
   );
 
   return <BreadcrumbContext.Provider value={value}>{children}</BreadcrumbContext.Provider>;
@@ -65,19 +66,21 @@ export function useBreadcrumbLabel(label?: string | null) {
 export function useBreadcrumbNavigationState(destinationPath?: string) {
   const { pathname, state } = useLocation();
   const context = useContext(BreadcrumbContext);
+  const account = context?.account ?? "";
   const resolvedLabel = context?.resolvedLabel?.pathname === pathname
     ? context.resolvedLabel.label
     : null;
 
   return useMemo(() => {
-    const contextualParents = breadcrumbParentsFromState(state);
-    return breadcrumbNavigationStateForPath(
+    const contextualParents = breadcrumbParentsFromState(state, account);
+    const next = breadcrumbNavigationStateForPath(
       pathname,
       resolvedLabel,
       contextualParents,
       destinationPath,
     );
-  }, [destinationPath, pathname, resolvedLabel, state]);
+    return next && { ...next, account };
+  }, [account, destinationPath, pathname, resolvedLabel, state]);
 }
 
 type ContextualLinkProps = Omit<LinkProps, "state" | "to"> & {
@@ -93,13 +96,14 @@ export function ContextualLink({ to, ...props }: ContextualLinkProps) {
 export function Breadcrumbs() {
   const { pathname, state } = useLocation();
   const context = useContext(BreadcrumbContext);
+  const account = context?.account ?? "";
   const resolvedLabel = context?.resolvedLabel?.pathname === pathname
     ? context.resolvedLabel.label
     : null;
   const breadcrumbs = useMemo(() => {
-    const contextualParents = breadcrumbParentsFromState(state);
+    const contextualParents = breadcrumbParentsFromState(state, account);
     return breadcrumbsForPath(pathname, resolvedLabel, contextualParents);
-  }, [pathname, resolvedLabel, state]);
+  }, [account, pathname, resolvedLabel, state]);
   const currentPage = breadcrumbs[breadcrumbs.length - 1]?.label;
 
   useEffect(() => {

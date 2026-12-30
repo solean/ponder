@@ -13,11 +13,12 @@ import (
 // deckScopeClause returns the SQL filter that limits games/matches to one
 // deck (and optionally one immutable deck version) via match_decks, plus the
 // matching args. The clause assumes match_decks is joined with alias md.
-func deckScopeClause(deckID, deckVersionID int64) (string, []any) {
+func deckScopeClause(ctx context.Context, deckID, deckVersionID int64) (string, []any) {
+	scope := "md.deck_id = ? AND " + accountScope(ctx, "m.persona_id") + " AND " + accountScopeVia(ctx, "md.deck_id", "decks")
 	if deckVersionID > 0 {
-		return "md.deck_id = ? AND md.deck_version_id = ?", []any{deckID, deckVersionID}
+		return scope + " AND md.deck_version_id = ?", []any{deckID, deckVersionID}
 	}
-	return "md.deck_id = ?", []any{deckID}
+	return scope, []any{deckID}
 }
 
 // resultRecordColumns emits win/loss/draw tallies for rows matching cond.
@@ -65,7 +66,7 @@ func arenaTurnAsFullTurnSQL(column string) string {
 // GetDeckAnalytics aggregates the derived per-game and per-card facts for one
 // deck, optionally restricted to a single immutable deck version.
 func (s *Store) GetDeckAnalytics(ctx context.Context, deckID, deckVersionID int64) (model.DeckAnalytics, error) {
-	scope, scopeArgs := deckScopeClause(deckID, deckVersionID)
+	scope, scopeArgs := deckScopeClause(ctx, deckID, deckVersionID)
 	return s.getScopedAnalytics(ctx, deckID, deckVersionID, scope, scopeArgs)
 }
 
@@ -576,7 +577,7 @@ func (s *Store) loadDeckCardPerformance(ctx context.Context, scope string, scope
 // opening hand for the deck, so callers can resolve their type lines before
 // computing land distributions.
 func (s *Store) ListDeckKeptHandCardIDs(ctx context.Context, deckID int64) ([]int64, error) {
-	scope, args := deckScopeClause(deckID, 0)
+	scope, args := deckScopeClause(ctx, deckID, 0)
 	return s.listScopedKeptHandCardIDs(ctx, scope, args)
 }
 
@@ -646,7 +647,7 @@ func cardFacetCondition(facet string) (string, error) {
 }
 
 func (s *Store) ListDeckAnalyticsGames(ctx context.Context, q DeckAnalyticsGamesQuery) ([]model.DeckAnalyticsGameRef, error) {
-	scope, scopeArgs := deckScopeClause(q.DeckID, q.DeckVersionID)
+	scope, scopeArgs := deckScopeClause(ctx, q.DeckID, q.DeckVersionID)
 	return s.listScopedAnalyticsGames(ctx, q, scope, scopeArgs)
 }
 

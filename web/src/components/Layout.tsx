@@ -49,7 +49,7 @@ function shellLayoutClass(pathname: string, search: string): string {
 }
 
 export function Layout() {
-  useArenaAccountRefresh();
+  const account = useArenaAccountRefresh();
   const location = useLocation();
   // The content pane, not the document, scrolls so the titlebar and scrollbar
   // never overlap.
@@ -93,7 +93,7 @@ export function Layout() {
 
   return (
     <ThemeContext.Provider value={themeContextValue}>
-      <BreadcrumbProvider>
+      <BreadcrumbProvider account={account}>
         {ENABLE_BACKGROUND_ANIMATION ? (
           <div className="plasma-bg" aria-hidden="true">
             <Plasma
@@ -126,7 +126,7 @@ export function Layout() {
             </nav>
             <div className="topbar-controls">
               <ErrorBoundary label="CommandPalette" fallback={() => null}>
-                <CommandPalette />
+                <CommandPalette key={account} />
               </ErrorBoundary>
               <ErrorBoundary label="UpdateIndicator" fallback={() => null}>
                 <UpdateIndicator />
@@ -153,7 +153,7 @@ export function Layout() {
                   <DetailedLogsNotice onOverview={location.pathname === "/"} />
                 </ErrorBoundary>
                 <ErrorBoundary
-                  key={location.pathname}
+                  key={location.pathname === "/settings" ? location.pathname : `${account}:${location.pathname}`}
                   label="page"
                   fallback={(error, reset) => <AppErrorFallback error={error} onRetry={reset} scope="page" />}
                 >

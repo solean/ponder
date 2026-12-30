@@ -773,6 +773,18 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.MatchListResponse{Matches: rows, Total: total})
 }
 
+func inAccountScope(w http.ResponseWriter, kind string, err error) bool {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, kind+" not found")
+		return false
+	}
+	if err != nil {
+		writeInternalError(w, "check "+kind+" account", err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 	prefix := "/api/matches/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
@@ -792,6 +804,9 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid match id")
+		return
+	}
+	if !inAccountScope(w, "match", s.store.CheckMatchScope(r.Context(), id)) {
 		return
 	}
 	if len(parts) == 2 {
@@ -921,6 +936,9 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deck id")
 		return
 	}
+	if !inAccountScope(w, "deck", s.store.CheckDeckScope(r.Context(), id)) {
+		return
+	}
 	if len(parts) == 2 && parts[1] == "primer" {
 		if !s.requireAI(w) {
 			return
@@ -1001,6 +1019,10 @@ func (s *Server) handleDraftPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.store.ListDraftPicks(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "draft not found")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "load draft picks", err)
 		return

@@ -81,7 +81,7 @@ func scanDeckNote(row interface{ Scan(...any) error }) (model.DeckNote, error) {
 func (s *Store) deckExists(ctx context.Context, q queryRower, deckID int64) (bool, error) {
 	var exists bool
 	if err := q.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM decks WHERE id = ?)
+		SELECT EXISTS (SELECT 1 FROM decks WHERE id = ? AND `+accountScope(ctx, "persona_id")+`)
 	`, deckID).Scan(&exists); err != nil {
 		return false, fmt.Errorf("check deck: %w", err)
 	}
@@ -187,7 +187,7 @@ func (s *Store) UpdateDeckNote(ctx context.Context, deckID, noteID int64, in Dec
 			kind = ?,
 			title = ?,
 			content = ?
-		WHERE id = ? AND deck_id = ?
+		WHERE id = ? AND deck_id = ? AND `+accountScopeVia(ctx, "deck_id", "decks")+`
 		RETURNING `+deckNoteColumns,
 		in.Kind, in.Title, in.Content, deckID,
 		in.Kind, in.Title, in.Content, nowUTC(),
@@ -212,7 +212,7 @@ func (s *Store) DeleteDeckNote(ctx context.Context, deckID, noteID int64) error 
 	defer release()
 
 	result, err := s.db.ExecContext(ctx, `
-		DELETE FROM deck_notes WHERE id = ? AND deck_id = ?
+		DELETE FROM deck_notes WHERE id = ? AND deck_id = ? AND `+accountScopeVia(ctx, "deck_id", "decks")+`
 	`, noteID, deckID)
 	if err != nil {
 		return fmt.Errorf("delete deck note: %w", err)

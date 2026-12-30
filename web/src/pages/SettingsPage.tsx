@@ -518,7 +518,7 @@ export function SettingsPage() {
           void queryClient.invalidateQueries({ queryKey: ["card-stats"] });
         }
         // Layout refetches every page's data once the shown account changes.
-        if ("arenaAccount" in patch) void queryClient.invalidateQueries({ queryKey: arenaAccountsKey });
+        if ("arenaAccount" in patch) await queryClient.invalidateQueries({ queryKey: arenaAccountsKey });
         setForm({ ...acknowledged, ...saveQueue.pending,
           ...(logDraft.current !== null ? { logPath: logDraft.current } : {}) });
         void queryClient.invalidateQueries({ queryKey: aiStatusKey });

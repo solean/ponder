@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -42,5 +43,28 @@ func TestSetupLoggingWritesToLibraryLogs(t *testing.T) {
 	}
 	if strings.Contains(got, "wails info") {
 		t.Errorf("log file has Wails info noise:\n%s", got)
+	}
+}
+
+func TestStartupFailureKeepsPathsOutOfTheLogFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	prevOut := log.Writer()
+	t.Cleanup(func() { log.SetOutput(prevOut) })
+	_, logDir := setupLogging()
+
+	app := &App{}
+	app.failStartup("open database", errors.New("open "+home+"/custom/ponder.db: permission denied"))
+
+	data, err := os.ReadFile(filepath.Join(logDir, "ponder.log"))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	if got := string(data); strings.Contains(got, home) || !strings.Contains(got, "open ~/custom/ponder.db: permission denied") {
+		t.Errorf("log file was not redacted:\n%s", got)
+	}
+	// The window shows this one, where the full path is what the user needs.
+	if !strings.Contains(app.startupErr, home+"/custom/ponder.db") {
+		t.Errorf("startup error lost its path: %q", app.startupErr)
 	}
 }

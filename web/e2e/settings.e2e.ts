@@ -151,6 +151,22 @@ test.describe("AI", () => {
   });
 });
 
+test.describe("diagnostics", () => {
+  // A folder can't be tracked, so startup fails with an error that names it.
+  test.use({ serverOptions: { config: { autoStartLive: true, logPath: "/usr/share" } } });
+
+  test("leave out a custom log folder that Settings still shows", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await expect(page.getByLabel("Tracking", { exact: true }).getByText("log path is a directory: /usr/share")).toBeVisible();
+    await page.getByRole("button", { name: "Copy diagnostics" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("Last error: log path is a directory: <custom folder>/share\n");
+    expect(copied).toContain("Arena log: <custom folder>/share (");
+    expect(copied).not.toContain("/usr");
+  });
+});
+
 test("appearance changes at once and is remembered", async ({ page }) => {
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-scheme", "ember");

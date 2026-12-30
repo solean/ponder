@@ -129,3 +129,66 @@ func TestWriterFailsAfterClose(t *testing.T) {
 		t.Fatal("Write after Close succeeded")
 	}
 }
+
+func TestRedact(t *testing.T) {
+	for _, tc := range []struct{ name, home, in, want string }{
+		{"home folder", "/Users/me", "using /Users/me/Library/ponder.db\n", "using ~/Library/ponder.db\n"},
+		{"home folder outside /Users", "/Network/Homes/me", "open /Network/Homes/me/a.db: denied", "open ~/a.db: denied"},
+		{"name that starts like the home folder", "/Users/ann", "open /Users/anna/a.db", "open ~/a.db"},
+		{"another account, quoted", "/Users/me", `path="/Users/jane.doe-smith"`, `path="~"`},
+		{"several paths", "", "rename /Users/me/a /Users/me/b: exists", "rename ~/a ~/b: exists"},
+		{"shared folder", "/Users/me", "/Users/Shared/Epic Games/MTGA.app", "/Users/Shared/Epic Games/MTGA.app"},
+		{"folder that starts like Shared", "", "/Users/sharedfiles/a", "~/a"},
+		{"volume with a space", "/Users/me", "open /Volumes/Jane's Backup/ponder/a.db: denied", "open /Volumes/<volume>/ponder/a.db: denied"},
+		{"volume root", "", "stat /Volumes/Jane: denied", "stat /Volumes/<volume>: denied"},
+		{"no home", "/", "GET /api/matches", "GET /api/matches"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(redact([]byte(tc.in), tc.home)); got != tc.want {
+				t.Errorf("redact(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWriterRedactsEntries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	w, err := Open(filepath.Join(home, "Logs"), 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer w.Close()
+
+	entry := "open " + home + "/ponder.db: denied\n"
+	// io.MultiWriter stops at a writer that reports a short write.
+	if n, err := w.Write([]byte(entry)); n != len(entry) || err != nil {
+		t.Fatalf("Write = %d, %v; want %d, nil", n, err, len(entry))
+	}
+	if got := readFile(t, w.Path()); got != "open ~/ponder.db: denied\n" {
+		t.Fatalf("log = %q", got)
+	}
+}
+
+func TestOpenRedactsExistingLogs(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{FileName, BackupName} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("panic: open /Users/me/a.db\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := Open(dir, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer w.Close()
+	if _, err := w.Write([]byte("later\n")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if got := readFile(t, w.Path()); got != "panic: open ~/a.db\nlater\n" {
+		t.Errorf("active log = %q", got)
+	}
+	if got := readFile(t, filepath.Join(dir, BackupName)); got != "panic: open ~/a.db\n" {
+		t.Errorf("backup log = %q", got)
+	}
+}

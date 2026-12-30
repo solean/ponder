@@ -169,9 +169,15 @@ Ponder writes its own logs to `~/Library/Logs/Ponder/ponder.log`. When the
 file reaches 5 MB, it moves to `ponder.log.1` and a new file starts.
 
 To report a problem, open an
-[issue on GitHub](https://github.com/solean/ponder/issues/new). Attach the logs
-and paste in the output of **Copy diagnostics**. **Settings → App and data** has
-buttons for both, and the diagnostics contain no match data.
+[issue on GitHub](https://github.com/solean/ponder/issues/new) and paste in the
+output of **Copy diagnostics**, which leaves out your account name, custom log
+folder and match data. Attach the logs too if they help. **Settings → App and
+data** has buttons for both.
+
+GitHub issues are public, so read the logs before you attach them. Ponder removes
+your account name and drive names from paths, but other folder names and error
+details can remain. Crash reports are only cleaned the next time Ponder starts,
+so after a crash, reopen it before you copy the logs.
 
 ### Uninstalling
 

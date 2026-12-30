@@ -1,26 +1,26 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { DeckMarkdown } from "./DeckMarkdown";
-import { QueryErrorState } from "./ErrorState";
+import { ErrorState, QueryErrorState, rejectionReason } from "./ErrorState";
 import { LoadingMessage } from "./LoadingMessage";
 import { api } from "../lib/api";
+import { canRetryDeckNoteDraft, isDeckNoteDraftUnsaved, type DeckNoteDraft } from "../lib/deckNoteDrafts";
 import {
   DECK_NOTE_DEFAULT_TITLES,
   DECK_NOTE_KINDS,
   DECK_NOTE_KIND_DESCRIPTIONS,
   DECK_NOTE_KIND_LABELS,
   MAX_DECK_NOTE_TITLE_LENGTH,
+  deckNoteInputTitle,
   deckNoteTemplate,
   isDeckNoteBehind,
-  sameDeckNoteInput,
 } from "../lib/deckNotes";
 import { formatDateTime, formatRelativeTime } from "../lib/format";
 import type { PrimerCard } from "../lib/primerCards";
-import type { DeckNote, DeckNoteInput, DeckNoteKind } from "../lib/types";
+import type { DeckNote, DeckNoteKind } from "../lib/types";
+import { deckNotesKey, updateDeckNotesCache, useDeckNoteDrafts, useDeckNoteDraftStore } from "../lib/useDeckNoteDrafts";
 import { useQueryError } from "../lib/useQueryError";
-
-const AUTOSAVE_DELAY_MS = 700;
 
 const GROUP_LABELS: Record<DeckNoteKind, string> = {
   primer: "Primers",
@@ -29,12 +29,6 @@ const GROUP_LABELS: Record<DeckNoteKind, string> = {
 };
 
 type TemplateCard = { section: string; cardName?: string; quantity: number };
-type SaveState = "idle" | "saving" | "saved" | "error";
-type Editing = { noteId: number; draft: DeckNoteInput };
-
-function deckNotesKey(deckId: number) {
-  return ["deck-notes", deckId] as const;
-}
 
 function compareNotes(a: DeckNote, b: DeckNote): number {
   return (
@@ -47,6 +41,13 @@ function compareNotes(a: DeckNote, b: DeckNote): number {
 // API errors arrive ready to show ("Couldn't save the note.").
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
+}
+
+function saveStatus(edited: DeckNoteDraft): { label: string; tone: "idle" | "saving" | "saved" | "error" } {
+  if (edited.saving) return { label: "Saving…", tone: "saving" };
+  if (edited.failure) return { label: "Not saved", tone: "error" };
+  if (edited.savedOnce && !isDeckNoteDraftUnsaved(edited)) return { label: "Saved", tone: "saved" };
+  return { label: "", tone: "idle" };
 }
 
 function NewNoteMenu({ onCreate, disabled }: { onCreate: (kind: DeckNoteKind) => void; disabled: boolean }) {
@@ -174,128 +175,69 @@ export function DeckNotesPanel({
   });
   const notesError = useQueryError(notesQuery);
 
-  const [editing, setEditingState] = useState<Editing | null>(null);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
+  // What's being typed lives in the store, so it survives this panel and any failed save.
+  const store = useDeckNoteDraftStore();
+  const { drafts: allDrafts } = useDeckNoteDrafts();
+  const drafts = useMemo(
+    () => new Map(allDrafts.filter(({ note }) => note.deckId === deckId).map((edited) => [edited.note.id, edited])),
+    [allDrafts, deckId],
+  );
+
   const [actionError, setActionError] = useState("");
   const [creating, setCreating] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<{ action: "delete" | "discard"; noteId: number } | null>(null);
   const [focusTitleFor, setFocusTitleFor] = useState<number | null>(null);
-
-  // Saves run one at a time, in order; lastSent is what the server last accepted per note.
-  const editingRef = useRef<Editing | null>(null);
-  const saveTimer = useRef<number | null>(null);
-  const saveChain = useRef<Promise<void>>(Promise.resolve());
-  const lastSent = useRef(new Map<number, DeckNoteInput>());
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
-  const setEditing = useCallback((next: Editing | null) => {
-    editingRef.current = next;
-    setEditingState(next);
-  }, []);
+  const notes = useMemo(() => {
+    const listed = notesQuery.data ?? [];
+    // Text typed into a note that's since been deleted elsewhere is still worth copying.
+    const unlisted = [...drafts.values()].map(({ note }) => note).filter(({ id }) => !listed.some((note) => note.id === id));
+    return [...listed, ...unlisted].sort(compareNotes);
+  }, [drafts, notesQuery.data]);
+  const shown = notes.find((note) => note.id === selectedNoteId) ?? notes[0] ?? null;
+  const shownId = shown?.id ?? null;
+  const edited = shown ? drafts.get(shown.id) : undefined;
+  const draft = edited?.draft;
 
-  const replaceNote = useCallback(
-    (saved: DeckNote) => {
-      queryClient.setQueryData<DeckNote[]>(deckNotesKey(deckId), (current) =>
-        current?.map((note) => (note.id === saved.id ? saved : note)),
-      );
-    },
-    [deckId, queryClient],
-  );
-
-  const queueSave = useCallback(
-    (noteId: number, draft: DeckNoteInput) => {
-      saveChain.current = saveChain.current.then(async () => {
-        const previous = lastSent.current.get(noteId);
-        if (previous && sameDeckNoteInput(previous, draft)) return;
-        setSaveState("saving");
-        try {
-          const saved = await api.updateDeckNote(deckId, noteId, draft);
-          lastSent.current.set(noteId, draft);
-          replaceNote(saved);
-          setSaveState("saved");
-          setActionError("");
-        } catch (error) {
-          setSaveState("error");
-          setActionError(errorText(error));
-        }
-      });
-      return saveChain.current;
-    },
-    [deckId, replaceNote],
-  );
-
-  const flushSave = useCallback(() => {
-    if (saveTimer.current != null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    const current = editingRef.current;
-    return current ? queueSave(current.noteId, current.draft) : saveChain.current;
-  }, [queueSave]);
-
-  // Debounced autosave while typing.
+  // Going to another note, tab, deck or page finishes this one.
   useEffect(() => {
-    if (saveTimer.current != null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    if (!editing) return;
-    const previous = lastSent.current.get(editing.noteId);
-    if (previous && sameDeckNoteInput(previous, editing.draft)) return;
-    saveTimer.current = window.setTimeout(() => {
-      saveTimer.current = null;
-      void queueSave(editing.noteId, editing.draft);
-    }, AUTOSAVE_DELAY_MS);
-  }, [editing, queueSave]);
-
-  // Leaving the tab or the deck keeps what was typed.
-  useEffect(() => () => void flushSave(), [flushSave]);
+    if (shownId == null) return;
+    return () => store.close(shownId);
+  }, [shownId, store]);
 
   useEffect(() => {
-    if (focusTitleFor != null && editing?.noteId === focusTitleFor) {
+    if (focusTitleFor != null && draft && shownId === focusTitleFor) {
       titleInputRef.current?.focus();
       titleInputRef.current?.select();
       setFocusTitleFor(null);
     }
-  }, [editing, focusTitleFor]);
+  }, [draft, focusTitleFor, shownId]);
 
-  const notes = useMemo(() => [...(notesQuery.data ?? [])].sort(compareNotes), [notesQuery.data]);
-  const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? notes[0] ?? null;
-  const isEditingSelected = editing != null && selectedNote != null && editing.noteId === selectedNote.id;
+  // A failed refresh mustn't take the editor away.
+  const loadFailed = notesError.error != null && (notesQuery.data === undefined || drafts.size === 0);
+  const isShowingDrafts = !loadFailed && !notesQuery.isLoading;
+  useEffect(() => (isShowingDrafts ? store.showDeck(deckId) : undefined), [deckId, isShowingDrafts, store]);
 
   const startEditing = (note: DeckNote) => {
-    const draft: DeckNoteInput = { kind: note.kind, title: note.title, content: note.content };
-    lastSent.current.set(note.id, draft);
-    setSaveState("idle");
     setActionError("");
-    setEditing({ noteId: note.id, draft });
-  };
-
-  const finishEditing = () => {
-    void flushSave();
-    setEditing(null);
-  };
-
-  const updateDraft = (patch: Partial<DeckNoteInput>) => {
-    const current = editingRef.current;
-    if (!current) return;
-    setEditing({ noteId: current.noteId, draft: { ...current.draft, ...patch } });
+    // Without a selection the first note is shown, and an edit can change which that is.
+    onSelectNote(note.id);
+    store.open(note);
   };
 
   const selectNote = (noteId: number) => {
-    if (editing && editing.noteId !== noteId) finishEditing();
-    setConfirmDeleteId(null);
+    setConfirm(null);
+    setActionError("");
     onSelectNote(noteId);
   };
 
   const createNote = async (kind: DeckNoteKind) => {
-    if (editing) finishEditing();
     setCreating(true);
     setActionError("");
     try {
       const created = await api.createDeckNote(deckId, deckNoteTemplate(kind, currentCards));
-      queryClient.setQueryData<DeckNote[]>(deckNotesKey(deckId), (current) => [...(current ?? []), created]);
-      onSelectNote(created.id);
+      updateDeckNotesCache(queryClient, deckId, (current) => [...(current ?? []), created]);
       startEditing(created);
       setFocusTitleFor(created.id);
     } catch (error) {
@@ -306,27 +248,25 @@ export function DeckNotesPanel({
   };
 
   const deleteNote = async (note: DeckNote) => {
-    if (editingRef.current?.noteId === note.id) {
-      if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-      setEditing(null);
-    }
     setActionError("");
     try {
-      await saveChain.current;
       await api.deleteDeckNote(deckId, note.id);
-      lastSent.current.delete(note.id);
       const remaining = notes.filter((candidate) => candidate.id !== note.id);
-      queryClient.setQueryData<DeckNote[]>(deckNotesKey(deckId), (current) =>
-        current?.filter((candidate) => candidate.id !== note.id),
-      );
+      updateDeckNotesCache(queryClient, deckId, (current) => current?.filter((candidate) => candidate.id !== note.id));
       const index = notes.findIndex((candidate) => candidate.id === note.id);
       onSelectNote(remaining[Math.min(index, remaining.length - 1)]?.id ?? null);
     } catch (error) {
       setActionError(errorText(error));
     } finally {
-      setConfirmDeleteId(null);
+      setConfirm(null);
     }
+  };
+
+  const discardDraft = (noteId: number) => {
+    setConfirm(null);
+    store.discard(noteId);
+    // A save that reported an error may still have been stored.
+    void queryClient.invalidateQueries({ queryKey: deckNotesKey(deckId) });
   };
 
   if (notesQuery.isLoading) {
@@ -336,7 +276,7 @@ export function DeckNotesPanel({
       </section>
     );
   }
-  if (notesError.error) {
+  if (loadFailed) {
     return <QueryErrorState view={notesError} title="Couldn't load this deck's notes" />;
   }
 
@@ -376,17 +316,16 @@ export function DeckNotesPanel({
 
   const groups = DECK_NOTE_KINDS.map((kind) => ({
     kind,
-    notes: notes.filter((note) => (editing?.noteId === note.id ? editing.draft.kind : note.kind) === kind),
+    notes: notes.filter((note) => (drafts.get(note.id)?.draft.kind ?? note.kind) === kind),
   })).filter((group) => group.notes.length > 0);
 
-  const shown = selectedNote;
-  const draft = isEditingSelected ? editing.draft : null;
   const shownKind = draft?.kind ?? shown?.kind ?? "general";
-  const shownTitle = draft ? draft.title.trim() || DECK_NOTE_DEFAULT_TITLES[draft.kind] : shown?.title ?? "";
+  const shownTitle = draft ? deckNoteInputTitle(draft) : shown?.title ?? "";
   const behind = shown ? isDeckNoteBehind(shown, currentVersion) : false;
-
-  const saveLabel =
-    saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Not saved" : "";
+  const status = edited ? saveStatus(edited) : null;
+  const finishEditing = () => {
+    if (shown) store.close(shown.id);
+  };
 
   return (
     <section className="panel deck-notes-panel">
@@ -399,10 +338,8 @@ export function DeckNotesPanel({
               <ul>
                 {group.notes.map((note) => {
                   const active = note.id === shown?.id;
-                  const title =
-                    editing?.noteId === note.id
-                      ? editing.draft.title.trim() || DECK_NOTE_DEFAULT_TITLES[editing.draft.kind]
-                      : note.title;
+                  const noteDraft = drafts.get(note.id);
+                  const title = noteDraft ? deckNoteInputTitle(noteDraft.draft) : note.title;
                   return (
                     <li key={note.id}>
                       <button
@@ -413,7 +350,11 @@ export function DeckNotesPanel({
                       >
                         <span className="deck-notes-item-title">{title}</span>
                         <span className="deck-notes-item-meta">
-                          {formatRelativeTime(note.updatedAt)}
+                          {noteDraft?.failure ? (
+                            <span className="deck-notes-item-unsaved">Not saved</span>
+                          ) : (
+                            formatRelativeTime(note.updatedAt)
+                          )}
                           {isDeckNoteBehind(note, currentVersion) ? (
                             <span className="deck-notes-item-behind"> · v{note.deckVersion}</span>
                           ) : null}
@@ -440,7 +381,7 @@ export function DeckNotesPanel({
                       maxLength={MAX_DECK_NOTE_TITLE_LENGTH}
                       placeholder={DECK_NOTE_DEFAULT_TITLES[draft.kind]}
                       aria-label="Note title"
-                      onChange={(event) => updateDraft({ title: event.target.value })}
+                      onChange={(event) => store.edit(shown.id, { title: event.target.value })}
                     />
                     <div className="tabs tabs--sm deck-notes-kind-toggle" role="group" aria-label="Note type">
                       {DECK_NOTE_KINDS.map((kind) => (
@@ -449,7 +390,7 @@ export function DeckNotesPanel({
                           key={kind}
                           className={`tab ${draft.kind === kind ? "is-active" : ""}`}
                           aria-pressed={draft.kind === kind}
-                          onClick={() => updateDraft({ kind })}
+                          onClick={() => store.edit(shown.id, { kind })}
                         >
                           {DECK_NOTE_KIND_LABELS[kind]}
                         </button>
@@ -475,20 +416,20 @@ export function DeckNotesPanel({
               <div className="deck-notes-doc-actions">
                 {draft ? (
                   <>
-                    <span className={`deck-notes-save-state is-${saveState}`} role="status" aria-live="polite">
-                      {saveLabel}
+                    <span className={`deck-notes-save-state is-${status?.tone}`} role="status" aria-live="polite">
+                      {status?.label}
                     </span>
                     <button type="button" className="btn btn--sm btn--primary" onClick={finishEditing}>
                       Done
                     </button>
                   </>
-                ) : confirmDeleteId === shown.id ? (
+                ) : confirm?.action === "delete" && confirm.noteId === shown.id ? (
                   <>
                     <span className="deck-notes-confirm">Delete this note?</span>
                     <button type="button" className="btn btn--sm btn--danger" onClick={() => void deleteNote(shown)}>
                       Delete
                     </button>
-                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirmDeleteId(null)} autoFocus>
+                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirm(null)} autoFocus>
                       Keep
                     </button>
                   </>
@@ -497,7 +438,7 @@ export function DeckNotesPanel({
                     <button type="button" className="btn btn--sm" onClick={() => startEditing(shown)}>
                       Edit
                     </button>
-                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirmDeleteId(shown.id)}>
+                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirm({ action: "delete", noteId: shown.id })}>
                       Delete
                     </button>
                   </>
@@ -506,12 +447,44 @@ export function DeckNotesPanel({
             </header>
 
             {actionError ? <div className="ai-content-error">{actionError}</div> : null}
+            {edited?.failure ? (
+              <div className="deck-notes-save-error">
+                <ErrorState
+                  size="inline"
+                  title="Couldn't save this note. Your text is still here."
+                  detail={rejectionReason(edited.failure.error)}
+                  onRetry={edited.saving || canRetryDeckNoteDraft(edited) ? () => store.retry(shown.id) : undefined}
+                  retrying={edited.saving}
+                  actions={
+                    edited.saving ? null : confirm?.action === "discard" && confirm.noteId === shown.id ? (
+                      <>
+                        <span className="deck-notes-confirm">Lose what you typed?</span>
+                        <button type="button" className="btn btn--sm btn--danger" onClick={() => discardDraft(shown.id)}>
+                          Discard
+                        </button>
+                        <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirm(null)} autoFocus>
+                          Keep
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="error-state__text-button"
+                        onClick={() => setConfirm({ action: "discard", noteId: shown.id })}
+                      >
+                        Discard changes
+                      </button>
+                    )
+                  }
+                />
+              </div>
+            ) : null}
 
             {draft ? (
               <>
                 <NoteEditor
                   value={draft.content}
-                  onChange={(content) => updateDraft({ content })}
+                  onChange={(content) => store.edit(shown.id, { content })}
                   onDone={finishEditing}
                 />
                 <p className="deck-notes-footnote">

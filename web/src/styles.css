@@ -3032,6 +3032,14 @@ h1 {
   gap: 0.5rem;
 }
 
+.config-reset-notice ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* A failed action's message gets its own line under the buttons. */
 .config-reset-notice-actions > .error-state {
   flex-basis: 100%;
@@ -12222,6 +12230,10 @@ button.match-replay-zonechip.is-button {
   color: var(--muted);
 }
 
+.deck-notes-item-unsaved {
+  color: var(--loss);
+}
+
 .deck-notes-item-behind {
   color: var(--accent-strong);
 }
@@ -12291,6 +12303,11 @@ button.match-replay-zonechip.is-button {
 
 .deck-notes-save-state.is-error {
   color: var(--loss);
+}
+
+.deck-notes-save-error {
+  max-width: 80ch;
+  margin-top: 0.5rem;
 }
 
 .deck-notes-title-input {

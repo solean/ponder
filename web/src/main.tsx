@@ -51,7 +51,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ErrorBoundary label="app" fallback={(error, reset) => <AppErrorFallback error={error} onRetry={reset} />}>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        {/* Router transitions are low priority, which drops keystrokes in inputs
+            whose value lives in the URL, such as the match filters. */}
+        <BrowserRouter useTransitions={false}>
           <App />
         </BrowserRouter>
       </QueryClientProvider>

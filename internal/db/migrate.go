@@ -334,9 +334,24 @@ func backupDatabase(ctx context.Context, conn *sql.Conn, version int, now time.T
 // pruneBackups deletes all but the newest keep backups of stem. Names embed a
 // fixed-width UTC timestamp, so name order is age order.
 func pruneBackups(dir, stem string, keep int) error {
-	entries, err := os.ReadDir(dir)
+	names, err := backupNames(dir, stem)
 	if err != nil {
 		return err
+	}
+	for len(names) > keep {
+		if err := os.Remove(filepath.Join(dir, names[0])); err != nil {
+			return err
+		}
+		names = names[1:]
+	}
+	return nil
+}
+
+// backupNames lists the backups of stem in dir, oldest first.
+func backupNames(dir, stem string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
 	}
 	var names []string
 	for _, entry := range entries {
@@ -346,13 +361,7 @@ func pruneBackups(dir, stem string, keep int) error {
 		}
 	}
 	sort.Strings(names)
-	for len(names) > keep {
-		if err := os.Remove(filepath.Join(dir, names[0])); err != nil {
-			return err
-		}
-		names = names[1:]
-	}
-	return nil
+	return names, nil
 }
 
 // legacyMigrationMarkers are the app_metadata keys the development-era data

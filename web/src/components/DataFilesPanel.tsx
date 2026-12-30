@@ -178,8 +178,11 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         htmlFor="settings-export-dataset"
         help={
           <>
-            One file per dataset, as a spreadsheet (CSV) or JSON. Draft picks list one row per pick; economy lists every
-            inventory change.
+            <span id="settings-export-scope">
+              CSV and JSON files include data and account IDs from all Arena accounts, even when you’re viewing just one.
+            </span>
+            {dataset === "drafts" ? " Each row shows one pick." : null}
+            {dataset === "economy" ? " Each row shows one inventory change." : null}
             {exportData.data?.path ? (
               <DataFileLine
                 label={`Exported ${plural(exportData.data.rows ?? 0, "row")} to`}
@@ -201,11 +204,17 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         />
         <Select ariaLabel="Export format" value={format} options={labelOptions(formatLabels)} onChange={setFormat} />
         {native ? (
-          <button type="button" className="settings-button" onClick={() => exportData.mutate()} disabled={exportData.isPending}>
+          <button
+            type="button"
+            className="settings-button"
+            aria-describedby="settings-export-scope"
+            onClick={() => exportData.mutate()}
+            disabled={exportData.isPending}
+          >
             {exportData.isPending ? "Exporting…" : "Export…"}
           </button>
         ) : (
-          <a className="settings-button" href={api.exportDataURL(dataset, format)} download>
+          <a className="settings-button" aria-describedby="settings-export-scope" href={api.exportDataURL(dataset, format)} download>
             Download
           </a>
         )}

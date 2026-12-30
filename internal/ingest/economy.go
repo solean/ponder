@@ -59,6 +59,9 @@ func (p *Parser) handleCourseAndEconomyJSON(
 	if err := json.Unmarshal([]byte(line), &envelope); err != nil {
 		return nil
 	}
+	if envelope.CourseID != "" || envelope.Course != nil || len(envelope.Courses) > 0 {
+		state.historyChanged = true
+	}
 	// CourseId is the pay/reward source identity. Persist it before deriving
 	// inventory changes, including when the response carries no inventory.
 	if err := p.upsertEventCourse(ctx, tx, envelope.eventCoursePayload, state.lastUnityLogTimestamp); err != nil {

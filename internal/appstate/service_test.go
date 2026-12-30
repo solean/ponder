@@ -223,11 +223,11 @@ func TestStartLiveInitialPassIncludesRetainedPreviousLog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("count previous-log snapshots: %v", err)
 		}
-		if snapshots == 1 {
+		if snapshots == 1 && service.LiveHistoryRevision() > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("previous log was not parsed during the initial live pass")
+			t.Fatal("the initial live pass did not publish the previous log's history")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -279,6 +279,10 @@ func TestStartLiveRestoresMatchContextAfterStop(t *testing.T) {
 		}
 	}
 	tick()
+	initialRevision := service.LiveHistoryRevision()
+	if initialRevision == 0 {
+		t.Fatal("the initial match did not advance the history revision")
+	}
 	file, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +294,9 @@ func TestStartLiveRestoresMatchContextAfterStop(t *testing.T) {
 	file.Close()
 	for range 3 {
 		tick()
+	}
+	if got := service.LiveHistoryRevision(); got != initialRevision {
+		t.Fatalf("replay traffic and idle restarts changed the history revision from %d to %d", initialRevision, got)
 	}
 	var plays, opponentCards, frames, correctContext int
 	for _, item := range []struct {

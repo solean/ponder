@@ -101,8 +101,12 @@ func TestCompletedMatchAnalyticsAtBatchCommit(t *testing.T) {
 	if err := writeLogLines(logPath, lines, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewParser(store).ParseFile(ctx, logPath, true); err == nil || !strings.Contains(err.Error(), "checkpoint failed") {
+	stats, err := NewParser(store).ParseFile(ctx, logPath, true)
+	if err == nil || !strings.Contains(err.Error(), "checkpoint failed") {
 		t.Fatalf("expected later checkpoint failure, got %v", err)
+	}
+	if !stats.HistoryChanged {
+		t.Fatal("a later failure hid the first batch's committed history")
 	}
 	assertTableCount(t, database, "match_replay_archives", 1)
 	assertTableCount(t, database, "match_analytics_coverage", 1)
@@ -122,8 +126,12 @@ func TestCompletedMatchAnalyticsIgnoreRolledBackBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	parser := NewParser(store)
-	if _, err := parser.ParseFile(ctx, logPath, true); err == nil {
+	stats, err := parser.ParseFile(ctx, logPath, true)
+	if err == nil {
 		t.Fatal("expected checkpoint failure")
+	}
+	if stats.HistoryChanged {
+		t.Fatal("rolled-back history was reported as committed")
 	}
 	assertTableCount(t, database, "matches", 0)
 	assertTableCount(t, database, "match_analytics_coverage", 0)
@@ -146,4 +154,32 @@ func assertTableCount(t *testing.T, database *sql.DB, table string, want int) {
 	if count != want {
 		t.Fatalf("%s row count = %d, want %d", table, count, want)
 	}
+}
+
+func TestHistoryChangesExcludeReplayTrafficAndIdlePolls(t *testing.T) {
+	_, store, logPath := checkpointDatabase(t)
+	parser := NewParser(store)
+	fixture := checkpointFixture()
+	if err := writeLogLines(logPath, fixture[:2], false); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool, lines ...string) {
+		t.Helper()
+		if len(lines) > 0 {
+			if err := writeLogLines(logPath, lines, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stats, err := parser.ParseFile(t.Context(), logPath, true)
+		if err != nil || stats.HistoryChanged != want {
+			t.Fatalf("parse = %+v, %v, want history changed = %t", stats, err, want)
+		}
+	}
+	check(true)
+	check(false, fixture[2:]...)
+	check(false, "unrelated log line")
+	check(true, checkpointCompletedMatch("match-context", "self-user"))
+	check(false)
+	check(true, "<== RankGetCombinedRankInfo(rank)", `{"constructedLevel":2}`)
+	check(false)
 }

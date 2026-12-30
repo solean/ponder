@@ -178,6 +178,7 @@ type Service struct {
 	liveParser             *ingest.Parser
 	liveStartedAt          time.Time
 	liveLastTickAt         time.Time
+	liveHistoryRevision    uint64
 	lastImport             *OperationResult
 	lastLiveActivity       *OperationResult
 	lastError              string
@@ -612,6 +613,15 @@ func (s *Service) LiveArenaAccount() string {
 	return parser.PersonaID()
 }
 
+// LiveHistoryRevision advances after live tracking commits history, including
+// startup catch-up. It survives poller restarts and is cheap to read on every
+// title bar poll, even when the whole match took place between two polls.
+func (s *Service) LiveHistoryRevision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.liveHistoryRevision
+}
+
 func (s *Service) runLiveLoop(
 	ctx context.Context,
 	done chan struct{},
@@ -627,6 +637,11 @@ func (s *Service) runLiveLoop(
 		statsByFile := make([]model.ParseStats, 0, len(logPaths))
 		for _, logPath := range logPaths {
 			stats, err := parser.ParseFile(ctx, logPath, true)
+			if stats.HistoryChanged {
+				s.mu.Lock()
+				s.liveHistoryRevision++
+				s.mu.Unlock()
+			}
 			if err != nil {
 				// StopLive cancels mid-parse; that is not a tracking failure.
 				if ctx.Err() != nil {

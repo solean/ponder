@@ -184,7 +184,7 @@ export const api = {
   cardStats: (eventName: string) =>
     getJSON<CardStatsResponse>(`/api/card-stats?event=${encodeURIComponent(eventName)}`),
   live: () => getJSON<{ live: LiveMatch | null }>("/api/live"),
-  titlebarLive: () => getJSON<{ live: LiveMatch | null }>("/api/live?view=titlebar"),
+  titlebarLive: () => getJSON<{ live: LiveMatch | null; historyRevision?: number }>("/api/live?view=titlebar"),
   liveDraft: (signal?: AbortSignal) => getJSON<{ draft: LiveDraft | null }>("/api/live/draft", signal),
   overlaySettings: () => getJSON<OverlaySettings>("/api/overlay/settings"),
   saveOverlaySettings: (settings: OverlaySettings) => postJSON<OverlaySettings>("/api/overlay/settings", settings),

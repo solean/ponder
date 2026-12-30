@@ -56,6 +56,11 @@ func projectLiveDeck(
 	return deck, deckTotal, &libraryCount
 }
 
+type liveResponse struct {
+	Live            *model.LiveMatch `json:"live"`
+	HistoryRevision uint64           `json:"historyRevision,omitempty"`
+}
+
 // handleLive returns the match currently in progress with the current
 // submitted deck, per-card remaining-library counts, and opponent public
 // reveals. Responds {"live": null} when nothing is being played.
@@ -65,6 +70,10 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var out liveResponse
+	if s.appState != nil && r.URL.Query().Get("view") == "titlebar" {
+		out.HistoryRevision = s.appState.LiveHistoryRevision()
+	}
 	ctx := r.Context()
 	id, ok, err := s.store.GetLiveMatchID(ctx)
 	if err != nil {
@@ -72,13 +81,13 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 
 	match, opponentCards, err := s.store.GetMatchOverview(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	if err != nil {
@@ -143,7 +152,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		mana = projectLiveMana(objects, pool, poolKnown, liveManaAbilities(ctx, objects))
 	}
 
-	live := model.LiveMatch{
+	out.Live = &model.LiveMatch{
 		Mana:                  mana,
 		Match:                 matchRows[0],
 		OpponentObservedCards: opponentCards,
@@ -154,7 +163,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		GameNumber:            game,
 		TurnNumber:            model.ArenaTurnToFullTurn(arenaTurn),
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"live": live})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleLiveDraft returns the pack Arena is showing in a draft in progress.

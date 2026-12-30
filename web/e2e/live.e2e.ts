@@ -6,6 +6,21 @@ import { logHeader, matchStarted, matchWon } from "./support/arenaLog";
 test.describe("tracking a running log", () => {
   test.use({ serverOptions: { config: { autoStartLive: true }, arenaLog: logHeader() } });
 
+  test("deleting during a match skips its result and tracks the next match", async ({ page, server }) => {
+    await page.goto("/settings");
+    appendFileSync(server.arenaLogPath, matchStarted("deleted", "Thistledown"));
+    await expect(page.getByRole("link", { name: "Open live match against Thistledown" })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Delete all data…" }).click();
+    const confirm = page.getByRole("group", { name: "Delete all tracked data?" });
+    await confirm.getByRole("button", { name: "Delete all data" }).click();
+    await expect(page.getByText("Data deleted. A copy was saved to")).toBeVisible();
+
+    appendFileSync(server.arenaLogPath, matchWon("deleted", "Thistledown") + logHeader() + matchWon("new", "Wintergreen"));
+    await page.goto("/matches");
+    await expect(page.getByRole("link", { name: /Wintergreen win/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("1 match • 1-0 (100%)", { exact: true })).toBeVisible();
+  });
+
   test("a match appears live as Arena logs it, then lands in the history", async ({ page, server }) => {
     await page.goto("/");
     // With a log to follow, the app shows only the account signed in to Arena.

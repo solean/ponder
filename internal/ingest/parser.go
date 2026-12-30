@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
 )
@@ -40,6 +41,7 @@ type Parser struct {
 	// playerNamePersonaID is the account playerName was last saved for.
 	playerNamePersonaID     string
 	pendingCompletedMatches []string
+	deletedMatches          checkpoint.DeletedMatches
 	historicalReplayLogs    map[string]bool
 	headerZones             [headerKindCount]headerZone
 	// headerLoc overrides time.Local for header times; tests pin it.
@@ -485,6 +487,12 @@ func (p *Parser) PersonaID() string {
 	return p.personaID
 }
 
+func (p *Parser) deletedMatch(id string) bool {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	return p.deletedMatches.Contains(id)
+}
+
 func (p *Parser) rememberPersonaID(personaID string) {
 	personaID = strings.TrimSpace(personaID)
 	if personaID == "" {
@@ -698,6 +706,8 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 	historicalReplay := !resume || (progress.Found && progress.Offset == 0 && progress.FileSignature != "")
 	p.stateMu.Lock()
 	if historicalReplay {
+		// An explicit reimport includes matches from before a deletion.
+		p.deletedMatches = nil
 		if len(p.historicalReplayLogs) == 0 || p.historicalReplayLogs[logPath] {
 			p.pendingCompletedMatches = nil
 			p.historicalReplayLogs = make(map[string]bool)
@@ -1000,7 +1010,9 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 	if arenaMatchID, ok := strings.CutPrefix(line, connectingToMatchPrefix); ok {
 		// ConnectResp carries game 1's deck but no match ID, and often arrives
 		// before the room state that names the match.
-		state.activateMatch(arenaMatchID)
+		if !p.deletedMatch(arenaMatchID) {
+			state.activateMatch(arenaMatchID)
+		}
 		return nil
 	}
 
@@ -1119,6 +1131,15 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		return fmt.Errorf("decode raw request for %s: %w", method, err)
 	}
 
+	// Check before storing the raw request, which also contains the match ID.
+	var evt logBusinessEvent
+	if method == "LogBusinessEvents" {
+		if err := json.Unmarshal(requestPayload, &evt); err != nil {
+			evt = logBusinessEvent{}
+		} else if p.deletedMatch(evt.MatchID) {
+			return nil
+		}
+	}
 	if stored, err := p.store.InsertRawEvent(ctx, tx, logPath, lineNo, byteOffset, "outgoing", method, env.ID, requestPayload, ""); err != nil {
 		return err
 	} else if stored {
@@ -1220,10 +1241,6 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			return err
 		}
 	case "LogBusinessEvents":
-		var evt logBusinessEvent
-		if err := json.Unmarshal(requestPayload, &evt); err != nil {
-			return nil
-		}
 		switch evt.EventType {
 		case 24:
 			if evt.DraftID == "" || evt.PackNumber <= 0 || evt.PickNumber <= 0 {

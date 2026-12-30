@@ -13,13 +13,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
 )
-
-const parserCheckpointVersion = 1
 
 // The live loop normally polls only Player.log. Save the renamed file's cursor
 // before overwriting the original path's checkpoint, so a later startup can
@@ -104,7 +102,7 @@ type parseCheckpoint struct {
 
 func encodeParseCheckpoint(s *parseState) (string, error) {
 	wire := parseCheckpoint{
-		Version:                   parserCheckpointVersion,
+		Version:                   checkpoint.Version,
 		PersonaID:                 s.personaID,
 		PlayerName:                s.playerName,
 		ActiveMatchID:             s.activeMatchID,
@@ -139,23 +137,7 @@ func encodeParseCheckpoint(s *parseState) (string, error) {
 
 func decodeParseCheckpoint(data string) (*parseState, bool) {
 	var wire parseCheckpoint
-	payload := []byte(data)
-	if strings.HasPrefix(data, "gzip:") {
-		packed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(data, "gzip:"))
-		if err != nil {
-			return nil, false
-		}
-		reader, err := gzip.NewReader(bytes.NewReader(packed))
-		if err != nil {
-			return nil, false
-		}
-		defer reader.Close()
-		payload, err = io.ReadAll(reader)
-		if err != nil {
-			return nil, false
-		}
-	}
-	if json.Unmarshal(payload, &wire) != nil || wire.Version != parserCheckpointVersion {
+	if !checkpoint.Decode(data, &wire) || wire.Version != checkpoint.Version {
 		return nil, false
 	}
 	state := &parseState{
@@ -188,6 +170,7 @@ type parserCheckpoint struct {
 	PersonaID               string
 	PlayerName              string
 	PendingCompletedMatches []string
+	DeletedMatchHashes      checkpoint.DeletedMatches `json:",omitempty"`
 	// Zones learned for bare and suffixed Unity headers; they carry over to
 	// the next log file, whose first lines precede any anchor.
 	BareHeaderZone     headerZone `json:",omitempty"`
@@ -210,7 +193,7 @@ func (p *Parser) loadParserCheckpoint(ctx context.Context) error {
 		if err := json.Unmarshal([]byte(data), &wire); err != nil {
 			return fmt.Errorf("decode parser checkpoint: %w", err)
 		}
-		if wire.Version != parserCheckpointVersion {
+		if wire.Version != checkpoint.Version {
 			return fmt.Errorf("unsupported parser checkpoint version %d", wire.Version)
 		}
 	}
@@ -221,6 +204,8 @@ func (p *Parser) loadParserCheckpoint(ctx context.Context) error {
 	p.personaID = wire.PersonaID
 	p.pendingCompletedMatches = wire.PendingCompletedMatches
 	p.playerName = wire.PlayerName
+	p.playerNamePersonaID = wire.PersonaID
+	p.deletedMatches = wire.DeletedMatchHashes
 	p.headerZones[headerKindBare] = wire.BareHeaderZone
 	p.headerZones[headerKindSuffixed] = wire.SuffixedHeaderZone
 	return nil
@@ -230,10 +215,11 @@ func (p *Parser) encodeParserCheckpoint() (string, error) {
 	p.stateMu.Lock()
 	defer p.stateMu.Unlock()
 	data, err := json.Marshal(parserCheckpoint{
-		Version:                 parserCheckpointVersion,
+		Version:                 checkpoint.Version,
 		PersonaID:               p.personaID,
 		PlayerName:              p.playerName,
 		PendingCompletedMatches: p.pendingCompletedMatches,
+		DeletedMatchHashes:      p.deletedMatches,
 		BareHeaderZone:          p.headerZones[headerKindBare],
 		SuffixedHeaderZone:      p.headerZones[headerKindSuffixed],
 	})

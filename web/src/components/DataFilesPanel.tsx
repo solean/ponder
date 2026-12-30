@@ -235,8 +235,8 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         <div className="settings-confirm is-danger" role="group" aria-labelledby="settings-delete-confirm-title">
           <p>
             <strong id="settings-delete-confirm-title">Delete all tracked data?</strong> Matches, games, replays, decks,
-            drafts, events, economy and rank history{ai ? ", and AI reviews" : ""} are removed. Games already read from Arena's logs
-            aren't imported again; tracking picks up with your next game. A copy of the current data is saved in the
+            drafts, events, economy and rank history{ai ? ", and AI reviews" : ""} are removed. Ponder skips any match
+            in progress and resumes with your next match. A copy of the current data is saved in the
             backups folder first.
           </p>
           {deleteAll.error ? (

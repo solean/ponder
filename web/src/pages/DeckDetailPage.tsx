@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
-import { BackLink, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
+import { BackLink, HistoryNotFound, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { CardPreviewName } from "../components/CardPreviewName";
 import { CardStatLine, CardStatsSource, useDraftCardStats } from "../components/CardStats";
@@ -1541,14 +1541,7 @@ export function DeckDetailPage() {
     return <NotFoundState title="This deck doesn't exist." backTo="/decks" backLabel="Back to decks" />;
   }
   if (isNotFound(pageError.error)) {
-    return (
-      <NotFoundState
-        title="This deck doesn't exist."
-        detail={`Ponder has no record of deck #${deckId}. The link may be out of date.`}
-        backTo="/decks"
-        backLabel="Back to decks"
-      />
-    );
+    return <HistoryNotFound kind="deck" id={deckId} />;
   }
   if (pageError.error) {
     return <QueryErrorState view={pageError} size="page" actions={<BackLink to="/decks">Back to decks</BackLink>} />;

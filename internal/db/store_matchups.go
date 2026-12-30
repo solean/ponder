@@ -26,7 +26,7 @@ type MatchupMatchRow struct {
 // positive deckID restricts to that deck. Matches without a deck link are
 // excluded: matchup aggregation is deck-scoped.
 func (s *Store) ListMatchupMatchRows(ctx context.Context, deckID int64) ([]MatchupMatchRow, error) {
-	where := "WHERE " + accountScope(ctx, "m.persona_id")
+	where := "WHERE " + accountScope(ctx, "m.persona_id") + " AND " + accountScope(ctx, "d.persona_id")
 	args := []any{}
 	if deckID > 0 {
 		where += " AND md.deck_id = ?"
@@ -148,6 +148,9 @@ func (s *Store) ListMatchOpponentArchetypeOverrides(ctx context.Context) (map[in
 // SetMatchOpponentArchetypeOverride stores a manual correction; an empty
 // archetype clears any existing one.
 func (s *Store) SetMatchOpponentArchetypeOverride(ctx context.Context, matchID int64, archetype string) error {
+	if err := s.CheckMatchScope(ctx, matchID); err != nil {
+		return err
+	}
 	archetype = strings.ToLower(strings.TrimSpace(archetype))
 	if archetype == "" {
 		if _, err := s.db.ExecContext(ctx, `

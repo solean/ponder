@@ -1,4 +1,4 @@
-import { BackLink, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
+import { BackLink, HistoryNotFound, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { readReplayGame, saveReplayGame } from "../lib/replay/position";
 import { useQuery } from "@tanstack/react-query";
@@ -182,14 +182,7 @@ function MatchDetailContent() {
     return <NotFoundState title="This match doesn't exist." backTo="/matches" backLabel="Back to matches" />;
   }
   if (isNotFound(matchError.error)) {
-    return (
-      <NotFoundState
-        title="This match doesn't exist."
-        detail={`Ponder has no record of match #${matchId}. The link may be out of date.`}
-        backTo="/matches"
-        backLabel="Back to matches"
-      />
-    );
+    return <HistoryNotFound kind="match" id={matchId} />;
   }
   if (matchError.error) {
     return <QueryErrorState view={matchError} size="page" actions={<BackLink to="/matches">Back to matches</BackLink>} />;

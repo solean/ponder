@@ -48,7 +48,7 @@ test("titlebar flags Detailed Logs being off ahead of the tracker state", async 
 test("the titlebar shows that tracking is waiting for the Arena log", () => {
   const client = new QueryClient();
   client.setQueryData(["runtime-status"], { liveRunning: true, activeLogPathExists: false });
-  client.setQueryData(["live"], { live: { match: { id: 1, eventName: "", opponent: "Rival" } } });
+  client.setQueryData(["live", "titlebar"], { live: { match: { id: 1, eventName: "", opponent: "Rival" } } });
   const render = () => renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <StaticRouter location="/"><LiveStatus /></StaticRouter>
@@ -83,7 +83,7 @@ test("a tracking error reads as Needs attention, like the menu bar", () => {
 test("the titlebar shows a tracking error over the match in progress and links to settings", () => {
   const client = new QueryClient();
   client.setQueryData(["runtime-status"], { liveRunning: true, activeLogPathExists: true, lastError: "open log: permission denied" });
-  client.setQueryData(["live"], { live: { match: { id: 1, eventName: "", opponent: "Rival" }, gameNumber: 1, turnNumber: 3 } });
+  client.setQueryData(["live", "titlebar"], { live: { match: { id: 1, eventName: "", opponent: "Rival" }, gameNumber: 1, turnNumber: 3 } });
   const render = () => renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <StaticRouter location="/"><LiveStatus /></StaticRouter>

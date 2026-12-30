@@ -12,7 +12,7 @@ var validPersonaID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type arenaAccountKey struct{}
 
-// WithArenaAccount limits the lists and stats read with ctx to one Arena
+// WithArenaAccount limits the records read with ctx to one Arena
 // account. An empty personaID, or one that is not a valid persona ID, leaves
 // ctx reading every account.
 func WithArenaAccount(ctx context.Context, personaID string) context.Context {
@@ -56,4 +56,24 @@ func accountScopeVia(ctx context.Context, column, parent string) string {
 // IsValidPersonaID reports whether s looks like an Arena persona ID.
 func IsValidPersonaID(s string) bool {
 	return validPersonaID.MatchString(s)
+}
+
+// CheckMatchScope and CheckDeckScope guard ID-based routes before they load
+// child rows, derive analytics or write edits. With no filter the handlers
+// retain their usual missing-record behavior.
+func (s *Store) CheckMatchScope(ctx context.Context, id int64) error {
+	return s.checkAccountScope(ctx, "matches", id)
+}
+
+func (s *Store) CheckDeckScope(ctx context.Context, id int64) error {
+	return s.checkAccountScope(ctx, "decks", id)
+}
+
+func (s *Store) checkAccountScope(ctx context.Context, table string, id int64) error {
+	persona := ArenaAccountFromContext(ctx)
+	if persona == "" {
+		return nil
+	}
+	var found int
+	return s.db.QueryRowContext(ctx, "SELECT 1 FROM "+table+" WHERE id = ? AND persona_id = ?", id, persona).Scan(&found)
 }

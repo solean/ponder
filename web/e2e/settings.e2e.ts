@@ -272,3 +272,42 @@ test("the macOS icon picker offers only light and dark icons for each scheme", a
   await page.reload();
   await expect(picker.getByRole("radio", { name: "Verdigris Dark" })).toBeChecked();
 });
+
+test.describe("Back after switching Arena accounts", () => {
+  test.use({ allowedErrors: /status of 404 .*\/api\/(matches\/12|decks\/1|drafts\/1\/picks)/ });
+
+  for (const [path, heading, list] of [
+    ["/matches/12", "vs Moonbright", "matches"],
+    ["/decks/1", "Cinder Aggro", "decks"],
+    ["/drafts/1", "Premier Draft · Testlands Reborn", "drafts"],
+  ]) {
+    test(`drops the previous account's cached ${list}`, async ({ page }) => {
+      await page.goto(path);
+      const oldHeading = page.getByRole("heading", { name: heading });
+      await expect(oldHeading).toBeVisible();
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Settings" }).click();
+      await choose(page, "Arena account", /Altmage/);
+      await expect(page.getByText(/Showing Altmage/)).toBeVisible();
+
+      // Hold the response to catch cached content even before the 404 arrives.
+      const endpoint = `**/api${path}${list === "drafts" ? "/picks" : ""}`;
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => { resume = resolve; });
+      await page.route(endpoint, async (route) => {
+        await gate;
+        await route.continue();
+      });
+      const requested = page.waitForRequest(endpoint);
+      await page.goBack();
+      await requested;
+      try {
+        await expect(oldHeading).toHaveCount(0);
+      } finally {
+        resume();
+      }
+      await expect(page.getByRole("alert")).toContainText("isn’t available for this account");
+      await page.getByRole("link", { name: `Back to ${list}` }).click();
+      await expect(page).toHaveURL(`/${list}`);
+    });
+  }
+});

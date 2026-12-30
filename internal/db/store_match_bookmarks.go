@@ -13,6 +13,9 @@ const matchSavedSQL = `EXISTS (SELECT 1 FROM match_bookmarks b WHERE b.match_id 
 // keeps its original created_at. It returns sql.ErrNoRows when the match does
 // not exist.
 func (s *Store) SetMatchBookmark(ctx context.Context, matchID int64, saved bool) error {
+	if err := s.CheckMatchScope(ctx, matchID); err != nil {
+		return err
+	}
 	if !saved {
 		if _, err := s.db.ExecContext(ctx, `
 			DELETE FROM match_bookmarks WHERE match_id = ?

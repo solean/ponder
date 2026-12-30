@@ -74,7 +74,8 @@ once Arena overwrites those logs.
 Ponder reads logs from `~/Library/Logs/Wizards Of The Coast/MTGA/`. You can
 point it at a different file under **Settings → Tracking → Advanced**. If you
 use more than one Arena account, choose which one to show under **Settings →
-Tracking**.
+Tracking**. This filters your history, including replays and deck notes.
+The overlay always follows the match or draft you’re playing in Arena.
 
 ### 3. Leave it running
 

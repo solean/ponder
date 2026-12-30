@@ -445,9 +445,9 @@ func (s *Store) ListDraftSessions(ctx context.Context) ([]model.DraftSessionRow,
 			END) AS picks
 		FROM draft_sessions ds
 		LEFT JOIN draft_picks dp ON dp.draft_session_id = ds.id
-		LEFT JOIN event_runs er ON er.draft_session_id = ds.id
-		LEFT JOIN event_courses ec ON ec.course_id = er.pay_source_id
-		LEFT JOIN decks d ON d.arena_deck_id = ec.deck_id AND COALESCE(ec.deck_id, '') <> ''
+		LEFT JOIN event_runs er ON er.draft_session_id = ds.id AND `+accountScope(ctx, "er.persona_id")+`
+		LEFT JOIN event_courses ec ON ec.course_id = er.pay_source_id AND `+accountScope(ctx, "ec.persona_id")+`
+		LEFT JOIN decks d ON d.arena_deck_id = ec.deck_id AND COALESCE(ec.deck_id, '') <> '' AND `+accountScope(ctx, "d.persona_id")+`
 		WHERE `+accountScope(ctx, "ds.persona_id")+`
 		GROUP BY ds.id, ds.event_name, ds.draft_id, ds.is_bot_draft, ds.started_at, ds.completed_at, er.id
 		ORDER BY CASE WHEN COALESCE(ds.started_at, '') = '' THEN 1 ELSE 0 END, ds.started_at DESC, ds.id DESC
@@ -717,7 +717,7 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 			COALESCE(SUM(CASE WHEN m.result = 'loss' THEN 1 ELSE 0 END), 0)
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
-		LEFT JOIN matches m ON m.id = md.match_id
+		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+`
 		WHERE d.event_name = ?
 		  AND (
 			LOWER(COALESCE(d.format, '')) = 'draft'
@@ -757,6 +757,9 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 }
 
 func (s *Store) ListDraftPicks(ctx context.Context, draftSessionID int64) ([]model.DraftPickRow, error) {
+	if err := s.checkAccountScope(ctx, "draft_sessions", draftSessionID); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, pack_number, pick_number, picked_card_ids, COALESCE(pack_card_ids, '[]'), COALESCE(pick_ts, '')
 		FROM draft_picks

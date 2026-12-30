@@ -149,7 +149,7 @@ func (s *Store) ListDeckCards(ctx context.Context, deckID int64) ([]model.DeckCa
 		SELECT dc.section, dc.card_id, dc.quantity, COALESCE(cc.name, '')
 		FROM deck_cards dc
 		LEFT JOIN card_catalog cc ON cc.arena_id = dc.card_id
-		WHERE deck_id = ?
+		WHERE deck_id = ? AND `+accountScopeVia(ctx, "dc.deck_id", "decks")+`
 		ORDER BY dc.section, dc.card_id
 	`, deckID)
 	if err != nil {

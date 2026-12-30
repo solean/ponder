@@ -361,23 +361,15 @@ func (s *Store) Overview(ctx context.Context, recentLimit int64) (model.Overview
 	return out, nil
 }
 
-func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result string) ([]model.MatchRow, error) {
-	if limit <= 0 {
-		limit = 200
-	}
-	query := fmt.Sprintf(`
+// matchRowSQL keeps the list and detail projections in sync. A stale deck
+// link must not expose another account's deck or hide the match itself.
+func matchRowSQL(ctx context.Context, source string) string {
+	return fmt.Sprintf(`
 		SELECT
 			m.id,
 			m.arena_match_id,
 			COALESCE(m.event_name, ''),
-			COALESCE((
-				SELECT d.format
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			), ''),
+			COALESCE(d.format, ''),
 			%s,
 			%s,
 			COALESCE(m.opponent_name, ''),
@@ -394,51 +386,35 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 					ELSE NULL
 				END
 			),
-			(
-				SELECT d.id
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT d.name
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT md.deck_version_id
-				FROM match_decks md
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT dv.version_number
-				FROM match_decks md
-				JOIN deck_versions dv ON dv.id = md.deck_version_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
+			d.id, d.name, md.deck_version_id, dv.version_number,
 			%s
-		FROM (
+		FROM %s m
+		LEFT JOIN match_decks md ON md.id = (
+			SELECT first_md.id FROM match_decks first_md
+			WHERE first_md.match_id = m.id AND %s
+			ORDER BY first_md.id LIMIT 1
+		)
+		LEFT JOIN decks d ON d.id = md.deck_id
+		LEFT JOIN deck_versions dv ON dv.id = md.deck_version_id
+	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL,
+		source, accountScopeVia(ctx, "first_md.deck_id", "decks"))
+}
+
+func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result string) ([]model.MatchRow, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	query := matchRowSQL(ctx, `(
 			-- Pick the page first: the columns above run several subqueries per
 			-- row, and sorting here would compute them for every match.
 			SELECT *
 			FROM matches m
 			WHERE (? = '' OR m.event_name = ?)
 			  AND (? = '' OR m.result = ?)
-			  AND %s
+			  AND `+accountScope(ctx, "m.persona_id")+`
 			ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
 			LIMIT ?
-		) m
-		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
-	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL, accountScope(ctx, "m.persona_id"))
+		)`) + ` ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC`
 	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list matches: %w", err)
@@ -524,7 +500,7 @@ func (s *Store) ListMatchDeckCardQuantities(ctx context.Context, matchIDs []int6
 				  AND md.id = (
 					SELECT first_md.id
 					FROM match_decks first_md
-					WHERE first_md.match_id = md.match_id
+					WHERE first_md.match_id = md.match_id AND `+accountScopeVia(ctx, "first_md.deck_id", "decks")+`
 					ORDER BY first_md.id
 					LIMIT 1
 				)
@@ -692,71 +668,7 @@ func (s *Store) GetMatchOverview(
 	ctx context.Context,
 	matchID int64,
 ) (match model.MatchRow, opponentCards []model.OpponentObservedCardRow, err error) {
-	query := fmt.Sprintf(`
-		SELECT
-			m.id,
-			m.arena_match_id,
-			COALESCE(m.event_name, ''),
-			COALESCE((
-				SELECT d.format
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			), ''),
-			%s,
-			%s,
-			COALESCE(m.opponent_name, ''),
-			COALESCE(m.started_at, ''),
-			COALESCE(m.ended_at, ''),
-			COALESCE(m.result, 'unknown'),
-			COALESCE(m.win_reason, ''),
-			%s,
-			COALESCE(
-				m.seconds_count,
-				CASE
-					WHEN m.started_at IS NOT NULL AND m.ended_at IS NOT NULL THEN
-						CAST(ROUND((julianday(m.ended_at) - julianday(m.started_at)) * 86400.0) AS INTEGER)
-					ELSE NULL
-				END
-			),
-			(
-				SELECT d.id
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT d.name
-				FROM match_decks md
-				JOIN decks d ON d.id = md.deck_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT md.deck_version_id
-				FROM match_decks md
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			(
-				SELECT dv.version_number
-				FROM match_decks md
-				JOIN deck_versions dv ON dv.id = md.deck_version_id
-				WHERE md.match_id = m.id
-				ORDER BY md.id ASC
-				LIMIT 1
-			),
-			%s
-		FROM matches m
-		WHERE m.id = ?
-		LIMIT 1
-	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL)
+	query := matchRowSQL(ctx, "matches") + " WHERE m.id = ? AND " + accountScope(ctx, "m.persona_id")
 
 	err = s.db.QueryRowContext(ctx, query, matchID).Scan(
 		&match.ID,
@@ -849,7 +761,7 @@ func (s *Store) ListMatchCardPlays(ctx context.Context, matchID int64) ([]model.
 		FROM match_card_plays cp
 		JOIN matches m ON m.id = cp.match_id
 		LEFT JOIN card_catalog cc ON cc.arena_id = cp.card_id
-		WHERE cp.match_id = ?
+		WHERE cp.match_id = ? AND `+accountScope(ctx, "m.persona_id")+`
 		ORDER BY cp.game_number ASC, COALESCE(cp.turn_number, 1000000) ASC, COALESCE(cp.played_at, '') ASC, cp.id ASC
 	`, matchID)
 	if err != nil {

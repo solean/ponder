@@ -341,7 +341,7 @@ func (s *Store) ListDecksByScope(ctx context.Context, scope string) ([]model.Dec
 			COALESCE(d.last_updated, d.created_at, '') AS last_updated_at
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
-		LEFT JOIN matches m ON m.id = md.match_id
+		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+`
 		WHERE `+accountScope(ctx, "d.persona_id")+`
 		GROUP BY d.id, d.name, d.arena_deck_id, d.format, d.event_name, d.last_updated, d.created_at
 		ORDER BY matches DESC, deck_name ASC
@@ -476,6 +476,7 @@ func (s *Store) listDeckMatchResults(ctx context.Context) (map[int64][]model.Dec
 			FROM games
 			GROUP BY match_id
 		) g ON g.match_id = m.id
+		WHERE `+accountScope(ctx, "m.persona_id")+`
 		ORDER BY md.deck_id, played_at DESC, m.id DESC
 	`)
 	if err != nil {
@@ -551,7 +552,7 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, arena_deck_id, COALESCE(name, ''), COALESCE(format, ''), COALESCE(event_name, '')
 		FROM decks
-		WHERE id = ?
+		WHERE id = ? AND `+accountScope(ctx, "persona_id")+`
 	`, deckID).Scan(&out.DeckID, &out.ArenaDeckID, &out.Name, &out.Format, &out.EventName)
 	if err != nil {
 		return out, fmt.Errorf("get deck: %w", err)
@@ -593,7 +594,7 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 		FROM matches m
 		JOIN match_decks md ON md.match_id = m.id
 		LEFT JOIN deck_versions dv ON dv.id = md.deck_version_id
-		WHERE md.deck_id = ?
+		WHERE md.deck_id = ? AND `+accountScope(ctx, "m.persona_id")+`
 		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
 		LIMIT ?
 	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL), deckID, matchLimit)
@@ -650,7 +651,7 @@ func (s *Store) ListDeckVersions(ctx context.Context, deckID int64) ([]model.Dec
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, version_number, cards_hash, COALESCE(source, ''), COALESCE(effective_at, '')
 		FROM deck_versions
-		WHERE deck_id = ?
+		WHERE deck_id = ? AND `+accountScopeVia(ctx, "deck_id", "decks")+`
 		ORDER BY version_number DESC
 	`, deckID)
 	if err != nil {

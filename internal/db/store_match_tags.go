@@ -66,7 +66,7 @@ func (s *Store) SetMatchTags(ctx context.Context, matchID int64, tags []string) 
 
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM matches WHERE id = ?)
+		SELECT EXISTS (SELECT 1 FROM matches WHERE id = ? AND `+accountScope(ctx, "persona_id")+`)
 	`, matchID).Scan(&exists); err != nil {
 		return fmt.Errorf("check tagged match: %w", err)
 	}
@@ -106,7 +106,7 @@ func (s *Store) SetMatchTags(ctx context.Context, matchID int64, tags []string) 
 
 // ListMatchTags returns one match's tags, sorted.
 func (s *Store) ListMatchTags(ctx context.Context, matchID int64) ([]string, error) {
-	byMatch, err := s.listMatchTags(ctx, `WHERE match_id = ?`, matchID)
+	byMatch, err := s.listMatchTags(ctx, `AND match_id = ?`, matchID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,8 @@ func (s *Store) ListAllMatchTags(ctx context.Context) (map[int64][]string, error
 
 func (s *Store) listMatchTags(ctx context.Context, where string, args ...any) (map[int64][]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT match_id, tag FROM match_tags `+where+`
+		SELECT match_id, tag FROM match_tags
+		WHERE `+accountScopeVia(ctx, "match_id", "matches")+` `+where+`
 		ORDER BY match_id, tag
 	`, args...)
 	if err != nil {
@@ -151,6 +152,7 @@ func (s *Store) listMatchTags(ctx context.Context, where string, args ...any) (m
 func (s *Store) ListMatchTagUsage(ctx context.Context) ([]model.MatchTagUsage, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT tag, COUNT(*) FROM match_tags
+		WHERE `+accountScopeVia(ctx, "match_id", "matches")+`
 		GROUP BY tag
 		ORDER BY COUNT(*) DESC, tag ASC
 	`)

@@ -70,7 +70,7 @@ describe("net gems summary", () => {
     expect(netGemsSummary(makeRun())).toEqual({
       value: "+300",
       tone: "positive",
-      detail: "1,500 gems entry · 1,800 gems · 5 packs won",
+      detail: ["1,500 gems entry", "1,800 gems · 5 packs won"],
     });
     expect(netGemsSummary(makeRun({ rewardGems: 850, netGems: -650, rewardBoosters: [] }))).toMatchObject({
       value: "−650",
@@ -82,14 +82,14 @@ describe("net gems summary", () => {
   test("leaves the net unknown when winnings were not captured", () => {
     expect(
       netGemsSummary(makeRun({ linkConfidence: "none", rewardGems: 0, rewardBoosters: [], netGems: -1500 })),
-    ).toEqual({ value: "—", tone: "unknown", detail: "1,500 gems entry · winnings not captured" });
+    ).toEqual({ value: "—", tone: "unknown", detail: ["1,500 gems entry", "winnings not captured"] });
   });
 
   test("handles runs without economy data or rewards", () => {
-    expect(netGemsSummary(null)).toEqual({ value: "—", tone: "unknown", detail: "No economy data" });
+    expect(netGemsSummary(null)).toEqual({ value: "—", tone: "unknown", detail: ["No economy data"] });
     expect(
       netGemsSummary(makeRun({ rewardGems: 0, rewardBoosters: [], netGems: -1500 })).detail,
-    ).toBe("1,500 gems entry · no rewards");
+    ).toEqual(["1,500 gems entry", "no rewards"]);
   });
 });
 

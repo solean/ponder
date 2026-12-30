@@ -49,19 +49,29 @@ test.describe("draft detail", () => {
 
   test("sums up the run", async ({ page }) => {
     const summary = page.getByRole("region", { name: "Premier Draft · Testlands Reborn" });
-    await expect(summary).toContainText("Player draft (human pod)");
+    await expect(summary).toContainText("Human pod");
     await expect(summary).toContainText("3–1");
     await expect(summary).toContainText("−500");
     await expect(summary).toContainText("1,500 gems entry · 1,000 gems won");
-    await page.getByRole("link", { name: "View draft deck" }).click();
+    await page.getByRole("link", { name: "View deck" }).click();
     await expect(page).toHaveURL("/decks/5");
   });
 
-  test("the curve lists the cards at each cost", async ({ page }) => {
-    const curve = page.getByRole("region", { name: "Main deck curve" });
-    await curve.getByRole("button", { name: /^1 mana: 5 cards/ }).click();
-    await expect(curve.getByRole("link", { name: /^Cinder Hound/ })).toBeVisible();
-    await expect(curve.getByRole("link", { name: /^Thornback Bear/ })).toHaveCount(0);
+  test("the draft deck shows every card by cost, as a curve or by type", async ({ page }) => {
+    const deck = page.getByRole("region", { name: "Draft deck" });
+    const oneDrops = deck.getByRole("list", { name: "1 mana", exact: true });
+    await expect(oneDrops.getByRole("listitem")).toHaveCount(5);
+    await expect(oneDrops.getByRole("link", { name: /^Cinder Hound/ }).first()).toBeVisible();
+    await expect(oneDrops.getByRole("link", { name: /^Thornback Bear/ })).toHaveCount(0);
+
+    await deck.getByRole("button", { name: "By type" }).click();
+    const creatures = deck.getByRole("list", { name: "Creatures, 1 mana" });
+    await expect(creatures.getByRole("link", { name: /^Cinder Hound/ })).toBeVisible();
+    await expect(oneDrops).toHaveCount(0);
+
+    await page.reload();
+    await expect(deck.getByRole("button", { name: "By type" })).toHaveAttribute("aria-pressed", "true");
+    await expect(creatures).toBeVisible();
   });
 
   test("the pick log has every pick, as rows or tiles", async ({ page }) => {

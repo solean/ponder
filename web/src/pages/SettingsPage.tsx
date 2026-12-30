@@ -115,6 +115,8 @@ function AppLogsRow({ status, canReveal }: { status: RuntimeStatus; canReveal: b
       help={
         logDir ? (
           <>
+            Read these before sharing them publicly. Your account name is removed, but folder names and error details can
+            remain.
             <code className="settings-path" title={logDir}>
               {shortenHomePath(logDir)}
             </code>
@@ -167,7 +169,8 @@ function DiagnosticsRow({ status }: { status: RuntimeStatus }) {
       label="Diagnostics"
       help={
         <>
-          Versions, tracking state, the last error, and log locations, to paste into a bug report. No match data.
+          Versions, tracking state, the last error, and log locations, to paste into a bug report. Leaves out your
+          account name, custom log folder, and match data.
           {result === "failed" ? (
             <ErrorState size="inline" title="Couldn't copy to the clipboard." detail="Try again, or open the logs folder instead." />
           ) : null}

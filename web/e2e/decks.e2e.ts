@@ -271,6 +271,206 @@ test.describe("deck notes", () => {
   });
 });
 
+test.describe("deck notes that can't be saved", () => {
+  // The browser logs each failed request; these tests cause them on purpose.
+  test.use({ allowedErrors: /status of (400|500) .*\/api\/decks\/2\/notes/ });
+
+  const SAVE_URL = /\/api\/decks\/2\/notes\/\d+$/;
+  const failure = { status: 500, json: { error: "Couldn't save the note." } };
+  const SAVE_ERROR = "Couldn't save this note. Your text is still here.";
+
+  const editor = (page: Page) => page.getByRole("textbox", { name: "Note text" });
+  const railItem = (page: Page, title: string) =>
+    page.getByRole("navigation", { name: "Notes for this deck" }).getByRole("button", { name: title });
+  const notice = (page: Page) => page.getByRole("alert").filter({ hasText: "deck note couldn’t be saved" });
+
+  /** Opens deck 2 with one saved note, "Plan", whose text is "First version." */
+  async function openWithNote(page: Page, server: { baseURL: string }) {
+    const response = await page.request.post(`${server.baseURL}/api/decks/2/notes`, {
+      data: { kind: "general", title: "Plan", content: "First version." },
+      headers: { Origin: server.baseURL },
+    });
+    expect(response.ok()).toBe(true);
+    await page.goto("/decks/2");
+    return openTab(page, "Notes");
+  }
+
+  /** Makes saves fail until the returned function is called. */
+  async function breakSaves(page: Page) {
+    let broken = true;
+    await page.route(SAVE_URL, (route) => (broken ? route.fulfill(failure) : route.fallback()));
+    return () => void (broken = false);
+  }
+
+  test("Done keeps the editor open with the text, and Retry saves it", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    const repair = await breakSaves(page);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("alert")).toContainText(SAVE_ERROR);
+    await expect(editor(page)).toHaveValue("Second version.");
+    await expect(panel.getByRole("status")).toHaveText("Not saved");
+    // The panel already says so; the app-wide notice is for other pages.
+    await expect(notice(page)).toHaveCount(0);
+
+    repair();
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(panel.getByRole("article", { name: "Plan" })).toContainText("Second version.");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("article", { name: "Plan" })).toContainText("Second version.");
+  });
+
+  test("Cmd+Enter keeps the text too, and only a confirmed discard drops it", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    await breakSaves(page);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await editor(page).press("ControlOrMeta+Enter");
+    await expect(panel.getByRole("alert")).toContainText(SAVE_ERROR);
+    await panel.getByRole("button", { name: "Discard changes" }).click();
+    await panel.getByRole("button", { name: "Keep" }).click();
+    await expect(editor(page)).toHaveValue("Second version.");
+    await panel.getByRole("button", { name: "Discard changes" }).click();
+    await panel.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(panel.getByRole("article", { name: "Plan" })).toContainText("First version.");
+  });
+
+  test("switching notes keeps the unsaved one, and its error stays with it", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    const repair = await breakSaves(page);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await panel.getByRole("button", { name: "New note" }).click();
+    await panel.getByRole("menuitem", { name: /^Primer/ }).click();
+    await expect(panel.getByRole("textbox", { name: "Note title" })).toHaveValue("Primer");
+    await expect(railItem(page, "Plan")).toContainText("Not saved");
+    await expect(railItem(page, "Primer")).not.toContainText("Not saved");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+
+    await railItem(page, "Plan").click();
+    await expect(editor(page)).toHaveValue("Second version.");
+    repair();
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("article", { name: "Plan" })).toContainText("Second version.");
+    await expect(railItem(page, "Plan")).not.toContainText("Not saved");
+  });
+
+  test("leaving the page shows a notice that leads back or retries", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    const repair = await breakSaves(page);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await page.getByRole("tab", { name: "Decklist" }).click();
+    await expect(notice(page)).toContainText("Plan");
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Matches" }).click();
+    await expect(page).toHaveURL("/matches");
+    await notice(page).getByRole("link", { name: "Plan" }).click();
+    await expect(editor(page)).toHaveValue("Second version.");
+    await expect(notice(page)).toHaveCount(0);
+
+    await editor(page).fill("Third version.");
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Decks" }).click();
+    await expect(notice(page)).toBeVisible();
+    repair();
+    await notice(page).getByRole("button", { name: "Retry" }).click();
+    await expect(notice(page)).toHaveCount(0);
+    await page.goto("/decks/2?tab=notes");
+    await expect(page.getByRole("article", { name: "Plan" })).toContainText("Third version.");
+  });
+
+  test("a slow save never brings the old text back", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(SAVE_URL, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    // Coming back to the tab reloads the list; this answer predates the save.
+    const listURL = `${server.baseURL}/api/decks/2/notes`;
+    const stale = await (await page.request.get(listURL)).json();
+    let lists = 0;
+    await page.route(listURL, async (route) => {
+      if (route.request().method() !== "GET" || lists++ > 0) return route.fallback();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({ json: stale }).catch(() => {});
+    });
+
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("status")).toHaveText("Saving…");
+    await page.getByRole("tab", { name: "Decklist" }).click();
+    await openTab(page, "Notes");
+    await expect(editor(page)).toHaveValue("Second version.");
+    expect(lists).toBe(1);
+    release();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(page.getByRole("article", { name: "Plan" })).toContainText("Second version.");
+    await page.waitForTimeout(600);
+    await expect(page.getByRole("article", { name: "Plan" })).toContainText("Second version.");
+  });
+
+  test("a note that's too long says why and can be shortened", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("x".repeat(100_001));
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("alert")).toContainText("longer than 100000 characters");
+    await expect(panel.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    expect((await editor(page).inputValue()).length).toBe(100_001);
+    await editor(page).fill("Short again.");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("article", { name: "Plan" })).toContainText("Short again.");
+  });
+
+  test("a list that can't refresh leaves the editor alone", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    const repair = await breakSaves(page);
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Second version.");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("alert")).toContainText(SAVE_ERROR);
+    let failedLists = 0;
+    await page.route(/\/api\/decks\/2\/notes$/, (route) => {
+      failedLists++;
+      return route.fulfill({ status: 400, json: { error: "no" } });
+    });
+    await page.getByRole("tab", { name: "Decklist" }).click();
+    await openTab(page, "Notes");
+    await expect.poll(() => failedLists).toBeGreaterThan(0);
+    await expect(editor(page)).toHaveValue("Second version.");
+    repair();
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(editor(page)).toHaveCount(0);
+  });
+
+  test("reloading with unsaved text asks first", async ({ page, server }) => {
+    const panel = await openWithNote(page, server);
+    const repair = await breakSaves(page);
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      void dialog.accept();
+    });
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await editor(page).click();
+    await page.keyboard.type("More. ");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect(panel.getByRole("alert")).toContainText(SAVE_ERROR);
+    await page.reload();
+    expect(dialogs).toEqual(["beforeunload"]);
+    repair();
+    await page.reload();
+    expect(dialogs).toHaveLength(1);
+  });
+});
+
 test.describe("unknown deck", () => {
   test.use({ allowedErrors: /status of 404 .*\/api\/decks\/9999/ });
 

@@ -23,6 +23,7 @@ import { DetailedLogsNotice } from "./DetailedLogsNotice";
 import { AppErrorFallback, ErrorBoundary } from "./ErrorBoundary";
 import { LiveStatus } from "./LiveStatus";
 import { Plasma } from "./Plasma";
+import { UnsavedDeckNotesNotice } from "./UnsavedDeckNotesNotice";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { OrbLogo } from "./OrbLogo";
 
@@ -144,6 +145,9 @@ export function Layout() {
                 </div>
                 <ErrorBoundary label="ConfigResetNotice" fallback={() => null}>
                   <ConfigResetNotice />
+                </ErrorBoundary>
+                <ErrorBoundary label="UnsavedDeckNotesNotice" fallback={() => null}>
+                  <UnsavedDeckNotesNotice />
                 </ErrorBoundary>
                 <ErrorBoundary label="DetailedLogsNotice" fallback={() => null}>
                   <DetailedLogsNotice onOverview={location.pathname === "/"} />

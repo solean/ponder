@@ -89,3 +89,8 @@ export function isDeckNoteBehind(note: Pick<DeckNote, "deckVersion">, currentVer
 export function sameDeckNoteInput(a: DeckNoteInput, b: DeckNoteInput): boolean {
   return a.kind === b.kind && a.title === b.title && a.content === b.content;
 }
+
+/** What a note will be called once saved: the server fills in a blank title. */
+export function deckNoteInputTitle(input: DeckNoteInput): string {
+  return input.title.trim() || DECK_NOTE_DEFAULT_TITLES[input.kind];
+}

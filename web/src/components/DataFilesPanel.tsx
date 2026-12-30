@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
+import { useDeckNoteDraftStore } from "../lib/useDeckNoteDrafts";
 import { useFeatures } from "../lib/useFeatures";
 import { APP_NAME } from "../lib/branding";
 import { shortenHomePath } from "../lib/format";
@@ -56,6 +57,7 @@ function plural(count: number, noun: string): string {
 export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
   const { ai } = useFeatures();
   const queryClient = useQueryClient();
+  const deckNoteDrafts = useDeckNoteDraftStore();
   const native = Boolean(status.capabilities?.pickFile);
   const canReveal = Boolean(status.capabilities?.reveal);
   const [dataset, setDataset] = useState<DataExportDataset>("matches");
@@ -66,6 +68,8 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
   // A restore or delete changes every page's data, so refetch all of it.
   const refreshEverything = (result: DataFileResult) => {
     keepStatus(result);
+    // The new data may use the same ids for different notes.
+    deckNoteDrafts.clear();
     void queryClient.invalidateQueries();
   };
 

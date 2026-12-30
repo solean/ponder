@@ -189,7 +189,7 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 
 	info := env.MatchGameRoomStateChangedEvent.GameRoomInfo
 	config := info.GameRoomConfig
-	if config.MatchID == "" {
+	if config.MatchID == "" || p.deletedMatch(config.MatchID) {
 		return nil
 	}
 

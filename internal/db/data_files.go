@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"modernc.org/sqlite"
 )
 
@@ -24,13 +26,12 @@ var ErrBackupDamaged = errors.New("that backup is damaged and can't be restored"
 // ErrSameFileAsDatabase means a backup or restore named the live database itself.
 var ErrSameFileAsDatabase = errors.New("choose a file other than the database Ponder is using")
 
-// keepOnDeleteAll lists the tables DeleteAllData leaves alone. None holds
-// tracked history: they are card and set reference caches that would only be
-// downloaded again, and ingest_state, whose log offsets keep the lines already
-// read from being imported again once tracking resumes.
+// keepOnDeleteAll lists tables exempt from wholesale deletion. We reset
+// parser state and account names separately so cursors and maintenance
+// markers survive alongside the reference caches.
 var keepOnDeleteAll = map[string]bool{
 	"ingest_state":        true,
-	"app_metadata":        true, // Cleared of account names below; the rest are one-time markers.
+	"app_metadata":        true,
 	"card_catalog":        true,
 	"card_name_misses":    true,
 	"card_types":          true,
@@ -291,6 +292,9 @@ func (s *Store) DeleteAllData(ctx context.Context) error {
 		strings.ReplaceAll(appMetadataPlayerNameKey, "_", `\_`)+"%"); err != nil {
 		return fmt.Errorf("clear account names: %w", err)
 	}
+	if err := resetIngestCheckpoints(ctx, tx); err != nil {
+		return fmt.Errorf("reset ingest checkpoints: %w", err)
+	}
 	// New rows start from id 1 again, as in a new database.
 	var hasSequence bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence')`).Scan(&hasSequence); err != nil {
@@ -313,6 +317,57 @@ func (s *Store) DeleteAllData(ctx context.Context) error {
 	var busy, logFrames, checkpointed int64
 	_ = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed)
 	return nil
+}
+
+func resetIngestCheckpoints(ctx context.Context, tx *sql.Tx) error {
+	// Arena may still send updates for the last match in each log or a
+	// second result for a match awaiting rank. Ignore those across files.
+	checkpoints, err := parserCheckpoints(ctx, tx)
+	if err != nil {
+		return err
+	}
+	deleted := make(checkpoint.DeletedMatches)
+	var prior checkpoint.DeletedMatches
+	for _, data := range checkpoints {
+		var wire struct {
+			ActiveMatchID           string
+			PendingCompletedMatches []string
+			DeletedMatchHashes      checkpoint.DeletedMatches
+		}
+		if !checkpoint.Decode(data, &wire) {
+			continue
+		}
+		deleted.Add(wire.ActiveMatchID)
+		for _, matchID := range wire.PendingCompletedMatches {
+			deleted.Add(matchID)
+		}
+		if len(wire.DeletedMatchHashes) != 0 {
+			prior = wire.DeletedMatchHashes
+		}
+	}
+	// Deleting twice before the next match must not reopen the first one.
+	if len(deleted) == 0 {
+		deleted = prior
+	}
+
+	// A missing or invalid context means a legacy cursor: the parser would
+	// reconstruct all the deleted state from the prefix on its next read.
+	empty := fmt.Sprintf(`{"Version":%d}`, checkpoint.Version)
+	if _, err := tx.ExecContext(ctx, `UPDATE ingest_state SET context_json = ?`, empty); err != nil {
+		return err
+	}
+	if len(deleted) == 0 {
+		_, err := tx.ExecContext(ctx, `DELETE FROM app_metadata WHERE key = 'parser_checkpoint'`)
+		return err
+	}
+	data, err := json.Marshal(struct {
+		Version            int
+		DeletedMatchHashes checkpoint.DeletedMatches
+	}{checkpoint.Version, deleted})
+	if err != nil {
+		return err
+	}
+	return saveParserCheckpoint(ctx, tx, string(data))
 }
 
 func deletableTables(ctx context.Context, conn *sql.Conn) ([]string, error) {

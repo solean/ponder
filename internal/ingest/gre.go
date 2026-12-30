@@ -386,6 +386,10 @@ func (p *Parser) handleGREJSON(ctx context.Context, tx *sql.Tx, line string, sta
 		if msg.GameStateMessage.GameInfo != nil {
 			if strings.TrimSpace(msg.GameStateMessage.GameInfo.MatchID) != "" {
 				matchID = strings.TrimSpace(msg.GameStateMessage.GameInfo.MatchID)
+				if p.deletedMatch(matchID) {
+					connectDeck = nil
+					continue
+				}
 			}
 			if matchID != "" && msg.GameStateMessage.GameInfo.GameNumber > 0 {
 				state.rememberGameNumber(matchID, msg.GameStateMessage.GameInfo.GameNumber)

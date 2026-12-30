@@ -1,18 +1,14 @@
 package db
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"github.com/solean/ponder/internal/model"
 )
 
@@ -95,21 +91,28 @@ func knownArenaAccounts(ctx context.Context, conn dbConn) (map[string]struct{}, 
 		add(personaID)
 	}
 
-	checkpoints, err := queryStrings(ctx, conn, `
-		SELECT value FROM app_metadata WHERE key = 'parser_checkpoint'
-		UNION ALL
-		SELECT context_json FROM ingest_state WHERE context_json != ''
-	`)
+	checkpoints, err := parserCheckpoints(ctx, conn)
 	if err != nil {
 		return nil, fmt.Errorf("list parser checkpoints: %w", err)
 	}
-	for _, checkpoint := range checkpoints {
-		add(checkpointPersonaID(checkpoint))
+	for _, data := range checkpoints {
+		var wire struct{ PersonaID string }
+		if checkpoint.Decode(data, &wire) {
+			add(wire.PersonaID)
+		}
 	}
 	return personas, nil
 }
 
-func queryStrings(ctx context.Context, conn dbConn, query string, args ...any) ([]string, error) {
+func parserCheckpoints(ctx context.Context, conn queryer) ([]string, error) {
+	return queryStrings(ctx, conn, `
+		SELECT value FROM app_metadata WHERE key = 'parser_checkpoint'
+		UNION ALL
+		SELECT context_json FROM ingest_state WHERE context_json != ''
+	`)
+}
+
+func queryStrings(ctx context.Context, conn queryer, query string, args ...any) ([]string, error) {
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -124,32 +127,6 @@ func queryStrings(ctx context.Context, conn dbConn, query string, args ...any) (
 		out = append(out, value)
 	}
 	return out, rows.Err()
-}
-
-// checkpointPersonaID reads the PersonaID field of a parser checkpoint, which
-// the ingest package stores as JSON, optionally gzipped behind a "gzip:"
-// prefix. Unreadable checkpoints contribute no account.
-func checkpointPersonaID(data string) string {
-	payload := []byte(data)
-	if packed, ok := strings.CutPrefix(data, "gzip:"); ok {
-		compressed, err := base64.StdEncoding.DecodeString(packed)
-		if err != nil {
-			return ""
-		}
-		reader, err := gzip.NewReader(bytes.NewReader(compressed))
-		if err != nil {
-			return ""
-		}
-		defer reader.Close()
-		if payload, err = io.ReadAll(reader); err != nil {
-			return ""
-		}
-	}
-	var wire struct{ PersonaID string }
-	if json.Unmarshal(payload, &wire) != nil {
-		return ""
-	}
-	return wire.PersonaID
 }
 
 // PersonaWatermarks records each root table's highest rowid when an ingest

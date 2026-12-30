@@ -190,10 +190,17 @@ test("opening at login adds a login item, and unlocks starting hidden", async ({
 });
 
 test.describe("your data", () => {
-  test("downloads the chosen dataset and format", async ({ page }) => {
+  const exportScope = /account IDs from all Arena accounts/;
+
+  test("discloses all accounts before downloading CSV and JSON with one account selected", async ({ page }) => {
+    await choose(page, "Arena account", /Altmage/);
+    await expect(page.getByText(/Showing Altmage/)).toBeVisible();
     const download = async () => {
+      const link = page.getByRole("link", { name: "Download" });
+      await expect(page.getByText(exportScope)).toBeVisible();
+      await expect(link).toHaveAccessibleDescription(exportScope);
       const event = page.waitForEvent("download");
-      await page.getByRole("link", { name: "Download" }).click();
+      await link.click();
       const file = await event;
       return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
     };
@@ -201,12 +208,31 @@ test.describe("your data", () => {
     expect(matches.name).toMatch(/^Ponder .*\.csv$/);
     expect(matches.text.trim().split("\n")).toHaveLength(15); // Header and 14 matches.
     expect(matches.text).toContain("Moonbright");
+    expect(matches.text).toContain("E2EMAINACCOUNT");
+    expect(matches.text).toContain("E2EALTACCOUNT");
+
+    await choose(page, "Export format", "JSON");
+    const rows = JSON.parse((await download()).text);
+    expect(rows).toHaveLength(14);
+    expect(rows).toContainEqual(expect.objectContaining({ arena_account: "E2EMAINACCOUNT", opponent_name: "Moonbright" }));
+    expect(rows).toContainEqual(expect.objectContaining({ arena_account: "E2EALTACCOUNT", opponent_name: "Foxglove" }));
 
     await choose(page, "Export$", /Draft/);
-    await choose(page, "Export format", "JSON");
     const drafts = await download();
     expect(drafts.name).toMatch(/\.json$/);
     expect(JSON.parse(drafts.text)).toHaveLength(42 + 39); // One row per pick.
+  });
+
+  test("describes the account scope on the desktop Export button before opening the save dialog", async ({ page }) => {
+    await page.route("**/api/runtime/status", async (route) => {
+      const response = await route.fetch();
+      const status = await response.json();
+      await route.fulfill({ response, json: { ...status, capabilities: { ...status.capabilities, pickFile: true } } });
+    });
+    await page.reload();
+    await choose(page, "Export$", "Economy");
+    await expect(page.getByText(exportScope)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Export…", exact: true })).toHaveAccessibleDescription(exportScope);
   });
 
   test("deleting asks first, keeps a copy and empties the app", async ({ page, server }) => {

@@ -161,6 +161,8 @@ lets you:
 
 - **Back up** all your data to a file, and **restore** from one later.
 - **Export** matches, draft picks, or economy history as CSV or JSON.
+  Exports include data and account IDs from all Arena accounts, even if you
+  selected a single account in Settings.
 - **Delete all data** to start fresh. Your settings stay.
 
 Ponder writes its own logs to `~/Library/Logs/Ponder/ponder.log`. When the

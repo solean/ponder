@@ -180,7 +180,15 @@ function ShortcutField({ value, disabled, onChange }: { value: string; disabled?
   return (
     <button type="button" className={`settings-shortcut${recording ? " is-recording" : ""}`} disabled={disabled}
       aria-label={recording ? "Press a new shortcut, or Escape to cancel" : `Change shortcut, currently ${value.split("+").join(" ")}`}
-      onClick={() => (recording ? stop() : setRecording(true))}
+      // WebKit would also blur the button here, so the click meant to cancel would
+      // find recording already stopped and start it again.
+      onMouseDown={(event) => { if (recording) event.preventDefault(); }}
+      onClick={(event) => {
+        if (recording) { stop(); return; }
+        // WebKit doesn't focus a clicked button, and only a focused one gets the keys.
+        event.currentTarget.focus();
+        setRecording(true);
+      }}
       onBlur={stop}
       onKeyDown={(event) => {
         if (!recording || event.key === "Tab") return;

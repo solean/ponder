@@ -29,6 +29,7 @@ for (const [kind, query, option, path] of [
   ["card", "skyfire", /Skyfire Dragon/, "/cards/990015"],
   ["draft", "premier draft", /Premier Draft/, "/drafts/1"],
   ["match by opponent", "moonbright", /Moonbright/, "/matches/12"],
+  ["match by deck and event", "tidal ladder", /Saltmarsh/, "/matches/5"],
 ] as const) {
   test(`jumps to a ${kind}`, async ({ page }) => {
     const { input, options } = await openPalette(page);

@@ -61,6 +61,8 @@ test.describe("with matches", () => {
   });
 
   test("splits add up to every match", async ({ page }) => {
+    // They cover the newest 500 matches, so the panel names its sample.
+    await expect(page.getByRole("main")).toContainText(/Performance Splits\s*last 14 matches · 14 decided/);
     for (const split of [
       /Constructed\s*6W–3L/, /Limited\s*3W–2L/, /On the play\s*9W–2L/, /On the draw\s*0W–3L/,
       /Best of one\s*8W–5L/, /Best of three\s*1W–0L/,

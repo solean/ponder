@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 // Replay status drives payload reloads only when the open match has changed.
 const historyKeys = new Set([
   "runtime-status", "arena-accounts", "overview", "rank-history", "economy",
-  "matches", "match-detail", "match-timeline", "match-replay-status",
+  "matches", "match-index", "match-detail", "match-timeline", "match-replay-status",
   "decks", "deck", "deck-analytics", "deck-matchups", "card-index", "card-detail",
   "drafts", "draft-picks", "draft-analytics", "limited-matchups", "matchup-refs", "analytics-games",
 ]);

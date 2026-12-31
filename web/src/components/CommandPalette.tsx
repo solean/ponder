@@ -31,8 +31,6 @@ import { SetSymbol } from "./SetSymbol";
 
 const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 const SHORTCUT_LABEL = isMac ? "⌘K" : "Ctrl+K";
-// Shares the Overview's cache entry, so opening the palette there costs nothing.
-const RECENT_MATCH_LIMIT = 500;
 // Reopening the palette shouldn't refetch every list each time.
 const LIST_STALE_MS = 60_000;
 // Same cache entries as card hovers elsewhere, so art seen once stays put.
@@ -62,7 +60,7 @@ const ACTION_PENDING: Partial<Record<PaletteActionId, string>> = {
 
 /**
  * Titlebar search button plus the ⌘K / Ctrl+K palette it opens: jump to a
- * page, deck, card, draft or recent match, or run a common action.
+ * page, deck, card, draft or match, or run a common action.
  */
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
@@ -117,16 +115,12 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   const decksQuery = useQuery({ queryKey: ["decks"], queryFn: () => api.decks(), staleTime: LIST_STALE_MS });
   const cardsQuery = useQuery({ queryKey: ["card-index"], queryFn: api.cardIndex, staleTime: LIST_STALE_MS });
   const draftsQuery = useQuery({ queryKey: ["drafts"], queryFn: api.drafts, staleTime: LIST_STALE_MS });
-  const matchesQuery = useQuery({
-    queryKey: ["matches", RECENT_MATCH_LIMIT],
-    queryFn: () => api.matches(RECENT_MATCH_LIMIT),
-    staleTime: LIST_STALE_MS,
-  });
+  const matchesQuery = useQuery({ queryKey: ["match-index"], queryFn: api.matchIndex, staleTime: LIST_STALE_MS });
   const statusQuery = useQuery({ queryKey: ["runtime-status"], queryFn: api.runtimeStatus });
   const arenaQuery = useQuery({ queryKey: ["arena-status"], queryFn: api.arenaStatus, staleTime: 10_000 });
 
   const drafts = draftsQuery.data;
-  const matches = matchesQuery.data?.matches;
+  const matches = matchesQuery.data;
   const { lookup } = useEventSets([
     ...(drafts ?? []).map((draft) => draft.eventName),
     ...(matches ?? []).map((match) => match.eventName),

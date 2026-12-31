@@ -1,7 +1,7 @@
 import { eventDisplayName, parseEventName } from "./events";
 import { formatGameFormat, formatRelativeTime, formatShortDateTime } from "./format";
 import type { SetLookup } from "./useEventSets";
-import type { ArenaStatus, CardIndexEntry, DeckSummary, DraftSession, Match, RuntimeStatus } from "./types";
+import type { ArenaStatus, CardIndexEntry, DeckSummary, DraftSession, MatchIndexEntry, RuntimeStatus } from "./types";
 import type { ThemeMode } from "./theme";
 
 export type PaletteGroupId = "pages" | "decks" | "cards" | "drafts" | "matches" | "actions";
@@ -53,12 +53,9 @@ const GROUP_LABELS: Record<PaletteGroupId, string> = {
   decks: "Decks",
   cards: "Cards",
   drafts: "Drafts",
-  matches: "Recent matches",
+  matches: "Matches",
   actions: "Actions",
 };
-
-/** Chip labels, where the section heading is longer. */
-const SCOPE_LABELS: Record<PaletteGroupId, string> = { ...GROUP_LABELS, matches: "Matches" };
 
 // Pages and actions are a short fixed list, so ahead of records they never
 // crowd results out, and "dark" reaches the theme action before an opponent
@@ -68,7 +65,7 @@ export const GROUP_ORDER: PaletteGroupId[] = ["pages", "actions", "decks", "card
 /** Scopes in chip and Tab order. */
 export const PALETTE_SCOPES: { id: PaletteScope; label: string }[] = [
   { id: "all", label: "All" },
-  ...GROUP_ORDER.map((id) => ({ id, label: SCOPE_LABELS[id] })),
+  ...GROUP_ORDER.map((id) => ({ id, label: GROUP_LABELS[id] })),
 ];
 
 /**
@@ -172,7 +169,7 @@ export function draftItems(drafts: DraftSession[], lookup: SetLookup): PaletteIt
     });
 }
 
-export function matchItems(matches: Match[], lookup: SetLookup): PaletteItem[] {
+export function matchItems(matches: MatchIndexEntry[], lookup: SetLookup): PaletteItem[] {
   return [...matches]
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .map((match) => {

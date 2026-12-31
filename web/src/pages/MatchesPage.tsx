@@ -68,14 +68,11 @@ function applyFilters(matches: Match[], filters: MatchFilters): Match[] {
   });
 }
 
-// Mirrors the server's matchListMaxLimit: the page filters, groups, and tallies
-// the whole corpus client-side, so it asks for all of it. The server clamps.
-const MATCH_FETCH_LIMIT = 20000;
-
 export function MatchesPage() {
   const pageQuery = useQuery({
     queryKey: ["matches"],
-    queryFn: () => api.matches(MATCH_FETCH_LIMIT),
+    // The page filters, groups and tallies client-side, so it needs every match.
+    queryFn: api.allMatches,
   });
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
@@ -85,7 +82,6 @@ export function MatchesPage() {
   const [groupByEvent, setGroupByEvent] = useState(true);
 
   const matches = useMemo(() => data?.matches ?? [], [data]);
-  const totalMatches = data?.total ?? matches.length;
   const { lookup: setLookup } = useEventSets(matches.map((match) => match.eventName));
 
   const eventOptions = useMemo(
@@ -152,8 +148,7 @@ export function MatchesPage() {
   const filtersActive = hasActiveMatchFilters(filters);
   const summary = matchListSummary({
     shown: filtered.length,
-    fetched: matches.length,
-    total: totalMatches,
+    total: matches.length,
     filtersActive,
     record: filteredRecord,
   });

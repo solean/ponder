@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -143,6 +144,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/rank-history", s.handleRankHistory)
 	mux.HandleFunc("/api/economy", s.handleEconomy)
 	mux.HandleFunc("/api/matches", s.handleMatches)
+	mux.HandleFunc("/api/matches/index", s.handleMatchIndex)
 	mux.HandleFunc("/api/matches/", s.handleMatchDetail)
 	mux.HandleFunc("/api/match-tags", s.handleMatchTagUsage)
 	mux.HandleFunc("/api/limited/matchups", s.handleLimitedMatchups)
@@ -739,8 +741,8 @@ func (s *Server) handleEconomy(w http.ResponseWriter, r *http.Request) {
 
 const (
 	matchListDefaultLimit = 200
-	// matchListMaxLimit caps the page at roughly a 10 MB JSON payload, which is
-	// also the point where the browser table stops being usable.
+	// matchListMaxLimit caps one page at roughly a 10 MB JSON payload. Older
+	// matches follow in further pages; see the before parameter.
 	matchListMaxLimit = 20000
 )
 
@@ -758,8 +760,22 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 	limit := parseMatchListLimit(r.URL.Query().Get("limit"))
 	event := strings.TrimSpace(r.URL.Query().Get("event"))
 	result := strings.TrimSpace(r.URL.Query().Get("result"))
+	// The last match of the previous page.
+	var before int64
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, "invalid before match id")
+			return
+		}
+		before = id
+	}
 
-	rows, err := s.store.ListMatches(r.Context(), limit, event, result)
+	rows, err := s.store.ListMatchesBefore(r.Context(), before, limit, event, result)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "match not found")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "load matches", err)
 		return
@@ -771,6 +787,15 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 	}
 	s.enrichMatchDeckColors(r.Context(), rows)
 	writeJSON(w, http.StatusOK, model.MatchListResponse{Matches: rows, Total: total})
+}
+
+func (s *Server) handleMatchIndex(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.ListMatchIndex(r.Context())
+	if err != nil {
+		writeInternalError(w, "load match index", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
 }
 
 func inAccountScope(w http.ResponseWriter, kind string, err error) bool {
@@ -972,7 +997,7 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The page lists every match and tallies the deck's record from them.
-	out, err := s.store.GetDeckDetail(r.Context(), id, matchListMaxLimit)
+	out, err := s.store.GetDeckDetail(r.Context(), id, math.MaxInt64)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "deck not found")
 		return

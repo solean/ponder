@@ -119,6 +119,41 @@ test.describe("overlay", () => {
     await expect(overlay.getByRole("button", { name: "Change shortcut, currently Alt Shift J" })).toBeVisible();
   });
 
+  test("records and cancels a shortcut when clicks don't focus buttons, as in WebKit", async ({ page }) => {
+    // The desktop app runs in WebKit, where pressing the mouse on a button
+    // moves focus to the page instead.
+    await page.addInitScript(() =>
+      window.addEventListener("mousedown", (event) => {
+        if (event.defaultPrevented || !(event.target as Element).closest("button")) return;
+        event.preventDefault();
+        (document.activeElement as HTMLElement).blur();
+      }),
+    );
+    await page.reload();
+    const overlay = section(page, "Overlay");
+    const idle = overlay.getByRole("button", { name: /^Change shortcut/ });
+    const recording = overlay.getByRole("button", { name: /^Press a new shortcut/ });
+
+    await idle.click();
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(idle).toBeVisible();
+
+    await idle.click();
+    // Near the right edge, which stays put when the label changes width.
+    const box = (await recording.boundingBox())!;
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    await expect(idle).toBeVisible();
+
+    await idle.click();
+    await overlay.getByText("Live preview").click();
+    await expect(idle).toBeVisible();
+
+    await idle.click();
+    await page.keyboard.press("Alt+Shift+j");
+    await expect(overlay.getByRole("button", { name: "Change shortcut, currently Alt Shift J" })).toBeVisible();
+  });
+
   test("the opacity slider saves when released", async ({ page }) => {
     const slider = section(page, "Overlay").getByRole("slider", { name: "Background opacity" });
     await slider.focus();

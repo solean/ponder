@@ -1,7 +1,7 @@
 import { ApiError, BACKEND_UNREACHABLE_MESSAGE, apiErrorFromResponse, requestJSON } from "./apiError";
 import type { OverlaySettings } from "./overlaySettings";
 import { expandCompactReplay, type CompactReplay } from "./replay/compact";
-import { waitForBackend } from "./startup";
+import { waitForBackend, type StartupTarget } from "./startup";
 import type {
   AiStatus,
   Features,
@@ -110,6 +110,10 @@ function analyticsGamesSearch(params: DeckAnalyticsGamesParams): URLSearchParams
 
 export const api = {
   waitForStartup: (signal: AbortSignal) => waitForBackend(`${API_BASE}/api/health`, signal),
+  // These three exist only while startup has failed.
+  retryStartup: () => postJSON<{ status: string }>("/api/startup/retry"),
+  quitFromStartup: () => postJSON<{ status: string }>("/api/startup/quit"),
+  openFromStartup: (target: StartupTarget) => postJSON<{ ok: boolean }>("/api/startup/open", { target }),
   overview: () => getJSON<Overview>("/api/overview"),
   dailyActivity: (days: ActivityDayBoundary[]) =>
     postJSON<DailyActivityTotals[]>("/api/activity", { days }),

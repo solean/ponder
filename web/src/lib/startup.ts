@@ -1,4 +1,32 @@
-class StartupFailure extends Error {}
+/** What the desktop app reports when startup fails; see internal/api/startup.go. */
+export type StartupFailureDetails = {
+  kind: "newer" | "legacy" | "damaged" | "storage" | "full" | "busy" | "unknown";
+  message: string;
+  databasePath?: string;
+  databaseExists: boolean;
+  databaseSizeBytes: number;
+  backupCount: number;
+  newestBackup?: { name: string; modifiedAt: string; sizeBytes: number };
+  appLogPath?: string;
+  version: string;
+  osVersion?: string;
+};
+
+/** What the startup screen can open; the app decides which path or page that is. */
+export type StartupTarget = "database" | "backups" | "log" | "update";
+
+/**
+ * Startup failed, so waiting won't help. `failure` is set when the app itself
+ * reported it, and startup can be run again.
+ */
+export class StartupError extends Error {
+  constructor(message: string, readonly failure?: StartupFailureDetails) {
+    super(message);
+  }
+}
+
+/** Nothing has failed yet, but the backend isn't ready. Waiting longer may help. */
+export class StartupTimeout extends Error {}
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -32,23 +60,23 @@ export async function waitForBackend(
     const timer = setTimeout(() => request.abort(), Math.min(5_000, deadline - Date.now()));
     try {
       const response = await fetch(url, { signal: request.signal, cache: "no-store" });
-      const body = await response.json() as { status?: string; error?: string };
+      const body = await response.json() as { status?: string; error?: string; failure?: StartupFailureDetails };
       signal.throwIfAborted();
       if (response.ok && body.status === "ok") return true;
       if (response.status === 401 || response.status === 403) {
-        throw new StartupFailure(
+        throw new StartupError(
           `Ponder’s startup request was rejected (${response.status}): ${body.error || "access denied"}`,
         );
       }
       if (body.status === "failed") {
-        throw new StartupFailure(body.error || "Ponder could not start. Restart the app and try again.");
+        throw new StartupError(body.error || "Ponder could not start. Restart the app and try again.", body.failure);
       }
       if (response.ok) {
-        throw new StartupFailure("Ponder received an unexpected response. Restart the app and try again.");
+        throw new StartupError("Ponder received an unexpected response. Restart the app and try again.");
       }
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof StartupFailure) throw error;
+      if (error instanceof StartupError) throw error;
       // A dev server may briefly refuse connections or return non-JSON while
       // its backend starts. These failures are retryable within the deadline.
     } finally {
@@ -57,5 +85,5 @@ export async function waitForBackend(
     }
     await pause(Math.max(0, Math.min(pollMs, deadline - Date.now())), signal);
   }
-  throw new Error("Ponder is taking longer than expected to start. Try again, or restart the app if this continues.");
+  throw new StartupTimeout("Ponder is taking longer than expected to start.");
 }

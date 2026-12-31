@@ -1,5 +1,6 @@
 import { APP_NAME } from "./branding";
 import { formatBytes } from "./format";
+import type { StartupFailureDetails } from "./startup";
 import type { RuntimeStatus } from "./types";
 
 /**
@@ -51,6 +52,23 @@ export function buildDiagnostics(status: RuntimeStatus, now: Date = new Date()):
     `Detailed logs: ${status.detailedLogs ?? "unknown"}`,
     `App log: ${status.appLogPath ? fileLine(status.appLogPath, status.appLogPathExists) : "not written by this build"}`,
     `Database: ${status.dbSizeBytes > 0 ? formatBytes(status.dbSizeBytes) : "not created yet"}`,
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+/** The same summary for when Ponder can't start, so there is no runtime status to report. */
+export function buildStartupDiagnostics(failure: StartupFailureDetails, now: Date = new Date()): string {
+  const database = failure.databaseExists ? formatBytes(failure.databaseSizeBytes) : "not found";
+  const lines = [
+    `${APP_NAME} diagnostics`,
+    `Generated: ${now.toISOString()}`,
+    `App version: ${failure.version || "unknown"}`,
+    `OS: ${failure.osVersion || "unknown"}`,
+    `Startup: failed (${failure.kind})`,
+    `Error: ${redactPaths(failure.message)}`,
+    `Database: ${failure.databasePath ? `${redactPaths(failure.databasePath)} (${database})` : "unknown location"}`,
+    `Backups: ${failure.newestBackup ? `${failure.backupCount}, newest ${failure.newestBackup.modifiedAt}` : "none found"}`,
+    `App log: ${failure.appLogPath ? redactPaths(failure.appLogPath) : "not written by this build"}`,
   ];
   return `${lines.join("\n")}\n`;
 }

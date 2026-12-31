@@ -54,7 +54,7 @@ func TestStartupFailureKeepsPathsOutOfTheLogFile(t *testing.T) {
 	_, logDir := setupLogging()
 
 	app := &App{}
-	app.failStartup("open database", errors.New("open "+home+"/custom/ponder.db: permission denied"))
+	app.failStartup("open database", errors.New("open "+home+"/custom/ponder.db: permission denied"), home+"/custom/ponder.db")
 
 	data, err := os.ReadFile(filepath.Join(logDir, "ponder.log"))
 	if err != nil {

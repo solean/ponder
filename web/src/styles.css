@@ -14336,6 +14336,86 @@ html.overlay-document .card-preview-popover {
   margin-bottom: 0.75rem;
 }
 
+/* A failed startup has steps and paths to read, so it's wider and left-aligned. */
+.startup-card.is-failure {
+  width: min(100%, 38rem);
+  text-align: left;
+}
+
+.startup-card.is-failure h1 {
+  margin-top: 0;
+}
+
+.startup-steps {
+  margin: 0 0 1.5rem;
+  padding-inline-start: 1.4rem;
+  list-style: decimal;
+  line-height: 1.5;
+}
+
+.startup-steps li + li {
+  margin-top: 0.5rem;
+}
+
+.startup-steps code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.startup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.startup-card .startup-note {
+  min-height: 1.25rem;
+  margin: 0.6rem 0 0.9rem;
+  font-size: var(--text-sm);
+}
+
+.startup-facts {
+  margin: 0 0 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.startup-facts > div {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.startup-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.startup-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.startup-facts dd > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.startup-facts dd > button {
+  flex-shrink: 0;
+}
+
+.startup-path {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* Desktop replay: one frame around the game, with transport outside the board scroll area. */
 .match-replay-panel > .panel-head {
   margin-block-end: 0.75rem;

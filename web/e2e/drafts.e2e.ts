@@ -25,9 +25,72 @@ test.describe("draft list", () => {
   test("the format filter applies to every tab", async ({ page }) => {
     await choose(page, "Format", /Premier/);
     await expect(page.getByText("1 of 2 sessions")).toBeVisible();
-    const performance = await openTab(page, "Performance");
-    await expect(performance.getByText("4 games · 4 matches")).toBeVisible();
-    await expect(performance.getByRole("button", { name: /^Games 3–1/ })).toBeVisible();
+    const cards = await openTab(page, "Card Performance");
+    await expect(cards.getByText("4 games · 4 matches")).toBeVisible();
+    const analytics = await openTab(page, "Analytics");
+    await expect(analytics.getByText("4 games · 4 matches")).toBeVisible();
+    await expect(analytics.getByRole("button", { name: /^Games 3–1/ })).toBeVisible();
+  });
+
+  test("card performance has its own tab, apart from analytics", async ({ page }) => {
+    await expect(page.getByRole("tab")).toHaveText(["Overview", "Card Performance", "Analytics", "Matchups"]);
+    const cards = await openTab(page, "Card Performance");
+    await expect(cards.getByRole("heading", { name: "Card Performance" })).toHaveCount(1);
+    await expect(cards.getByRole("searchbox", { name: "Card" })).toBeVisible();
+    await expect(cards.getByRole("heading", { name: "Mulligans" })).toHaveCount(0);
+
+    const help = cards.getByText(/^Win rates are game-scoped/);
+    await expect(help).toBeHidden();
+    await cards.getByRole("button", { name: /games analyzed|Some metrics use fewer games/ }).hover();
+    await expect(help).toBeVisible();
+
+    const analytics = await openTab(page, "Analytics");
+    await expect(analytics.getByRole("heading", { name: "Mulligans" })).toBeVisible();
+    await expect(analytics.getByRole("searchbox", { name: "Card" })).toHaveCount(0);
+  });
+
+  test("the card table fills the window, and makes room for a card's games", async ({ page }) => {
+    // Enough cards to scroll, with a real one (whose games can load) sixth.
+    await page.route(/\/api\/drafts\/analytics(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const [real] = body.analytics.cards;
+      body.analytics.cards = Array.from({ length: 40 }, (_, index) => ({
+        ...real,
+        cardId: index === 5 ? real.cardId : 900000 + index,
+        gamesSeen: 100 - index,
+      }));
+      await route.fulfill({ response, json: body });
+    });
+    const cards = await openTab(page, "Card Performance");
+    const table = page.locator(".deck-analytics-card-scroll");
+    const games = page.locator(".deck-analytics-drilldown");
+    const height = () => table.evaluate((element) => element.clientHeight);
+    const pageOverflow = () =>
+      page.locator(".app-scroll").evaluate((element) => element.scrollHeight - element.clientHeight);
+    const gapBelow = () =>
+      page.locator(".deck-analytics-panel").evaluate((panel) => {
+        const last = panel.querySelector(".deck-analytics-card-scroll")!;
+        return panel.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+      });
+    await expect(table).toBeVisible();
+    expect(await gapBelow()).toBeLessThan(30);
+    expect(await pageOverflow()).toBeLessThanOrEqual(0);
+    const full = await height();
+
+    // The lowest row in view would end up behind the drawer without help.
+    const row = table.getByRole("row").nth(6);
+    await row.getByRole("button").first().click();
+    await expect(games.getByRole("table")).toBeVisible();
+    await expect.poll(height).toBeLessThan(full * 0.65);
+    await expect(games.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await pageOverflow()).toBeLessThanOrEqual(0);
+
+    await games.getByRole("button", { name: "Close" }).click();
+    await expect(games).toHaveCount(0);
+    await expect.poll(height).toBe(full);
+    await expect(cards).toBeVisible();
   });
 
   test("matchups split the record by your colours and theirs", async ({ page }) => {

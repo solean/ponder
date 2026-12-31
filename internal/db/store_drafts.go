@@ -203,84 +203,78 @@ func (s *Store) CompleteDraftSession(ctx context.Context, tx *sql.Tx, eventName 
 func (s *Store) RepairDraftDataFromRawEvents(ctx context.Context) error {
 	now := nowUTC()
 
-	// Picks first: the session pass reads their timestamps.
+	// Picks first: the session pass reads their timestamps. Many old picks miss
+	// a pack no saved event can supply, so they are looked at on every pass.
+	// Reading the events once, rather than once per pick, keeps that cheap.
 	_, err := s.db.ExecContext(ctx, `
 		WITH valid_events AS MATERIALIZED (
-			SELECT * FROM events_raw WHERE json_valid(payload_json)
+			SELECT id, method_name, payload_json, created_at
+			FROM events_raw
+			WHERE kind = 'outgoing'
+			  AND method_name IN ('LogBusinessEvents', 'EventPlayerDraftMakePick')
+			  AND json_valid(payload_json)
+		),
+		pick_events AS MATERIALIZED (
+			SELECT
+				id,
+				1 AS has_pack,
+				json_extract(payload_json, '$.DraftId') AS draft_id,
+				CAST(json_extract(payload_json, '$.PackNumber') AS INTEGER) AS pack_number,
+				CAST(json_extract(payload_json, '$.PickNumber') AS INTEGER) AS pick_number,
+				COALESCE(NULLIF(json_extract(payload_json, '$.EventTime'), ''), created_at) AS pick_ts,
+				json_extract(payload_json, '$.CardsInPack') AS pack_card_ids
+			FROM valid_events
+			WHERE method_name = 'LogBusinessEvents'
+			  AND json_extract(payload_json, '$.EventType') = 24
+			UNION ALL
+			SELECT
+				id,
+				0,
+				json_extract(payload_json, '$.DraftId'),
+				CAST(json_extract(payload_json, '$.Pack') AS INTEGER),
+				CAST(json_extract(payload_json, '$.Pick') AS INTEGER),
+				created_at,
+				NULL
+			FROM valid_events
+			WHERE method_name = 'EventPlayerDraftMakePick'
+		),
+		-- The newest event for each pick, preferring the kind that lists the pack.
+		best_events AS MATERIALIZED (
+			SELECT draft_session_id, pack_number, pick_number, pick_ts, pack_card_ids
+			FROM (
+				SELECT
+					ds.id AS draft_session_id,
+					pe.pack_number,
+					pe.pick_number,
+					pe.pick_ts,
+					pe.pack_card_ids,
+					ROW_NUMBER() OVER (
+						PARTITION BY ds.id, pe.pack_number, pe.pick_number
+						ORDER BY pe.has_pack DESC, pe.id DESC
+					) AS position
+				FROM pick_events pe
+				JOIN draft_sessions ds ON ds.draft_id = pe.draft_id
+			)
+			WHERE position = 1
 		)
 		UPDATE draft_picks
 		SET
-			pick_ts = COALESCE(
-				NULLIF(draft_picks.pick_ts, ''),
-				(
-					SELECT COALESCE(NULLIF(json_extract(er.payload_json, '$.EventTime'), ''), er.created_at)
-					FROM valid_events er
-					JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-					WHERE er.kind = 'outgoing'
-					  AND er.method_name = 'LogBusinessEvents'
-					  AND json_extract(er.payload_json, '$.EventType') = 24
-					  AND ds.id = draft_picks.draft_session_id
-					  AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-					  AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-					ORDER BY er.id DESC
-					LIMIT 1
-				),
-				(
-					SELECT er.created_at
-					FROM valid_events er
-					JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-					WHERE er.kind = 'outgoing'
-					  AND er.method_name = 'EventPlayerDraftMakePick'
-					  AND ds.id = draft_picks.draft_session_id
-					  AND CAST(json_extract(er.payload_json, '$.Pack') AS INTEGER) = draft_picks.pack_number
-					  AND CAST(json_extract(er.payload_json, '$.Pick') AS INTEGER) = draft_picks.pick_number
-					ORDER BY er.id DESC
-					LIMIT 1
-				)
-			),
+			pick_ts = COALESCE(NULLIF(draft_picks.pick_ts, ''), best_events.pick_ts),
 			pack_card_ids = CASE
-				WHEN COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]') THEN COALESCE(
-					(
-						SELECT json_extract(er.payload_json, '$.CardsInPack')
-						FROM valid_events er
-						JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-						WHERE er.kind = 'outgoing'
-						  AND er.method_name = 'LogBusinessEvents'
-						  AND json_extract(er.payload_json, '$.EventType') = 24
-						  AND ds.id = draft_picks.draft_session_id
-						  AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-						  AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-						ORDER BY er.id DESC
-						LIMIT 1
-					),
-					draft_picks.pack_card_ids
-				)
+				WHEN COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
+					THEN COALESCE(best_events.pack_card_ids, draft_picks.pack_card_ids)
 				ELSE draft_picks.pack_card_ids
 			END
-		WHERE (
+		FROM best_events
+		WHERE best_events.draft_session_id = draft_picks.draft_session_id
+		  AND best_events.pack_number = draft_picks.pack_number
+		  AND best_events.pick_number = draft_picks.pick_number
+		  AND (
 			COALESCE(draft_picks.pick_ts, '') = ''
-			OR COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
-		)
-		  AND EXISTS (
-			SELECT 1
-			FROM valid_events er
-			JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-			WHERE er.kind = 'outgoing'
-			  AND (
-				(
-					er.method_name = 'LogBusinessEvents'
-					AND json_extract(er.payload_json, '$.EventType') = 24
-					AND ds.id = draft_picks.draft_session_id
-					AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-					AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-				)
-				OR (
-					er.method_name = 'EventPlayerDraftMakePick'
-					AND ds.id = draft_picks.draft_session_id
-					AND CAST(json_extract(er.payload_json, '$.Pack') AS INTEGER) = draft_picks.pack_number
-					AND CAST(json_extract(er.payload_json, '$.Pick') AS INTEGER) = draft_picks.pick_number
-				)
-			  )
+			OR (
+				COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
+				AND best_events.pack_card_ids IS NOT NULL
+			)
 		  )
 	`)
 	if err != nil {

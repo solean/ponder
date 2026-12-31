@@ -19,6 +19,12 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 // browser logs every 404.
 const EXPECTED_404 = /status of 404 .*\/api\/(decks\/\d+\/primer|matches\/\d+\/review\?game=\d+)\)$/;
 
+// WebKit logs this when leaving a page cuts off one of its requests. Access
+// control can't really block a request to the page's own server, and requests
+// that fail for another reason log something else. Playwright takes the text
+// up to the first colon, in "http:", for the error's name.
+const CUT_OFF_REQUEST = /^uncaught: \/127\.0\.0\.1:\d+\/\S* due to access control checks\.$/;
+
 export const test = base.extend<Options & Fixtures>({
   serverOptions: [{}, { option: true }],
   allowedErrors: [undefined, { option: true }],
@@ -55,7 +61,7 @@ export const test = base.extend<Options & Fixtures>({
   page: async ({ page, allowedErrors }, use) => {
     const errors: string[] = [];
     const record = (message: string) => {
-      if (!EXPECTED_404.test(message) && !allowedErrors?.test(message)) errors.push(message);
+      if (!EXPECTED_404.test(message) && !CUT_OFF_REQUEST.test(message) && !allowedErrors?.test(message)) errors.push(message);
     };
     page.on("pageerror", (error) => record(`uncaught: ${error.message}`));
     page.on("console", (message) => {

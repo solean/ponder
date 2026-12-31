@@ -401,8 +401,24 @@ func matchRowSQL(ctx context.Context, source string) string {
 }
 
 func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result string) ([]model.MatchRow, error) {
+	return s.ListMatchesBefore(ctx, 0, limit, eventName, result)
+}
+
+// ListMatchesBefore returns the page that follows the match with id beforeID,
+// newest first, or the first page when beforeID is 0. Paging from a match
+// rather than by offset means one recorded meanwhile can't shift a later page.
+// It returns sql.ErrNoRows when that match doesn't exist.
+func (s *Store) ListMatchesBefore(ctx context.Context, beforeID, limit int64, eventName, result string) ([]model.MatchRow, error) {
 	if limit <= 0 {
 		limit = 200
+	}
+	var beforeTime string
+	if beforeID != 0 {
+		if err := s.db.QueryRowContext(ctx, `
+			SELECT COALESCE(started_at, ended_at, updated_at) FROM matches
+			WHERE id = ? AND `+accountScope(ctx, "persona_id"), beforeID).Scan(&beforeTime); err != nil {
+			return nil, fmt.Errorf("find match %d to page from: %w", beforeID, err)
+		}
 	}
 	query := matchRowSQL(ctx, `(
 			-- Pick the page first: the columns above run several subqueries per
@@ -411,11 +427,12 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 			FROM matches m
 			WHERE (? = '' OR m.event_name = ?)
 			  AND (? = '' OR m.result = ?)
+			  AND (? = 0 OR (COALESCE(m.started_at, m.ended_at, m.updated_at), m.id) < (?, ?))
 			  AND `+accountScope(ctx, "m.persona_id")+`
-			ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
+			ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC, m.id DESC
 			LIMIT ?
-		)`) + ` ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC`
-	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, limit)
+		)`) + ` ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC, m.id DESC`
+	rows, err := s.db.QueryContext(ctx, query, eventName, eventName, result, result, beforeID, beforeTime, beforeID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list matches: %w", err)
 	}
@@ -466,6 +483,52 @@ func (s *Store) ListMatches(ctx context.Context, limit int64, eventName, result 
 	}
 
 	return resultRows, nil
+}
+
+// ListMatchIndex returns what search needs to find any match, newest first. It
+// covers the whole history, so it skips the per-match work ListMatches does.
+func (s *Store) ListMatchIndex(ctx context.Context) ([]model.MatchIndexEntry, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.id, COALESCE(m.opponent_name, ''), COALESCE(m.event_name, ''), COALESCE(d.format, ''),
+			COALESCE(d.name, ''), COALESCE(m.started_at, ''), COALESCE(m.result, 'unknown')
+		FROM matches m
+		LEFT JOIN match_decks md ON md.id = (
+			SELECT first_md.id FROM match_decks first_md
+			WHERE first_md.match_id = m.id AND `+accountScopeVia(ctx, "first_md.deck_id", "decks")+`
+			ORDER BY first_md.id LIMIT 1
+		)
+		LEFT JOIN decks d ON d.id = md.deck_id
+		WHERE `+accountScope(ctx, "m.persona_id")+`
+		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC, m.id DESC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list match index: %w", err)
+	}
+	defer rows.Close()
+
+	out := []model.MatchIndexEntry{}
+	for rows.Next() {
+		var entry model.MatchIndexEntry
+		if err := rows.Scan(&entry.ID, &entry.Opponent, &entry.EventName, &entry.Format,
+			&entry.DeckName, &entry.StartedAt, &entry.Result); err != nil {
+			return nil, fmt.Errorf("scan match index entry: %w", err)
+		}
+		out = append(out, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate match index: %w", err)
+	}
+	// Close before the next query: the test pool has a single connection.
+	_ = rows.Close()
+
+	tagsByMatch, err := s.ListAllMatchTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for index := range out {
+		out[index].Tags = tagsByMatch[out[index].ID]
+	}
+	return out, nil
 }
 
 func (s *Store) CountMatches(ctx context.Context, eventName, result string) (int64, error) {

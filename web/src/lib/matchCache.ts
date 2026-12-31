@@ -1,12 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { DeckDetail, Match, MatchDetail, MatchList } from "./types";
+import type { DeckDetail, Match, MatchDetail, MatchIndexEntry, MatchList } from "./types";
 
 const patchIn = (matches: Match[], matchId: number, patch: Partial<Match>) =>
   matches.map((match) => (match.id === matchId ? { ...match, ...patch } : match));
 
-/** Every cached query that shows this match: the match list, its own page, and deck pages. */
-const queryKeysShowing = (matchId: number) => [["matches"], ["match-detail", matchId], ["deck"]];
+/** Every cached query that shows this match: the match lists, search, its own page, and deck pages. */
+const queryKeysShowing = (matchId: number) => [["matches"], ["match-index"], ["match-detail", matchId], ["deck"]];
 
 /**
  * Applies an edit to every cached copy of a match before the server confirms
@@ -25,6 +25,12 @@ export async function patchCachedMatch(
     { queryKey: ["matches"] },
     (list) => list && { ...list, matches: patchIn(list.matches, matchId, patch) },
   );
+  const { tags } = patch;
+  if (tags) {
+    queryClient.setQueriesData<MatchIndexEntry[]>({ queryKey: ["match-index"] }, (index) =>
+      index?.map((entry) => (entry.id === matchId ? { ...entry, tags } : entry)),
+    );
+  }
   queryClient.setQueriesData<MatchDetail>(
     { queryKey: ["match-detail", matchId] },
     (detail) => detail && { ...detail, match: { ...detail.match, ...patch } },

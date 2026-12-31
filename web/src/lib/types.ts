@@ -113,6 +113,11 @@ export type MatchTagUsage = {
   count: number;
 };
 
+/** The part of a match that search looks through. */
+export type MatchIndexEntry = Pick<Match, "id" | "opponent" | "eventName" | "format" | "startedAt" | "result" | "tags"> & {
+  deckName?: string | null;
+};
+
 export type MatchList = {
   matches: Match[];
   total: number;

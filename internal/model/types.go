@@ -51,8 +51,20 @@ type MatchTagUsage struct {
 	Count int64  `json:"count"`
 }
 
-// MatchListResponse carries the total alongside the page so the UI can say
-// "showing N of M" instead of presenting the limit as the user's total.
+// MatchIndexEntry is the part of a match that search looks through.
+type MatchIndexEntry struct {
+	ID        int64    `json:"id"`
+	Opponent  string   `json:"opponent"`
+	EventName string   `json:"eventName"`
+	Format    string   `json:"format"`
+	DeckName  string   `json:"deckName"`
+	StartedAt string   `json:"startedAt"`
+	Result    string   `json:"result"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// MatchListResponse carries the total alongside the page, so a caller knows
+// whether older matches remain and never takes the limit for the user's total.
 type MatchListResponse struct {
 	Matches []MatchRow `json:"matches"`
 	Total   int64      `json:"total"`

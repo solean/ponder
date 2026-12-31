@@ -54,75 +54,22 @@ describe("formatWinRate", () => {
 });
 
 describe("matchListSummary", () => {
-  test("reports the fetched count when the whole corpus was fetched", () => {
-    expect(
-      matchListSummary({
-        shown: 10010,
-        fetched: 10010,
-        total: 10010,
-        filtersActive: false,
-        record: record(5733, 4095, 182),
-      }),
-    ).toBe("10010 matches • 5733-4095 (58%)");
-  });
-
-  test("uses the singular for one match", () => {
-    const one = { shown: 1, fetched: 1, total: 1, record: record(1, 0) };
-    expect(matchListSummary({ ...one, filtersActive: false })).toBe("1 match • 1-0 (100%)");
-    expect(matchListSummary({ ...one, filtersActive: true })).toBe("1 of 1 match • 1-0 (100%)");
-    expect(matchListSummary({ ...one, total: 0, fetched: 0, shown: 0, filtersActive: false, record: record(0, 0) })).toBe(
-      "0 matches • 0-0 (-)",
+  test("counts every match and its record", () => {
+    expect(matchListSummary({ shown: 20015, total: 20015, filtersActive: false, record: record(11733, 8095, 187) })).toBe(
+      "20,015 matches • 11733-8095 (59%)",
     );
   });
 
-  // The bug this module exists to prevent: a capped fetch used to render its
-  // own length as the user's lifetime count, so a 10k-match player saw "1000
-  // matches" and a win rate computed from only the newest 1000.
-  test("discloses the server total when the fetch was capped", () => {
-    expect(
-      matchListSummary({
-        shown: 1000,
-        fetched: 1000,
-        total: 10010,
-        filtersActive: false,
-        record: record(617, 369, 14),
-      }),
-    ).toBe("showing 1000 of 10,010 matches • 617-369 (63%)");
+  test("uses the singular for one match", () => {
+    const one = { shown: 1, total: 1, record: record(1, 0) };
+    expect(matchListSummary({ ...one, filtersActive: false })).toBe("1 match • 1-0 (100%)");
+    expect(matchListSummary({ ...one, filtersActive: true })).toBe("1 of 1 match • 1-0 (100%)");
+    expect(matchListSummary({ total: 0, shown: 0, filtersActive: false, record: record(0, 0) })).toBe("0 matches • 0-0 (-)");
   });
 
-  test("keeps the filtered count relative to the fetched rows", () => {
-    expect(
-      matchListSummary({
-        shown: 12,
-        fetched: 1000,
-        total: 1000,
-        filtersActive: true,
-        record: record(9, 3),
-      }),
-    ).toBe("12 of 1000 matches • 9-3 (75%)");
-  });
-
-  test("distinguishes the filtered subset from the fetched cap and the true total", () => {
-    expect(
-      matchListSummary({
-        shown: 12,
-        fetched: 1000,
-        total: 10010,
-        filtersActive: true,
-        record: record(9, 3),
-      }),
-    ).toBe("12 of 1000 shown (10,010 total) • 9-3 (75%)");
-  });
-
-  test("never claims a total it did not tally over", () => {
-    const summary = matchListSummary({
-      shown: 1000,
-      fetched: 1000,
-      total: 10010,
-      filtersActive: false,
-      record: record(617, 369),
-    });
-    expect(summary.startsWith("10010 matches")).toBe(false);
-    expect(summary).toContain("of 10,010");
+  test("keeps the filtered count relative to every match", () => {
+    expect(matchListSummary({ shown: 1012, total: 20015, filtersActive: true, record: record(759, 253) })).toBe(
+      "1,012 of 20,015 matches • 759-253 (75%)",
+    );
   });
 });

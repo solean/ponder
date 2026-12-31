@@ -528,7 +528,7 @@ export function OverviewPage() {
   const pageError = useQueryError(pageQuery);
   const matchesQuery = useQuery({
     queryKey: ["matches", MATCH_WINDOW],
-    queryFn: () => api.matches(MATCH_WINDOW),
+    queryFn: () => api.recentMatches(MATCH_WINDOW),
   });
   const decksQuery = useQuery({
     queryKey: ["decks"],
@@ -616,6 +616,8 @@ export function OverviewPage() {
   // than reading as a lifetime figure.
   const averagesLabel =
     averageParts.length > 0 ? `${averageParts.join(" · ")} · last ${allMatches.length}` : "";
+
+  const sampleLabel = `last ${allMatches.length} match${allMatches.length === 1 ? "" : "es"}`;
 
   return (
     <div className="stack-lg">
@@ -773,7 +775,9 @@ export function OverviewPage() {
       <section className="panel">
         <div className="panel-head">
           <h3>Performance Splits</h3>
-          <p>{splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided matches</p>
+          <p>
+            {sampleLabel} · {splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided
+          </p>
         </div>
         <div className="splits-grid">
           <div className="split-group">
@@ -903,9 +907,7 @@ export function OverviewPage() {
       <section className="panel">
         <div className="panel-head">
           <h3>Schedule</h3>
-          <p>
-            last {allMatches.length} match{allMatches.length === 1 ? "" : "es"} · local time
-          </p>
+          <p>{sampleLabel} · local time</p>
         </div>
         <div className="splits-grid">
           <div className="split-group">

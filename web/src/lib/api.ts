@@ -1,4 +1,5 @@
 import { ApiError, BACKEND_UNREACHABLE_MESSAGE, apiErrorFromResponse, requestJSON } from "./apiError";
+import { MATCH_PAGE_SIZE, fetchMatchHistory } from "./matchHistory";
 import type { OverlaySettings } from "./overlaySettings";
 import { expandCompactReplay, type CompactReplay } from "./replay/compact";
 import { waitForBackend, type StartupTarget } from "./startup";
@@ -33,6 +34,7 @@ import type {
   GameReview,
   MatchCardPlay,
   MatchDetail,
+  MatchIndexEntry,
   MatchList,
   MatchReplayFrame,
   MatchReplayStatus,
@@ -119,7 +121,10 @@ export const api = {
     postJSON<DailyActivityTotals[]>("/api/activity", { days }),
   rankHistory: () => getJSON<RankHistoryPoint[]>("/api/rank-history"),
   economy: () => getJSON<EconomyHistory>("/api/economy"),
-  matches: (limit = 500) => getJSON<MatchList>(`/api/matches?limit=${limit}`),
+  recentMatches: (limit: number) => getJSON<MatchList>(`/api/matches?limit=${limit}`),
+  allMatches: () =>
+    fetchMatchHistory((before) => getJSON<MatchList>(`/api/matches?limit=${MATCH_PAGE_SIZE}${before ? `&before=${before}` : ""}`)),
+  matchIndex: () => getJSON<MatchIndexEntry[]>("/api/matches/index"),
   matchDetail: (matchId: number) => getJSON<MatchDetail>(`/api/matches/${matchId}`),
   matchTimeline: (matchId: number) => getJSON<MatchCardPlay[]>(`/api/matches/${matchId}/timeline`),
   matchReplay: async (matchId: number, signal?: AbortSignal): Promise<MatchReplayFrame[]> =>

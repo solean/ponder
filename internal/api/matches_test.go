@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/solean/ponder/internal/db"
@@ -162,6 +163,56 @@ func TestMatchesEndpointReturnsNewestMatchingPage(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("GET %s = %v, want %v", target, got, want)
 		}
+	}
+}
+
+func TestMatchesEndpointPagesThroughTheWholeHistory(t *testing.T) {
+	t.Parallel()
+
+	store := seedMatchListStore(t, 10) // Even indexes win.
+	for filter, want := range map[string]int{"": 10, "&result=win": 5} {
+		var got []string
+		target := "/api/matches?limit=3" + filter
+		for pages := 0; pages < 5; pages++ {
+			page := getMatchList(t, store, target)
+			if page.Total != int64(want) {
+				t.Fatalf("GET %s: total = %d, want %d on every page", target, page.Total, want)
+			}
+			if len(page.Matches) == 0 {
+				break
+			}
+			for _, match := range page.Matches {
+				got = append(got, match.ArenaMatchID)
+			}
+			target = fmt.Sprintf("/api/matches?limit=3%s&before=%d", filter, page.Matches[len(page.Matches)-1].ID)
+		}
+		newestFirst := slices.IsSortedFunc(got, func(a, b string) int { return strings.Compare(b, a) })
+		if len(got) != want || !newestFirst || len(slices.Compact(slices.Clone(got))) != want {
+			t.Errorf("filter %q: pages hold %v, want %d matches once each, newest first", filter, got, want)
+		}
+	}
+
+	for before, want := range map[string]int{"abc": http.StatusBadRequest, "0": http.StatusBadRequest, "9999": http.StatusNotFound} {
+		rec := httptest.NewRecorder()
+		NewServer(store, "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/matches?before="+before, nil))
+		if rec.Code != want {
+			t.Errorf("before=%s: status = %d, want %d", before, rec.Code, want)
+		}
+	}
+}
+
+func TestMatchIndexEndpointListsEveryMatch(t *testing.T) {
+	t.Parallel()
+
+	const seeded = 205 // More than the match list's default page.
+	rec := httptest.NewRecorder()
+	NewServer(seedMatchListStore(t, seeded), "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/matches/index", nil))
+	var index []model.MatchIndexEntry
+	if err := json.NewDecoder(rec.Body).Decode(&index); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("status = %d, err = %v", rec.Code, err)
+	}
+	if len(index) != seeded || index[0].Result != "win" || index[0].EventName != "Ladder" {
+		t.Fatalf("index has %d entries starting %+v, want %d", len(index), index[0], seeded)
 	}
 }
 

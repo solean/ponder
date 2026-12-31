@@ -202,3 +202,46 @@ test.describe("tags", () => {
     await expect(row(page, "Larkspur").getByRole("button", { name: "Add tags" })).toBeVisible();
   });
 });
+
+test.describe("a history longer than one page", () => {
+  // Shrinks the server's page to four matches, so these 14 take four requests.
+  test.beforeEach(async ({ page }) => {
+    await page.route(/\/api\/matches\?/, (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "4");
+      return route.continue({ url: url.href });
+    });
+    await page.reload();
+    await expect(page.getByText("14 matches • 9-5 (64%)")).toBeVisible();
+  });
+
+  test("filters and calendar links reach the oldest matches", async ({ page }) => {
+    await page.getByRole("searchbox", { name: "Opponent" }).fill("quill");
+    await expectOpponents(page, ["Quillfeather"]);
+    await expect(page.getByText("1 of 14 matches • 1-0 (100%)")).toBeVisible();
+    await page.getByRole("button", { name: "Clear Filters" }).click();
+    await choose(page, "Deck", "Tidal Control");
+    await expectOpponents(page, ["Saltmarsh", "Riverstone"]);
+
+    const day = dayKey(daysAgo(12));
+    await page.goto(`/matches?from=${day}&to=${day}`);
+    await expectOpponents(page, ["Bramblewick"]);
+  });
+
+  test("saved games and tags on old matches can be filtered", async ({ page }) => {
+    const oldest = row(page, "Quillfeather");
+    await oldest.getByRole("button", { name: "Save match" }).click();
+    await oldest.getByRole("button", { name: "Add tags" }).click();
+    const editor = page.getByRole("dialog", { name: "Match tags" });
+    await editor.getByRole("combobox").fill("comeback");
+    await editor.getByRole("combobox").press("Enter");
+    await expect(editor.getByRole("button", { name: "Remove tag comeback" })).toBeVisible();
+    await editor.getByRole("combobox").press("Escape");
+
+    await page.goto("/matches?saved=1");
+    await expectOpponents(page, ["Quillfeather"]);
+    await page.goto("/matches");
+    await choose(page, "Filter by tag", /^comeback/);
+    await expectOpponents(page, ["Quillfeather"]);
+  });
+});

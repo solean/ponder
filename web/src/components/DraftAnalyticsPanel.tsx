@@ -1,14 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { PerformanceAnalyticsPanel } from "./DeckAnalyticsPanel";
+import { PerformanceAnalyticsPanel, type AnalyticsView } from "./DeckAnalyticsPanel";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
 
 /**
  * Draft performance analytics for one set and format; a null set or format
- * means every set or format.
+ * means every set or format. Views share one query, so switching is instant.
  */
-export function DraftAnalyticsPanel({ set, format }: { set: string | null; format: string | null }) {
+export function DraftAnalyticsPanel({
+  set,
+  format,
+  view,
+}: {
+  set: string | null;
+  format: string | null;
+  view: AnalyticsView;
+}) {
   const query = useQuery({
     queryKey: ["draft-analytics", set, format],
     queryFn: () => api.draftAnalytics(set ?? undefined, format ?? undefined),
@@ -17,11 +25,12 @@ export function DraftAnalyticsPanel({ set, format }: { set: string | null; forma
 
   return (
     <PerformanceAnalyticsPanel
-      key={`${set ?? "all"}:${format ?? "all"}`}
+      key={`${view}:${set ?? "all"}:${format ?? "all"}`}
       scope={{ kind: "drafts", set: set ?? undefined, format: format ?? undefined }}
       data={query.data?.analytics}
       isLoading={query.isLoading}
       errorView={analyticsError}
+      view={view}
     />
   );
 }

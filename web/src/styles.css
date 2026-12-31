@@ -3489,7 +3489,8 @@ h1 {
 
 .draft-sessions-table thead th,
 .economy-runs-table thead th,
-.deck-analytics-card-table thead th {
+.deck-analytics-card-table thead th,
+.deck-analytics-drawer .deck-analytics-drilldown-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -12666,6 +12667,13 @@ button.match-replay-zonechip.is-button {
   line-height: 1.4;
 }
 
+.deck-analytics-coverage-popover > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
 .deck-analytics-sample-list,
 .deck-analytics-section-title,
 .deck-analytics-bucket-head {
@@ -12985,6 +12993,10 @@ button.match-replay-zonechip.is-button {
   margin: 0 0 0.6rem;
 }
 
+.deck-analytics-head + .deck-analytics-card-filter {
+  margin-top: 0.8rem;
+}
+
 .deck-analytics-card-filter .match-filter-search {
   flex: 0 1 18rem;
 }
@@ -13093,6 +13105,91 @@ button.match-replay-zonechip.is-button {
   color: var(--text-soft);
   font-family: var(--font-display);
   font-size: var(--text-base);
+}
+
+/* The Drafts card tab takes the window's spare height: the card table fills it,
+   then gives up the lower part to the games drawer. On short windows the panel
+   keeps a usable height and the page scrolls. */
+.deck-analytics-panel.is-fill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 38rem;
+  min-height: 0;
+}
+
+.deck-analytics-panel.is-fill .deck-analytics-card-scroll,
+.deck-analytics-panel.is-fill .match-table-empty {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+
+.deck-analytics-card-table tbody td {
+  transition: background-color 200ms ease;
+}
+
+.deck-analytics-card-table tr.is-drilled td {
+  background: var(--accent-soft);
+}
+
+/* These transitions are for closing; .is-open has the opening ones. Neither may
+   outlast DRAWER_MS in DeckAnalyticsPanel.tsx. The closing curve looks lopsided
+   because height isn't proportional to flex-grow; the resulting motion is even. */
+.deck-analytics-drawer {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 0;
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    flex-grow 300ms cubic-bezier(0.25, 0.4, 0.2, 1),
+    opacity 180ms ease 60ms;
+}
+
+.deck-analytics-drawer.is-open {
+  flex-grow: 0.85;
+  opacity: 1;
+  transition:
+    flex-grow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.deck-analytics-drawer .deck-analytics-drilldown {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 0.8rem;
+}
+
+.deck-analytics-drawer .deck-analytics-drilldown > .table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Compact, one line per game, so the short drawer shows as many as it can. */
+.deck-analytics-drawer .deck-analytics-drilldown-table :is(th, td) {
+  padding: 0.35rem 0.6rem;
+  white-space: nowrap;
+}
+
+/* The longest cell; wrapping it keeps the match link in view on narrow windows. */
+.deck-analytics-drawer .deck-analytics-drilldown-table .deck-analytics-drilldown-copies {
+  white-space: normal;
+}
+
+.deck-analytics-drawer .deck-analytics-drilldown-table td,
+.deck-analytics-drawer .deck-analytics-drilldown-table td .text-link {
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-analytics-drawer,
+  .deck-analytics-drawer.is-open,
+  .deck-analytics-card-table tbody td {
+    transition: none;
+  }
 }
 
 @media (max-width: 900px) {

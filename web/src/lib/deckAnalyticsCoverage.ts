@@ -106,6 +106,8 @@ export function coverageSampleLabel(available: number, total: number): string | 
 export function buildDeckAnalyticsCoveragePresentation(
   coverage: DeckAnalyticsCoverage,
   versionId = 0,
+  /** Limits the issues to the metrics on screen; every metric when omitted. */
+  keys?: DeckAnalyticsCoverageIssueKey[],
 ): DeckAnalyticsCoveragePresentation {
   const total = Math.max(0, coverage.gameCount);
   const note = versionCoverageNote(coverage, versionId);
@@ -120,6 +122,9 @@ export function buildDeckAnalyticsCoveragePresentation(
   }
 
   const issues = COVERAGE_DEFINITIONS.flatMap<DeckAnalyticsCoverageIssue>((definition) => {
+    if (keys && !keys.includes(definition.key)) {
+      return [];
+    }
     const available = Math.max(0, Math.min(coverage[definition.field], total));
     if (available === total) {
       return [];

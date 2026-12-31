@@ -141,7 +141,8 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
 
 const DRAFT_SECTIONS = [
   { id: "overview", label: "Overview" },
-  { id: "performance", label: "Performance" },
+  { id: "cards", label: "Card Performance" },
+  { id: "analytics", label: "Analytics" },
   { id: "matchups", label: "Matchups" },
 ] as const;
 
@@ -277,8 +278,12 @@ export function DraftsPage() {
       >
         {activeSection === "overview" ? (
           <DraftsOverview query={draftsQuery} setLookup={setLookup} filter={filter} />
-        ) : activeSection === "performance" ? (
-          <DraftAnalyticsPanel set={filter.setCode} format={filter.format} />
+        ) : activeSection === "cards" || activeSection === "analytics" ? (
+          <DraftAnalyticsPanel
+            set={filter.setCode}
+            format={filter.format}
+            view={activeSection === "cards" ? "cards" : "summary"}
+          />
         ) : (
           <LimitedMatchupsPanel
             poolKey={filter.setCode}

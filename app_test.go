@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -131,17 +132,20 @@ func TestAPIMiddlewareStartupStatus(t *testing.T) {
 		{"failed", "initialize database: disk full", "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app := &App{startupErr: tc.startupErr}
+			app := &App{}
+			if tc.startupErr != "" {
+				app.failStartup("initialize database", errors.New("disk full"), "")
+			}
 			handler := app.APIMiddleware(http.NotFoundHandler())
 			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://localhost/api/health", nil))
 			if response.Code != http.StatusServiceUnavailable {
 				t.Fatalf("status = %d", response.Code)
 			}
 			if response.Header().Get("Cache-Control") != "no-store" {
 				t.Fatal("startup response must not be cached")
 			}
-			var body map[string]string
+			var body map[string]any
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}

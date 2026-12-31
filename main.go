@@ -152,7 +152,6 @@ func main() {
 		if launchedAtLogin && !desktop.startHiddenAtLogin() {
 			desktop.showMainWindow()
 		}
-		desktop.showStartupError()
 		application.InvokeSync(func() {
 			menu := wailsApp.Menu.GetApplicationMenu()
 			if menu == nil {

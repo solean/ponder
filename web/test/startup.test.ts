@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { waitForBackend } from "../src/lib/startup";
+import { StartupError, StartupTimeout, waitForBackend } from "../src/lib/startup";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -29,6 +29,18 @@ test("reports terminal startup errors immediately and permits a new attempt", as
   expect(calls).toBe(1);
   globalThis.fetch = async () => Response.json({ status: "ok" });
   expect(await waitForBackend("/api/health", new AbortController().signal, options)).toBe(true);
+});
+
+test("tells a failed startup from one that is only slow", async () => {
+  const failure = { kind: "newer", message: "too new", databaseExists: true, databaseSizeBytes: 1, backupCount: 0, version: "0.1.0" };
+  globalThis.fetch = async () => Response.json({ status: "failed", error: "too new", failure }, { status: 503 });
+  const failed = await waitForBackend("/api/health", new AbortController().signal, options).catch((error) => error);
+  expect(failed).toBeInstanceOf(StartupError);
+  expect(failed.failure).toEqual(failure);
+
+  globalThis.fetch = async () => Response.json({ status: "starting" }, { status: 503 });
+  const slow = await waitForBackend("/api/health", new AbortController().signal, { timeoutMs: 10, pollMs: 1 }).catch((error) => error);
+  expect(slow).toBeInstanceOf(StartupTimeout);
 });
 
 test("limits waiting when the backend never becomes ready", async () => {

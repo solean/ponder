@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/solean/ponder/internal/api"
+	"github.com/solean/ponder/internal/applog"
 	"github.com/solean/ponder/internal/appstate"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
@@ -49,6 +50,7 @@ const (
 )
 
 type App struct {
+	start         func() // startup, replaced in tests.
 	cancel        context.CancelFunc
 	database      *sql.DB
 	staticAssets  fs.FS
@@ -59,6 +61,7 @@ type App struct {
 
 	mu             sync.RWMutex
 	apiHandler     http.Handler
+	recovery       http.Handler // Answers the API after a failed startup, until a retry.
 	startupErr     string
 	shuttingDown   bool
 	runtimeService *appstate.Service
@@ -76,6 +79,7 @@ func NewApp(staticAssets fs.FS, logDir string) *App {
 	a := &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
 	a.overlayShortcut.onPress = a.pressOverlayShortcut
 	a.overlayShortcut.onLabel = a.setOverlayShortcutLabel
+	a.start = a.startup
 	return a
 }
 
@@ -91,8 +95,8 @@ func (a *App) setDesktopRuntime(
 
 // APIMiddleware mounts the backend API on the Wails asset server so the
 // frontend reaches it same-origin: no listening port, no CORS exposure, no
-// port collisions. Until startup finishes (or if it failed), API calls get a
-// 503 carrying the startup error so the UI can render it.
+// port collisions. API calls get a 503 until startup finishes. If it failed,
+// api.StartupRecovery answers them instead.
 func (a *App) APIMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -102,20 +106,16 @@ func (a *App) APIMiddleware(next http.Handler) http.Handler {
 
 		a.mu.RLock()
 		handler := a.apiHandler
-		startupErr := a.startupErr
+		if handler == nil {
+			handler = a.recovery
+		}
 		a.mu.RUnlock()
 
 		if handler == nil {
-			message := startupErr
-			status := "failed"
-			if message == "" {
-				message = "backend is starting"
-				status = "starting"
-			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": message, "status": status})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "backend is starting", "status": "starting"})
 			return
 		}
 		handler.ServeHTTP(w, r)
@@ -139,15 +139,47 @@ func (a *App) showMainWindow() {
 	a.mainWindow.Focus()
 }
 
-// failStartup records a startup error for the API middleware. The
-// ApplicationStarted handler shows it after Wails has finished initialising.
-func (a *App) failStartup(stage string, err error) {
+// failStartup records a startup error, so the window can explain it and offer
+// ways to recover. dbPath is "" when startup failed before choosing one.
+func (a *App) failStartup(stage string, err error, dbPath string) {
 	message := fmt.Sprintf("%s: %v", stage, err)
 	log.Printf("desktop startup failed: %s", message)
 
+	appLogPath := ""
+	if a.logDir != "" {
+		appLogPath = filepath.Join(a.logDir, applog.FileName)
+	}
+	recovery := api.StartupRecovery{
+		Failure: api.DescribeStartupFailure(db.ClassifyOpenFailure(err), message, dbPath, appLogPath),
+		Desktop: a,
+		Retry:   a.retryStartup,
+		Quit: func() {
+			if a.wailsApp != nil {
+				a.wailsApp.Quit()
+			}
+		},
+	}.Handler()
+
 	a.mu.Lock()
 	a.startupErr = message
+	a.recovery = recovery
 	a.mu.Unlock()
+}
+
+// retryStartup runs startup again after it failed, for when the user has fixed
+// the cause. A failed startup has closed everything it opened, so nothing is
+// left over from the last attempt. It does nothing unless startup has failed,
+// so pressing the button twice starts Ponder once.
+func (a *App) retryStartup() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.recovery == nil || a.shuttingDown {
+		return
+	}
+	a.startupErr = ""
+	a.recovery = nil
+	log.Printf("retrying desktop startup")
+	go a.start()
 }
 
 // startHiddenAtLogin reports whether a login launch should keep the main
@@ -159,23 +191,6 @@ func (a *App) startHiddenAtLogin() bool {
 	failed := a.startupErr != ""
 	a.mu.RUnlock()
 	return !failed && runtimeService != nil && runtimeService.Config().StartHiddenAtLogin
-}
-
-func (a *App) showStartupError() {
-	a.mu.RLock()
-	message := a.startupErr
-	a.mu.RUnlock()
-	if message == "" || a.wailsApp == nil {
-		return
-	}
-
-	dialog := a.wailsApp.Dialog.Error().
-		SetTitle(appDisplayName + " failed to start").
-		SetMessage(message + "\n\nThe app will stay open but cannot load data. Fix the issue and restart.")
-	if a.mainWindow != nil {
-		dialog.AttachToWindow(a.mainWindow)
-	}
-	dialog.Show()
 }
 
 // PickLogFile satisfies api.Desktop with a native open dialog. Returns "" if
@@ -274,28 +289,27 @@ func (a *App) OpenURL(rawURL string) error {
 func (a *App) startup() {
 	supportDir, err := appstate.DefaultSupportDir()
 	if err != nil {
-		a.failStartup("resolve support dir", err)
+		a.failStartup("resolve support dir", err, "")
 		return
 	}
-	if err := os.MkdirAll(supportDir, 0o755); err != nil {
-		a.failStartup("create support dir", err)
-		return
-	}
-
 	dbPath := desktopDatabasePath(supportDir)
+	if err := os.MkdirAll(supportDir, 0o755); err != nil {
+		a.failStartup("create support dir", err, dbPath)
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		a.failStartup("create database dir", err)
+		a.failStartup("create database dir", err, dbPath)
 		return
 	}
 	log.Printf("using desktop database: %s", dbPath)
 	database, err := db.Open(dbPath)
 	if err != nil {
-		a.failStartup("open database", err)
+		a.failStartup("open database", err, dbPath)
 		return
 	}
 	if err := db.Init(context.Background(), database); err != nil {
 		_ = database.Close()
-		a.failStartup("initialize database", err)
+		a.failStartup("initialize database", err, dbPath)
 		return
 	}
 
@@ -319,7 +333,7 @@ func (a *App) startup() {
 	})
 	if err != nil {
 		_ = database.Close()
-		a.failStartup("initialize runtime state", err)
+		a.failStartup("initialize runtime state", err, dbPath)
 		return
 	}
 

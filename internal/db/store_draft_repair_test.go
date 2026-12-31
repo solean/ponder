@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestRepairDraftDataBackfillsPlayerDraftMetadataFromRawEvents(t *testing.T) {
@@ -285,6 +287,130 @@ func TestRepairDraftDataCompletesPlayerDraftOnlyAfterCompleteDraft(t *testing.T)
 	}
 	if got := completedAt(abandoned); got != "" {
 		t.Fatalf("abandoned completed_at = %q, want empty", got)
+	}
+}
+
+// Several saved events can describe one pick. The newest one that lists the pack
+// wins, and values the pick already has are kept.
+func TestRepairDraftPicksChoosesTheRightEvent(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database := openTempSQLiteDB(t)
+	if err := Init(ctx, database); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	store := NewStore(database)
+
+	const (
+		packEvent = "LogBusinessEvents"
+		pickEvent = "EventPlayerDraftMakePick"
+	)
+	if _, err := database.ExecContext(ctx, `
+		INSERT INTO draft_sessions (id, draft_id, is_bot_draft, created_at, updated_at) VALUES
+			(1, 'draft-a', 0, '2026-01-01', '2026-01-01'),
+			(2, 'draft-b', 0, '2026-01-01', '2026-01-01');
+		INSERT INTO draft_picks (draft_session_id, pack_number, pick_number, picked_card_ids, pack_card_ids, pick_ts, created_at) VALUES
+			(1, 1, 1, '[1]', NULL, NULL, 'x'),
+			(1, 1, 2, '[1]', '[]', '', 'x'),
+			(1, 1, 3, '[1]', '[7,8]', NULL, 'x'),
+			(1, 1, 4, '[1]', '', 'kept', 'x'),
+			(1, 1, 5, '[1]', '[]', NULL, 'x'),
+			(1, 1, 6, '[1]', '[7,8]', 'kept', 'x'),
+			(2, 1, 1, '[1]', NULL, NULL, 'x');
+	`); err != nil {
+		t.Fatalf("seed draft: %v", err)
+	}
+	for i, event := range []struct{ method, payload string }{
+		{packEvent, `{"EventType":24,"DraftId":"draft-a","PackNumber":1,"PickNumber":1,"CardsInPack":[1,2],"EventTime":"older"}`},
+		{packEvent, `{"EventType":24,"DraftId":"draft-a","PackNumber":1,"PickNumber":1,"CardsInPack":[3,4],"EventTime":"newer"}`},
+		{pickEvent, `{"DraftId":"draft-a","Pack":1,"Pick":1}`},
+		{pickEvent, `{"DraftId":"draft-a","Pack":1,"Pick":2}`},
+		{packEvent, `{"EventType":24,"DraftId":"draft-a","PackNumber":1,"PickNumber":3,"CardsInPack":[3,4],"EventTime":"third"}`},
+		{packEvent, `{"EventType":24,"DraftId":"draft-a","PackNumber":1,"PickNumber":4,"CardsInPack":[3,4],"EventTime":"fourth"}`},
+		{packEvent, `{"EventType":99,"DraftId":"draft-a","PackNumber":1,"PickNumber":5,"CardsInPack":[3,4],"EventTime":"wrong type"}`},
+		{packEvent, `{"EventType":24,"DraftId":"draft-a","PackNumber":1,"PickNumber":6,"CardsInPack":[3,4],"EventTime":"sixth"}`},
+		{packEvent, `{"EventType":24,"DraftId":"draft-b","PackNumber":1,"PickNumber":1,"CardsInPack":[5,6],"EventTime":""}`},
+	} {
+		if _, err := database.ExecContext(ctx, `
+			INSERT INTO events_raw (log_path, line_no, byte_offset, kind, method_name, request_id, payload_json, raw_text, created_at)
+			VALUES ('Player.log', ?, ?, 'outgoing', ?, '', ?, '', ?)
+		`, i, i, event.method, event.payload, fmt.Sprintf("stored-%d", i)); err != nil {
+			t.Fatalf("seed event %d: %v", i, err)
+		}
+	}
+
+	if err := store.RepairDraftDataFromRawEvents(ctx); err != nil {
+		t.Fatalf("RepairDraftDataFromRawEvents: %v", err)
+	}
+
+	rows, err := database.QueryContext(ctx, `
+		SELECT draft_session_id || '/' || pick_number || ' ' || COALESCE(pick_ts, 'null') || ' ' || COALESCE(pack_card_ids, 'null')
+		FROM draft_picks ORDER BY draft_session_id, pick_number
+	`)
+	if err != nil {
+		t.Fatalf("read picks: %v", err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var pick string
+		if err := rows.Scan(&pick); err != nil {
+			t.Fatalf("scan pick: %v", err)
+		}
+		got = append(got, pick)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read picks: %v", err)
+	}
+	want := []string{
+		"1/1 newer [3,4]",
+		"1/2 stored-3 []",
+		"1/3 third [7,8]",
+		"1/4 kept [3,4]",
+		"1/5 null []",
+		"1/6 kept [7,8]",
+		"2/1 stored-8 [5,6]",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("picks after repair:\n got %q\nwant %q", got, want)
+	}
+}
+
+// Picks whose pack was never logged stay incomplete, so every maintenance pass
+// looks at them again. Searching all saved events for each one once held up
+// tracking for about 19 seconds.
+func TestRepairDraftPicksStaysFastWithUnrepairablePicks(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database := openTempSQLiteDB(t)
+	if err := Init(ctx, database); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	// 150 drafts of 42 picks, each with two saved events and no pack.
+	if _, err := database.ExecContext(ctx, `
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+		INSERT INTO draft_sessions (id, event_name, draft_id, is_bot_draft, started_at, completed_at, created_at, updated_at)
+		SELECT i, 'PremierDraft', 'draft-' || i, 0, 'x', 'x', 'x', 'x' FROM n;
+
+		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 150 * 42 - 1)
+		INSERT INTO draft_picks (draft_session_id, pack_number, pick_number, picked_card_ids, pack_card_ids, pick_ts, created_at)
+		SELECT i / 42 + 1, i % 42 / 14 + 1, i % 14 + 1, '[1]', '[]', 'x', 'x' FROM n;
+
+		INSERT INTO events_raw (log_path, line_no, byte_offset, kind, method_name, request_id, payload_json, raw_text, created_at)
+		SELECT 'Player.log', id, copy, 'outgoing', 'EventPlayerDraftMakePick', '',
+			json_object('DraftId', 'draft-' || draft_session_id, 'Pack', pack_number, 'Pick', pick_number), '', 'x'
+		FROM draft_picks, (SELECT 1 AS copy UNION ALL SELECT 2);
+	`); err != nil {
+		t.Fatalf("seed drafts: %v", err)
+	}
+
+	// Takes well under a second now, and took far longer than this before.
+	limited, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := NewStore(database).RepairDraftDataFromRawEvents(limited); err != nil {
+		t.Fatalf("RepairDraftDataFromRawEvents: %v", err)
 	}
 }
 

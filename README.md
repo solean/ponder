@@ -287,9 +287,9 @@ at all.
 ### Tests
 
 ```bash
-go test ./...
+go test ./...           # works in a clean checkout, without building the frontend
 wails3 task fmt:check   # fails if any Go file needs gofmt
-cd web && bun test && bun run typecheck
+cd web && bun install && bun test && bun run typecheck
 ```
 
 The browser tests in `web/e2e` run the real server and frontend together. They
@@ -307,6 +307,22 @@ Each test starts its own server on a copy of a database built by
 own data, settings, and Arena logs are never touched. Set `E2E_REUSE_BUILD=1`
 to skip rebuilding the app when only the tests changed. The HTML report is
 written to `web/e2e/.tmp/report`.
+
+The packaged app runs in WebKit and leaves out developer-only features such as
+AI reviews. To test that combination:
+
+```bash
+cd web
+bunx playwright install webkit     # once
+E2E_BROWSER=webkit E2E_PRODUCTION=1 bun run test:e2e
+```
+
+To check that a packaged app starts, quit Ponder and run
+`scripts/smoke-test-app.sh bin/Ponder.app`. It uses a temporary home folder.
+
+GitHub Actions runs all of these on every pull request and every push to
+`master`, plus `go vet`, the race detector, the production build tags and
+`wails3 package`. See `.github/workflows/ci.yml`. It doesn't publish anything.
 
 ### Project layout
 

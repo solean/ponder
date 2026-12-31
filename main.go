@@ -35,6 +35,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("prepare embedded web assets: %v", err)
 	}
+	// A clean checkout has only a placeholder in web/dist, so a plain `go build`
+	// succeeds without a frontend. Under `wails3 dev`, Vite serves it instead.
+	if _, err := fs.Stat(assets, "index.html"); err != nil && os.Getenv("FRONTEND_DEVSERVER_URL") == "" {
+		log.Fatal("this build has no frontend: run `wails3 package`, or `bun run build` in web/ and build again")
+	}
 
 	// The launch-at-login agent passes a flag so the app can start in the menu
 	// bar only, when the user asked for that. Manual launches always show the

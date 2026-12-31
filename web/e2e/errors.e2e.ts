@@ -53,7 +53,7 @@ test("a failed action in the command palette explains itself", async ({ page }) 
   await expect(dialog).toContainText("Couldn’t start live tracking: an import is running");
 });
 
-test("a generation that fails shows the reason and can be retried", async ({ page }) => {
+test("a generation that fails shows the reason and can be retried", { tag: "@developer" }, async ({ page }) => {
   let broken = true;
   await page.route("**/api/decks/1/primer", (route) =>
     broken && route.request().method() === "POST" ? route.fulfill(failure) : route.fallback(),

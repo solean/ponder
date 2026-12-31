@@ -115,7 +115,8 @@ test.describe("deck detail", () => {
     await expect(panel.getByRole("link", { name: /Flame Scholar/ })).toHaveCount(0);
   });
 
-  test("copies the list in Arena's import format", async ({ page, context }) => {
+  test("copies the list in Arena's import format", async ({ page, context, browserName }) => {
+    test.fixme(browserName === "webkit", "IXN-239: WebKit has no clipboard permission to grant");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: "Copy to Arena" }).click();
     await expect(page.getByRole("button", { name: "Copied for Arena" })).toBeVisible();
@@ -216,7 +217,7 @@ test.describe("deck detail", () => {
     await expect(row).toBeInViewport({ ratio: 1 });
   });
 
-  test("generates a guide and keeps it", async ({ page }) => {
+  test("generates a guide and keeps it", { tag: "@developer" }, async ({ page }) => {
     let panel = await openTab(page, "Guide");
     await panel.getByRole("button", { name: "Generate primer" }).click();
     await expect(panel.getByRole("heading", { name: "Game plan" })).toBeVisible();

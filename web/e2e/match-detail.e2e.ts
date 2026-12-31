@@ -195,7 +195,7 @@ test("opponent cards are grouped by type", async ({ page }) => {
   await expect(panel.getByRole("article").filter({ hasText: "Lands (2)" }).getByRole("listitem").first()).toContainText("2x");
 });
 
-test.describe("AI review", () => {
+test.describe("AI review", { tag: "@developer" }, () => {
   test("generates a review and keeps it", async ({ page }) => {
     await page.goto("/matches/12");
     let panel = await openTab(page, "AI review");

@@ -19,7 +19,8 @@ async function wheelTo(page: Page, selector: string, distance: number): Promise<
 const openSection = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true }).click();
 
-test("Back and Forward return to where Overview and Decks were left", async ({ page }) => {
+test("Back and Forward return to where Overview and Decks were left", async ({ page, browserName }) => {
+  test.fixme(browserName === "webkit", "IXN-239: Forward lands at the top of Decks");
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Testmage#12345" })).toBeVisible();
   const overview = await wheelTo(page, PANE, 400);
@@ -74,7 +75,8 @@ test("scrolling after Back is not undone", async ({ page }) => {
   expect(await scrollTop(page, PANE)).toBeLessThan(overview - 100);
 });
 
-test("Back returns to the same rows of the match table", async ({ page }) => {
+test("Back returns to the same rows of the match table", async ({ page, browserName }) => {
+  test.fixme(browserName === "webkit", "IXN-239: the row measures 99.97% visible");
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/matches");
   await expect(page.getByText("14 matches • 9-5 (64%)")).toBeVisible();

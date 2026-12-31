@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { distDir, repoDir, seedDir, serverBinary, webDir } from "./paths";
+import { distDir, production, repoDir, seedDir, serverBinary, webDir } from "./paths";
 
 function run(command: string, args: string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,7 +34,8 @@ export default async function globalSetup() {
   if (!process.env.E2E_REUSE_BUILD || !existsSync(distDir) || !existsSync(serverBinary)) {
     const vite = path.join(webDir, "node_modules/.bin/vite");
     steps.push(run(vite, ["build", "--outDir", distDir, "--emptyOutDir"], webDir));
-    steps.push(run("go", ["build", "-o", serverBinary, "./cmd/ponder"], repoDir));
+    const tags = production ? ["-tags", "production"] : [];
+    steps.push(run("go", ["build", ...tags, "-o", serverBinary, "./cmd/ponder"], repoDir));
   }
   await Promise.all(steps);
 }

@@ -165,7 +165,7 @@ test.describe("overlay", () => {
   });
 });
 
-test.describe("AI", () => {
+test.describe("AI", { tag: "@developer" }, () => {
   test("shows which providers are ready and remembers the model", async ({ page }) => {
     const ai = section(page, "AI");
     await expect(ai.getByRole("radio", { name: /^Claude Code/ })).toContainText("Ready");
@@ -190,7 +190,8 @@ test.describe("diagnostics", () => {
   // A folder can't be tracked, so startup fails with an error that names it.
   test.use({ serverOptions: { config: { autoStartLive: true, logPath: "/usr/share" } } });
 
-  test("leave out a custom log folder that Settings still shows", async ({ page, context }) => {
+  test("leave out a custom log folder that Settings still shows", async ({ page, context, browserName }) => {
+    test.fixme(browserName === "webkit", "IXN-239: WebKit has no clipboard permission to grant");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await expect(page.getByLabel("Tracking", { exact: true }).getByText("log path is a directory: /usr/share")).toBeVisible();
     await page.getByRole("button", { name: "Copy diagnostics" }).click();

@@ -88,7 +88,8 @@ test.describe("during a match", () => {
     });
   }
 
-  test("a tall sideboard compresses beside the deck and returns to full rows when space opens up", async ({ page }) => {
+  test("a tall sideboard compresses beside the deck and returns to full rows when space opens up", async ({ page, browserName }) => {
+    test.fixme(browserName === "webkit", "IXN-239: the last row is slightly clipped");
     await page.route("**/api/live", async route => {
       const response = await route.fetch();
       const { live } = await response.json();

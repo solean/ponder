@@ -186,7 +186,8 @@ func (s *Server) routes() http.Handler {
 
 	staticAssets := s.staticAssets
 	if staticAssets == nil && s.staticDir != "" {
-		if fi, err := os.Stat(s.staticDir); err == nil && fi.IsDir() {
+		// web/dist always exists, but holds only a placeholder until it's built.
+		if _, err := os.Stat(filepath.Join(s.staticDir, "index.html")); err == nil {
 			staticAssets = os.DirFS(s.staticDir)
 		}
 	}

@@ -55,7 +55,9 @@
   --control-bg: var(--surface-strong);
   --control-hover-bg: var(--accent-soft);
   --control-selected-bg: color-mix(in srgb, var(--accent) 16%, transparent);
-  --control-selected-fg: var(--accent);
+  /* Plain accent is too close to its own tint in most schemes; leaning toward
+     the text color keeps the hue and reaches 4.5:1. */
+  --control-selected-fg: color-mix(in srgb, var(--accent) 65%, var(--text));
   --control-selected-border: var(--tab-active-border);
 
   --bg: #020101;
@@ -820,6 +822,11 @@
   --win: #396414;
   --loss: #ac2548;
   --kicker: #7138a3;
+}
+
+/* Mid-tone grounds: the shared 65% mix falls just short of 4.5:1 on these. */
+:root[data-theme="dark"]:is([data-scheme="bamboo"], [data-scheme="solarized"]) {
+  --control-selected-fg: color-mix(in srgb, var(--accent) 50%, var(--text));
 }
 
 :root:is([data-scheme="solarized"], [data-scheme="tokyo"]) {
@@ -1950,8 +1957,8 @@ h1 {
 }
 
 .section-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  background: var(--control-selected-bg);
+  color: var(--control-selected-fg);
 }
 
 .section-tab:focus-visible {
@@ -10643,8 +10650,11 @@ button.match-replay-zonechip.is-button {
   color: var(--muted);
 }
 
+/* Underlined, lighter and grayer than a settled rate, but never faded: the
+   number still has to be readable. */
 .deck-list-table .win-rate.is-small-sample {
-  opacity: 0.55;
+  color: color-mix(in srgb, var(--win-rate-color) 50%, var(--muted-strong));
+  font-weight: 400;
   text-decoration: underline dotted;
   text-underline-offset: 3px;
   cursor: help;
@@ -15943,12 +15953,14 @@ html.overlay-document .card-preview-popover {
   font-weight: 600;
 }
 
+/* Plain win and loss colors are too faint at this size, most of all on the
+   selected tab's tint. */
 .match-game-tab-result.is-win {
-  color: var(--win);
+  color: color-mix(in srgb, var(--win) 50%, var(--text));
 }
 
 .match-game-tab-result.is-loss {
-  color: var(--loss);
+  color: color-mix(in srgb, var(--loss) 50%, var(--text));
 }
 
 /* --- Timeline: turns as bands tinted by whose turn it is ------------------ */
@@ -16159,7 +16171,7 @@ html.overlay-document .card-preview-popover {
 
 .settings-nav-item.is-active {
   background: var(--accent-soft);
-  color: var(--link);
+  color: var(--control-selected-fg);
 }
 
 .settings-nav-item:focus-visible,

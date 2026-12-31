@@ -1,23 +1,16 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { LoadingMessage } from "./LoadingMessage";
 import { ContextualLink } from "./Breadcrumbs";
-import { DeckCurve } from "./DeckCurve";
+import { DeckCurve, DeckCurveStats, DeckCurveViewToggle, useDeckCurveView } from "./DeckCurve";
 import { StatusMessage } from "./StatusMessage";
 import { api } from "../lib/api";
-import type { CurveCard } from "../lib/deckCurve";
+import { deckCurve, type CurveCard } from "../lib/deckCurve";
 import { fetchCardPreview, type CardPreview } from "../lib/cardPreviews";
-import type { DeckSummary, DraftPick } from "../lib/types";
-import { ErrorState, QueryErrorState, RESTART_HINT } from "./ErrorState";
+import type { DraftPick } from "../lib/types";
+import { QueryErrorState } from "./ErrorState";
 import { useQueryError } from "../lib/useQueryError";
-
-/** Decks submitted for this event, most recently updated first. */
-export function draftDeckCandidates(decks: DeckSummary[], eventName: string): DeckSummary[] {
-  return decks
-    .filter((deck) => deck.eventName === eventName)
-    .sort((a, b) => (b.lastUpdatedAt ?? "").localeCompare(a.lastUpdatedAt ?? ""));
-}
 
 function poolCounts(picks: DraftPick[]): Map<number, { copies: number; name?: string }> {
   const out = new Map<number, { copies: number; name?: string }>();
@@ -34,54 +27,20 @@ function poolCounts(picks: DraftPick[]): Map<number, { copies: number; name?: st
   return out;
 }
 
-export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks: DraftPick[] }) {
-  const decksQuery = useQuery({
-    queryKey: ["decks", "draft"],
-    queryFn: () => api.decks("draft"),
+/** The deck built from this draft. The server links it, so the draft list opens the same one. */
+export function DraftPoolPanel({ deckId, picks }: { deckId: number | null; picks: DraftPick[] }) {
+  const headingID = useId();
+  const [view, chooseView] = useDeckCurveView();
+  const deckQuery = useQuery({
+    queryKey: ["deck", deckId],
+    queryFn: () => api.deckDetail(deckId!),
+    enabled: deckId != null,
   });
-  const decksError = useQueryError(decksQuery);
-  const candidates = useMemo(
-    () => draftDeckCandidates(decksQuery.data ?? [], eventName),
-    [decksQuery.data, eventName],
-  );
+  const deckError = useQueryError(deckQuery);
+  const deck = deckId != null ? deckQuery.data : undefined;
 
   const pool = useMemo(() => poolCounts(picks), [picks]);
   const poolCardIDs = useMemo(() => [...pool.keys()].sort((a, b) => a - b), [pool]);
-
-  // Several drafts can share one Arena event name (re-entries). The submitted
-  // deck for THIS draft is the candidate whose cards overlap the pool most.
-  const candidateQueries = useQueries({
-    queries: candidates.map((candidate) => ({
-      queryKey: ["deck", candidate.deckId],
-      queryFn: () => api.deckDetail(candidate.deckId),
-    })),
-  });
-  const { deckSummary, deckDetail } = useMemo(() => {
-    let bestIndex = -1;
-    let bestOverlap = -1;
-    candidates.forEach((_, index) => {
-      const detail = candidateQueries[index]?.data;
-      if (!detail) {
-        return;
-      }
-      const deckCounts = new Map<number, number>();
-      for (const card of detail.cards ?? []) {
-        deckCounts.set(card.cardId, (deckCounts.get(card.cardId) ?? 0) + card.quantity);
-      }
-      let overlap = 0;
-      for (const [cardId, entry] of pool) {
-        overlap += Math.min(entry.copies, deckCounts.get(cardId) ?? 0);
-      }
-      if (overlap > bestOverlap) {
-        bestOverlap = overlap;
-        bestIndex = index;
-      }
-    });
-    if (bestIndex < 0) {
-      return { deckSummary: null, deckDetail: null };
-    }
-    return { deckSummary: candidates[bestIndex], deckDetail: candidateQueries[bestIndex]?.data ?? null };
-  }, [candidateQueries, candidates, pool]);
 
   const previewQueries = useQueries({
     queries: poolCardIDs.map((cardId) => ({
@@ -103,7 +62,7 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
     return out;
   }, [poolCardIDs, previewQueries]);
 
-  const deckCards = useMemo(() => deckDetail?.cards ?? [], [deckDetail]);
+  const deckCards = useMemo(() => deck?.cards ?? [], [deck]);
   // The submitted main deck's cards that came from this pool, for the curve.
   const curveCards = useMemo<CurveCard[]>(() => {
     const mainByCard = new Map<number, number>();
@@ -127,55 +86,53 @@ export function DraftPoolPanel({ eventName, picks }: { eventName: string; picks:
     });
   }, [deckCards, pool, poolCardIDs, previewByCardID]);
 
+  const curve = useMemo(() => deckCurve(curveCards), [curveCards]);
+
   const isMetadataLoading = previewQueries.some((query) => query.isPending);
-  // A failed candidate means the submitted deck can't be identified. Without
-  // this check the panel would claim Arena never reported one.
-  const failedCandidates = candidateQueries.filter((query) => query.error);
 
   if (picks.length === 0) {
     return null;
   }
 
+  const showCurve = !deckError.error && curve.total > 0;
+
   return (
-    <section className="panel draft-pool-panel">
-      <div className="panel-head">
-        <div>
-          <h3>Draft Pool &amp; Deck</h3>
+    <section className="panel draft-pool-panel" aria-labelledby={headingID}>
+      <div className="draft-deck-head">
+        <h3 id={headingID}>Draft deck</h3>
+        {showCurve ? <DeckCurveStats curve={curve} view={view} /> : null}
+        <div className="draft-deck-actions">
+          {showCurve ? <DeckCurveViewToggle view={view} onChange={chooseView} /> : null}
+          {deckId != null ? (
+            <ContextualLink
+              className="draft-deck-cta"
+              to={`/decks/${deckId}`}
+              title={`View ${deck?.name || `Deck ${deckId}`}`}
+            >
+              <span>View deck</span>
+              <span aria-hidden="true">→</span>
+            </ContextualLink>
+          ) : null}
         </div>
-        {deckSummary ? (
-          <ContextualLink
-            className="draft-deck-cta"
-            to={`/decks/${deckSummary.deckId}`}
-            title={`View ${deckSummary.deckName || `Deck ${deckSummary.deckId}`}`}
-          >
-            <span>View draft deck</span>
-            <span aria-hidden="true">→</span>
-          </ContextualLink>
-        ) : null}
       </div>
 
-      {decksError.error ? (
-        <QueryErrorState view={decksError} title="Couldn't load the submitted deck." />
-      ) : failedCandidates.length > 0 ? (
-        <ErrorState
-          title="Couldn't load the submitted deck."
-          detail={RESTART_HINT}
-          onRetry={() => failedCandidates.forEach((query) => void query.refetch())}
-          retrying={failedCandidates.some((query) => query.isFetching)}
-        />
-      ) : decksQuery.isLoading || candidateQueries.some((query) => query.isPending) ? (
+      {deckId == null ? (
+        <StatusMessage>No submitted deck found for this draft yet.</StatusMessage>
+      ) : deckError.error ? (
+        <QueryErrorState view={deckError} title="Couldn't load the submitted deck." />
+      ) : !deck ? (
         <LoadingMessage>Loading submitted deck…</LoadingMessage>
-      ) : !deckSummary ? (
-        <StatusMessage>
-          Arena has not reported a submitted deck for this draft yet.
-        </StatusMessage>
       ) : (
         <>
-          <DeckCurve title="Main deck curve" cards={curveCards} />
-          {isMetadataLoading ? <LoadingMessage>Loading card metadata…</LoadingMessage> : null}
-          <p className="analytics-method-note">
-            Compared against the deck's current list; later edits update this summary too.
-          </p>
+          {showCurve ? <DeckCurve curve={curve} view={view} /> : null}
+          {isMetadataLoading ? (
+            <LoadingMessage>Loading card metadata…</LoadingMessage>
+          ) : curve.unknownCount > 0 ? (
+            <p className="mana-curve-missing">
+              {curve.unknownCount} {curve.unknownCount === 1 ? "card isn't" : "cards aren't"} shown because the mana value is
+              unknown.
+            </p>
+          ) : null}
         </>
       )}
     </section>

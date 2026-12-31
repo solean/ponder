@@ -335,8 +335,9 @@ export function MatchReplayCard({
           <img
             src={preview.imageUrl}
             alt=""
-            loading={size === "stack" ? "eager" : "lazy"}
-            decoding="async"
+            // Art is preloaded; drawing it with the card avoids a blank frame.
+            loading="eager"
+            decoding="sync"
             width={244}
             height={340}
           />
@@ -367,6 +368,7 @@ export function MatchReplayObjectCard({
   onConnectionFocusChange,
   linkedExileObjects = [],
   relationshipLabels = [],
+  targeted = false,
 }: {
   object: MatchReplayFrameObject;
   preview: CardPreview | null;
@@ -379,6 +381,8 @@ export function MatchReplayObjectCard({
   onConnectionFocusChange?: (instanceId: number | null) => void;
   linkedExileObjects?: MatchReplayFrameObject[];
   relationshipLabels?: string[];
+  /** A spell or ability on the stack targets this permanent. */
+  targeted?: boolean;
 }) {
   const card = { cardId: object.cardId, cardName: object.cardName };
   const name = preview?.name ?? cardDisplayName(card);
@@ -495,7 +499,7 @@ export function MatchReplayObjectCard({
 
   return (
     <div
-      className={`match-replay-object ${isTappedBoardCard ? "is-tapped" : ""} ${isAttackingBoardCard ? "is-attacking" : ""} ${connectionHighlighted ? "is-connection-highlighted" : ""} ${hasLinkedExileCards ? "has-linked-exile" : ""} ${relationshipLabels.length > 0 ? "has-relationship" : ""}`}
+      className={`match-replay-object ${isTappedBoardCard ? "is-tapped" : ""} ${isAttackingBoardCard ? "is-attacking" : ""} ${connectionHighlighted ? "is-connection-highlighted" : ""} ${hasLinkedExileCards ? "has-linked-exile" : ""} ${relationshipLabels.length > 0 ? "has-relationship" : ""} ${targeted ? "is-targeted" : ""}`}
       onMouseEnter={
         onConnectionFocusChange
           ? () => onConnectionFocusChange(object.instanceId)
@@ -518,6 +522,9 @@ export function MatchReplayObjectCard({
       }
     >
       <div className="match-replay-card-shell" ref={shellRef}>
+        {targeted ? (
+          <span className="match-replay-target-tag">Target</span>
+        ) : null}
         {visibleLinkedExileCards.length > 0 ? (
           <div className="match-replay-linked-exile-stack">
             {visibleLinkedExileCards.map((linkedCard, index) => (
@@ -549,8 +556,8 @@ export function MatchReplayObjectCard({
                     <img
                       src={linkedCard.preview.imageUrl}
                       alt=""
-                      loading="lazy"
-                      decoding="async"
+                      loading="eager"
+                      decoding="sync"
                       width={244}
                       height={340}
                     />

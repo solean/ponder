@@ -1,3 +1,5 @@
+import type { ColorScheme, ThemeMode } from "./theme";
+
 export type LiveDeckCard = DeckCard & {
   remaining?: number;
 };
@@ -36,6 +38,8 @@ export type LiveDraft = {
   pack: { cardId: number; cardName?: string }[];
   /** Arena's default rarity/color order; absent if local sort metadata is unavailable. */
   displayPack?: { cardId: number; cardName?: string }[];
+  /** How Arena shows the drafted deck, which decides the pack's grid; absent if unknown. */
+  deckView?: "column" | "list";
 };
 
 export type SetInfo = {
@@ -74,6 +78,7 @@ export type CardStatsResponse = {
   stale?: boolean;
   sourceUrl?: string;
   meanGihWinRate?: number;
+  printingAliases?: Record<string, number>;
   cards: CardStat[];
 };
 
@@ -106,6 +111,11 @@ export type Match = {
 export type MatchTagUsage = {
   tag: string;
   count: number;
+};
+
+/** The part of a match that search looks through. */
+export type MatchIndexEntry = Pick<Match, "id" | "opponent" | "eventName" | "format" | "startedAt" | "result" | "tags"> & {
+  deckName?: string | null;
 };
 
 export type MatchList = {
@@ -173,8 +183,6 @@ export type MatchReplayChange = {
 };
 
 export type MatchReplayFrameObject = {
-  id: number;
-  frameId: number;
   instanceId: number;
   cardId: number;
   cardName?: string;
@@ -221,7 +229,6 @@ export type MatchReplayFrame = {
   winningPlayerSide?: "self" | "opponent" | "unknown";
   winReason?: string;
   recordedAt?: string;
-  actionsJson?: string;
   annotationsJson?: string;
   objects?: MatchReplayFrameObject[];
   changes?: MatchReplayChange[];
@@ -276,6 +283,8 @@ export type GameAnalytics = {
   openingHandSource?: string;
   openingHandConfidence: "exact" | "derived" | "unknown";
   openingHands: OpeningHand[];
+  /** What was left to draw after the opening hand; absent when not fully known. */
+  openingLibrary?: { cards: number; lands: number };
   landAnalytics?: { turns: GameLandTurn[] };
   turnStats: GameTurnStat[];
   flags: GameFlag[];
@@ -828,6 +837,7 @@ export type LimitedMatchupColorGroup = {
 };
 
 export type LimitedMatchupSet = {
+  poolKey: string;
   setCode: string;
   matches: RecordAgg;
   deckCount: number;
@@ -890,6 +900,11 @@ export type AiUsageSummary = AiUsageTotals & {
   lastRun?: AiUsageEvent;
 };
 
+/** Build-time features of the running app; see internal/features. */
+export type Features = {
+  ai: boolean;
+};
+
 export type AiStatus = {
   available: boolean;
   provider: AiProvider;
@@ -915,6 +930,19 @@ export type DeckPrimer = {
   createdAt: string;
   stale: boolean;
 };
+export type DeckNoteKind = "primer" | "sideboard" | "general";
+export type DeckNote = {
+  id: number;
+  deckId: number;
+  kind: DeckNoteKind;
+  title: string;
+  content: string;
+  /** The deck's newest version number when the note was last edited; 0 when unknown. */
+  deckVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type DeckNoteInput = Pick<DeckNote, "kind" | "title" | "content">;
 export type GameReview = {
   matchId: number;
   gameNumber: number;
@@ -957,7 +985,7 @@ export type DraftPickCard = {
   cardName?: string;
 };
 
-export type AppIconAppearance = "white" | "blue" | "charcoal";
+export type AppIconAppearance = "white" | "blue" | "charcoal" | `${ColorScheme}-${ThemeMode}`;
 
 export type RuntimeConfig = {
   appIcon: AppIconAppearance;

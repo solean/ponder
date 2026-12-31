@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { BackLink, NotFoundState, QueryErrorState } from "../components/ErrorState";
+import { BackLink, HistoryNotFound, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { useBreadcrumbLabel } from "../components/Breadcrumbs";
 import { useDraftCardStats } from "../components/CardStats";
@@ -42,6 +42,7 @@ export function DraftDetailPage() {
   if (sessionsError.error) {
     return <QueryErrorState view={sessionsError} size="page" actions={<BackLink to="/drafts">Back to drafts</BackLink>} />;
   }
+  if (isNotFound(picksError.error)) return <HistoryNotFound kind="draft" id={draftId} />;
   if (picksError.error) {
     return <QueryErrorState view={picksError} size="page" actions={<BackLink to="/drafts">Back to drafts</BackLink>} />;
   }
@@ -50,14 +51,7 @@ export function DraftDetailPage() {
     return <LoadingMessage page>Loading draft report…</LoadingMessage>;
   }
   if (!session) {
-    return (
-      <NotFoundState
-        title="This draft doesn't exist."
-        detail={`Ponder has no record of draft #${draftId}. The link may be out of date.`}
-        backTo="/drafts"
-        backLabel="Back to drafts"
-      />
-    );
+    return <HistoryNotFound kind="draft" id={draftId} />;
   }
 
   const picks = picksQuery.data ?? [];
@@ -65,7 +59,7 @@ export function DraftDetailPage() {
   return (
     <div className="stack-lg">
       <DraftSessionOverview session={session} picks={picks} />
-      <DraftPoolPanel eventName={session.eventName} picks={picks} />
+      <DraftPoolPanel deckId={session.deckId ?? null} picks={picks} />
       <DraftPickLog picks={picks} cardStats={cardStats} />
     </div>
   );

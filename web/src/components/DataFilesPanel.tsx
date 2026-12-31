@@ -2,11 +2,14 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
+import { useDeckNoteDraftStore } from "../lib/useDeckNoteDrafts";
+import { useFeatures } from "../lib/useFeatures";
 import { APP_NAME } from "../lib/branding";
 import { shortenHomePath } from "../lib/format";
 import type { DataExportDataset, DataExportFormat, DataFileResult, RuntimeStatus } from "../lib/types";
 import { ErrorState, rejectionReason } from "./ErrorState";
 import { SettingRow } from "./SettingRow";
+import { Select, labelOptions } from "./Select";
 
 const runtimeStatusKey = ["runtime-status"] as const;
 
@@ -52,7 +55,9 @@ function plural(count: number, noun: string): string {
  * a download.
  */
 export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
+  const { ai } = useFeatures();
   const queryClient = useQueryClient();
+  const deckNoteDrafts = useDeckNoteDraftStore();
   const native = Boolean(status.capabilities?.pickFile);
   const canReveal = Boolean(status.capabilities?.reveal);
   const [dataset, setDataset] = useState<DataExportDataset>("matches");
@@ -63,6 +68,8 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
   // A restore or delete changes every page's data, so refetch all of it.
   const refreshEverything = (result: DataFileResult) => {
     keepStatus(result);
+    // The new data may use the same ids for different notes.
+    deckNoteDrafts.clear();
     void queryClient.invalidateQueries();
   };
 
@@ -171,8 +178,11 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         htmlFor="settings-export-dataset"
         help={
           <>
-            One file per dataset, as a spreadsheet (CSV) or JSON. Draft picks list one row per pick; economy lists every
-            inventory change.
+            <span id="settings-export-scope">
+              CSV and JSON files include data and account IDs from all Arena accounts, even when you’re viewing just one.
+            </span>
+            {dataset === "drafts" ? " Each row shows one pick." : null}
+            {dataset === "economy" ? " Each row shows one inventory change." : null}
             {exportData.data?.path ? (
               <DataFileLine
                 label={`Exported ${plural(exportData.data.rows ?? 0, "row")} to`}
@@ -186,36 +196,25 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
           </>
         }
       >
-        <select
+        <Select
           id="settings-export-dataset"
-          className="settings-select"
           value={dataset}
-          onChange={(event) => setDataset(event.target.value as DataExportDataset)}
-        >
-          {Object.entries(datasetLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
-          className="settings-select"
-          aria-label="Export format"
-          value={format}
-          onChange={(event) => setFormat(event.target.value as DataExportFormat)}
-        >
-          {Object.entries(formatLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={labelOptions(datasetLabels)}
+          onChange={setDataset}
+        />
+        <Select ariaLabel="Export format" value={format} options={labelOptions(formatLabels)} onChange={setFormat} />
         {native ? (
-          <button type="button" className="settings-button" onClick={() => exportData.mutate()} disabled={exportData.isPending}>
+          <button
+            type="button"
+            className="settings-button"
+            aria-describedby="settings-export-scope"
+            onClick={() => exportData.mutate()}
+            disabled={exportData.isPending}
+          >
             {exportData.isPending ? "Exporting…" : "Export…"}
           </button>
         ) : (
-          <a className="settings-button" href={api.exportDataURL(dataset, format)} download>
+          <a className="settings-button" aria-describedby="settings-export-scope" href={api.exportDataURL(dataset, format)} download>
             Download
           </a>
         )}
@@ -249,8 +248,8 @@ export function DataFilesPanel({ status }: { status: RuntimeStatus }) {
         <div className="settings-confirm is-danger" role="group" aria-labelledby="settings-delete-confirm-title">
           <p>
             <strong id="settings-delete-confirm-title">Delete all tracked data?</strong> Matches, games, replays, decks,
-            drafts, events, economy and rank history, and AI reviews are removed. Games already read from Arena's logs
-            aren't imported again; tracking picks up with your next game. A copy of the current data is saved in the
+            drafts, events, economy and rank history{ai ? ", and AI reviews" : ""} are removed. Ponder skips any match
+            in progress and resumes with your next match. A copy of the current data is saved in the
             backups folder first.
           </p>
           {deleteAll.error ? (

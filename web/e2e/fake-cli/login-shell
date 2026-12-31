@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for the user's login shell, which Ponder asks for PATH when it
+# looks for AI tools. Runs the requested script without any profile files.
+PATH="$E2E_BIN_DIR:/usr/bin:/bin"
+export PATH
+exec /bin/sh -c "$4"

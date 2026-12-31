@@ -178,6 +178,7 @@ type Service struct {
 	liveParser             *ingest.Parser
 	liveStartedAt          time.Time
 	liveLastTickAt         time.Time
+	liveHistoryRevision    uint64
 	lastImport             *OperationResult
 	lastLiveActivity       *OperationResult
 	lastError              string
@@ -399,7 +400,7 @@ func (s Status) RevealablePaths() []string {
 
 // ErrInvalidAppIcon means UpdateConfig was asked for an app icon that doesn't
 // exist. It's the caller's mistake, so the API reports it as a bad request.
-var ErrInvalidAppIcon = errors.New("app icon must be white, blue, or charcoal")
+var ErrInvalidAppIcon = errors.New("unknown app icon")
 
 func (s *Service) UpdateConfig(next Config) (Status, error) {
 	s.updateMu.Lock()
@@ -612,6 +613,15 @@ func (s *Service) LiveArenaAccount() string {
 	return parser.PersonaID()
 }
 
+// LiveHistoryRevision advances after live tracking commits history, including
+// startup catch-up. It survives poller restarts and is cheap to read on every
+// title bar poll, even when the whole match took place between two polls.
+func (s *Service) LiveHistoryRevision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.liveHistoryRevision
+}
+
 func (s *Service) runLiveLoop(
 	ctx context.Context,
 	done chan struct{},
@@ -627,6 +637,11 @@ func (s *Service) runLiveLoop(
 		statsByFile := make([]model.ParseStats, 0, len(logPaths))
 		for _, logPath := range logPaths {
 			stats, err := parser.ParseFile(ctx, logPath, true)
+			if stats.HistoryChanged {
+				s.mu.Lock()
+				s.liveHistoryRevision++
+				s.mu.Unlock()
+			}
 			if err != nil {
 				// StopLive cancels mid-parse; that is not a tracking failure.
 				if ctx.Err() != nil {
@@ -810,7 +825,16 @@ func normalizeConfig(cfg Config, poll time.Duration) Config {
 }
 
 func validAppIcon(value string) bool {
-	return value == "white" || value == "blue" || value == "charcoal"
+	switch value {
+	case "white", "blue", "charcoal",
+		"ember-light", "ember-dark", "bamboo-light", "bamboo-dark",
+		"steel-light", "steel-dark", "white-light", "white-dark",
+		"verdigris-light", "verdigris-dark",
+		"solarized-light", "solarized-dark", "tokyo-light", "tokyo-dark",
+		"charcoal-light", "charcoal-dark":
+		return true
+	}
+	return false
 }
 
 func trackingConfigChanged(a, b Config) bool {

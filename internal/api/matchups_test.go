@@ -413,3 +413,39 @@ func TestDeckMatchupRefsSelection(t *testing.T) {
 		t.Fatalf("unknown deck refs = %+v, want an empty non-nil slice", miss)
 	}
 }
+
+func TestCubeMatchupPools(t *testing.T) {
+	t.Parallel()
+	const cube = "Powered Cube Draft"
+	rows := []db.MatchupMatchRow{
+		{MatchID: 1, DeckID: 1, EventName: "CubeDraft_Powered_20261215", Result: "win"},
+		{MatchID: 2, DeckID: 2, EventName: "MysteryDraft", Result: "loss"},
+		{MatchID: 3, DeckID: 3, EventName: "CubeDraft_PowerTraditional", Result: "win"},
+		{MatchID: 4, DeckID: 4, EventName: "PremierDraft_FRA_20260929", Result: "loss"},
+		{MatchID: 5, DeckID: 5, EventName: "CubeDraft_Power", Result: "loss"},
+	}
+	own := map[int64]ownDeckColors{1: {Known: true, Colors: []string{"R"}}}
+	for _, format := range []string{"", cube} {
+		out := buildLimitedMatchupsResponse(matchRowsInFormat(rows, format), nil, nil, nil, nil, nil, own)
+		if format == "" {
+			if len(out.Sets) != 4 || out.Sets[3].PoolKey != "FRA" || out.Sets[3].SetCode != "FRA" {
+				t.Fatalf("unexpected pools: %+v", out.Sets)
+			}
+			if refs := limitedMatchupRefs(out, "", "", false, ""); len(refs) != 1 || refs[0].MatchID != 2 {
+				t.Fatalf("unexpected unknown-set matches: %+v", refs)
+			}
+		} else if len(out.Sets) != 1 {
+			t.Fatalf("unexpected filtered pools: %+v", out.Sets)
+		}
+		got := out.Sets[0]
+		if got.PoolKey != cube || got.SetCode != "" || got.Matches.Wins != 1 || got.Matches.Losses != 1 {
+			t.Fatalf("unexpected Cube totals: %+v", got)
+		}
+		if refs := limitedMatchupRefs(out, cube, "", false, ""); len(refs) != 2 {
+			t.Fatalf("unexpected Cube matches: %+v", refs)
+		}
+		if refs := limitedMatchupRefs(out, cube, "R", true, ""); len(refs) != 1 || refs[0].MatchID != 1 {
+			t.Fatalf("unexpected red Cube matches: %+v", refs)
+		}
+	}
+}

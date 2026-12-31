@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import ReactMarkdown, { type Components } from "react-markdown";
 
+import { DeckMarkdown } from "./DeckMarkdown";
 import { LoadingMessage } from "./LoadingMessage";
-import { CardPreviewName } from "./CardPreviewName";
 import { api, generateDeckPrimer } from "../lib/api";
-import { primerCardIdFromHref, remarkPrimerCardNames, type PrimerCard } from "../lib/primerCards";
+import type { PrimerCard } from "../lib/primerCards";
 import type { DeckPrimer } from "../lib/types";
 
 type GenerationState = "idle" | "generating" | "error";
@@ -54,32 +53,6 @@ export function DeckPrimerPanel({ deckId, cards }: { deckId: number; cards: read
   const modelName =
     providerStatus?.models.find((model) => model.id === statusQuery.data?.model)?.name ?? statusQuery.data?.model;
   const primer = primerQuery.data ?? null;
-  const cardsById = useMemo(() => {
-    const result = new Map<number, PrimerCard>();
-    for (const card of cards) {
-      if (card.cardName?.trim() && card.cardId > 0 && !result.has(card.cardId)) {
-        result.set(card.cardId, card);
-      }
-    }
-    return result;
-  }, [cards]);
-  const markdownComponents = useMemo<Components>(
-    () => ({
-      a: ({ href, children, node: _node, ...props }) => {
-        const cardId = primerCardIdFromHref(href);
-        const card = cardId == null ? null : cardsById.get(cardId);
-        return card ? (
-          <CardPreviewName cardId={card.cardId} cardName={card.cardName} label={children} inline />
-        ) : (
-          <a href={href} {...props}>
-            {children}
-          </a>
-        );
-      },
-    }),
-    [cardsById],
-  );
-
   // Feature stays invisible unless a configured subscription CLI is ready or
   // a primer was generated in the past — keeps the app fully local by default.
   if (!available && !primer) {
@@ -158,9 +131,7 @@ export function DeckPrimerPanel({ deckId, cards }: { deckId: number; cards: read
         </div>
       ) : primer ? (
         <div className="ai-content-body">
-          <ReactMarkdown remarkPlugins={[[remarkPrimerCardNames, { cards }]]} components={markdownComponents}>
-            {primer.content}
-          </ReactMarkdown>
+          <DeckMarkdown content={primer.content} cards={cards} />
         </div>
       ) : !available ? (
         <div className="ai-content-stream-note">{statusQuery.data?.detail}</div>

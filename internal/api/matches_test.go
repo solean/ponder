@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/solean/ponder/internal/db"
@@ -143,6 +145,77 @@ func TestMatchesEndpointTotalRespectsResultFilter(t *testing.T) {
 	}
 }
 
+// The page must hold the newest matches that pass the filter, newest first,
+// not the newest matches with the filter applied afterwards.
+func TestMatchesEndpointReturnsNewestMatchingPage(t *testing.T) {
+	t.Parallel()
+
+	store := seedMatchListStore(t, 10) // Even indexes win.
+	for target, want := range map[string][]string{
+		"/api/matches?limit=3":             {"match-0009", "match-0008", "match-0007"},
+		"/api/matches?limit=3&result=win":  {"match-0008", "match-0006", "match-0004"},
+		"/api/matches?limit=3&event=Other": {},
+	} {
+		got := []string{}
+		for _, match := range getMatchList(t, store, target).Matches {
+			got = append(got, match.ArenaMatchID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("GET %s = %v, want %v", target, got, want)
+		}
+	}
+}
+
+func TestMatchesEndpointPagesThroughTheWholeHistory(t *testing.T) {
+	t.Parallel()
+
+	store := seedMatchListStore(t, 10) // Even indexes win.
+	for filter, want := range map[string]int{"": 10, "&result=win": 5} {
+		var got []string
+		target := "/api/matches?limit=3" + filter
+		for pages := 0; pages < 5; pages++ {
+			page := getMatchList(t, store, target)
+			if page.Total != int64(want) {
+				t.Fatalf("GET %s: total = %d, want %d on every page", target, page.Total, want)
+			}
+			if len(page.Matches) == 0 {
+				break
+			}
+			for _, match := range page.Matches {
+				got = append(got, match.ArenaMatchID)
+			}
+			target = fmt.Sprintf("/api/matches?limit=3%s&before=%d", filter, page.Matches[len(page.Matches)-1].ID)
+		}
+		newestFirst := slices.IsSortedFunc(got, func(a, b string) int { return strings.Compare(b, a) })
+		if len(got) != want || !newestFirst || len(slices.Compact(slices.Clone(got))) != want {
+			t.Errorf("filter %q: pages hold %v, want %d matches once each, newest first", filter, got, want)
+		}
+	}
+
+	for before, want := range map[string]int{"abc": http.StatusBadRequest, "0": http.StatusBadRequest, "9999": http.StatusNotFound} {
+		rec := httptest.NewRecorder()
+		NewServer(store, "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/matches?before="+before, nil))
+		if rec.Code != want {
+			t.Errorf("before=%s: status = %d, want %d", before, rec.Code, want)
+		}
+	}
+}
+
+func TestMatchIndexEndpointListsEveryMatch(t *testing.T) {
+	t.Parallel()
+
+	const seeded = 205 // More than the match list's default page.
+	rec := httptest.NewRecorder()
+	NewServer(seedMatchListStore(t, seeded), "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/matches/index", nil))
+	var index []model.MatchIndexEntry
+	if err := json.NewDecoder(rec.Body).Decode(&index); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("status = %d, err = %v", rec.Code, err)
+	}
+	if len(index) != seeded || index[0].Result != "win" || index[0].EventName != "Ladder" {
+		t.Fatalf("index has %d entries starting %+v, want %d", len(index), index[0], seeded)
+	}
+}
+
 func TestMatchReplayStatusEndpoint(t *testing.T) {
 	t.Parallel()
 
@@ -194,14 +267,14 @@ func TestMatchReplayStatusEndpoint(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, localRequest(http.MethodGet, fmt.Sprintf("/api/matches/%d/replay", matchID), nil))
-	var frames []model.MatchReplayFrameRow
+	var replay model.CompactReplay
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET replay: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := json.NewDecoder(rec.Body).Decode(&frames); err != nil {
-		t.Fatalf("replay response is not a frame array: %v", err)
+	if err := json.NewDecoder(rec.Body).Decode(&replay); err != nil {
+		t.Fatalf("decode compact replay: %v", err)
 	}
-	if len(frames) != 1 || frames[0].GameStateID == nil || *frames[0].GameStateID != 10 {
+	if frames := replay.Frames; len(frames) != 1 || frames[0].GameStateID == nil || *frames[0].GameStateID != 10 {
 		t.Fatalf("replay frames=%+v, want late state 10", frames)
 	}
 

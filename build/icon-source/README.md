@@ -15,9 +15,11 @@
 
 ## Settings icon choices
 
-Settings → Application → App icon offers White, Blue, and Charcoal on macOS. The choice is stored as `appIcon` in the runtime config and restored on launch. Missing or unknown saved values default to White.
+Settings → Appearance → App icon offers Light and Dark versions of each colour scheme on macOS. Previously saved White, Blue, and Charcoal icons remain active until a themed icon is selected. The choice is independent of the active theme and stored as `appIcon` in the runtime config. Missing or unknown saved values default to White.
 
-Run `bash scripts/render-app-icons.sh` to regenerate all three Dock PNGs and the small settings thumbnails. White uses the Default rendition of `Ponder.icon`; Blue uses `Ponder-blue.icon`; Charcoal uses the Dark rendition of `Ponder.icon`. The full-size renders are saved in `app-icon-previews/`.
+Run `bash scripts/render-app-icons.sh` with Bun, the web dependencies, and Xcode installed to regenerate the Dock PNGs and Settings thumbnails. The script builds temporary Icon Composer documents from `Ponder.icon` using the background and accent colours shown in Settings. Themed filenames use the stored scheme and mode, e.g. `ember-dark` for Magic Dark.
+
+Classic White uses the Default rendition of `Ponder.icon`, Blue uses `Ponder-blue.icon`, and Charcoal uses the Dark rendition of `Ponder.icon`. Full-size previews of these three are saved in `app-icon-previews/`.
 
 The running app sets `NSApplication.applicationIconImage` to a rendered PNG, so these selections have Icon Composer's rendered glass treatment, not a live layered material. They change the Dock and app switcher while Ponder is running; Finder and the closed app retain the packaged white layered icon. Changing this preference never rewrites the signed app bundle.
 

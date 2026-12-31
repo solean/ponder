@@ -19,6 +19,7 @@ import (
 const (
 	seventeenLandsCardDataURL = "https://www.17lands.com/api/card_data"
 	seventeenLandsCardPageURL = "https://www.17lands.com/card_data"
+	poweredCubeExpansion      = "Cube - Powered"
 	// Ratings move slowly once a format settles; one fetch per set and
 	// format per day keeps load on 17Lands negligible.
 	cardStatsTTL = 24 * time.Hour
@@ -46,6 +47,18 @@ var seventeenLandsEventTypes = map[string]string{
 func seventeenLandsFormat(eventName string) (expansion, eventType string, ok bool) {
 	expansion = model.LimitedSetCode(eventName)
 	if expansion == "" {
+		// Arena names the cube instead of supplying a set code. Match the
+		// whole name except for an optional date so variants like Pick Two
+		// never inherit Premier ratings.
+		if i := strings.LastIndexByte(eventName, '_'); i >= 0 && eventDateToken(eventName[i+1:]) {
+			eventName = eventName[:i]
+		}
+		switch strings.ToLower(eventName) {
+		case "cubedraft_power", "cubedraft_powered":
+			return poweredCubeExpansion, "PremierDraft", true
+		case "cubedraft_powertraditional", "cubedraft_poweredtraditional":
+			return poweredCubeExpansion, "TradDraft", true
+		}
 		return "", "", false
 	}
 	var kind strings.Builder
@@ -131,8 +144,8 @@ func (s *Server) handleCardStats(w http.ResponseWriter, r *http.Request) {
 
 	snapshot, stale, err := s.resolveCardStats(r.Context(), expansion, eventType, userGroup)
 	if err != nil {
-		log.Printf("17Lands card stats %s %s %q: %v", expansion, eventType, userGroup, err)
-		writeError(w, http.StatusBadGateway, "17Lands card ratings are unavailable right now")
+		writeBadGateway(w, "17Lands card ratings are unavailable right now",
+			fmt.Errorf("%s %s %q: %w", expansion, eventType, userGroup, err))
 		return
 	}
 
@@ -140,16 +153,21 @@ func (s *Server) handleCardStats(w http.ResponseWriter, r *http.Request) {
 	if cards == nil {
 		cards = []model.CardStat{}
 	}
+	var aliases map[int64]int64
+	if expansion == poweredCubeExpansion {
+		aliases = cubePrintingAliases(r.Context(), cards)
+	}
 	writeJSON(w, http.StatusOK, model.CardStatsResponse{
-		Status:         model.CardStatsStatusOK,
-		Expansion:      expansion,
-		Format:         eventType,
-		UserGroup:      userGroup,
-		FetchedAt:      snapshot.FetchedAt.UTC().Format(time.RFC3339),
-		Stale:          stale,
-		SourceURL:      seventeenLandsPageURL(expansion, eventType, userGroup),
-		MeanGIHWinRate: meanGIHWinRate(cards),
-		Cards:          cards,
+		Status:          model.CardStatsStatusOK,
+		PrintingAliases: aliases,
+		Expansion:       expansion,
+		Format:          eventType,
+		UserGroup:       userGroup,
+		FetchedAt:       snapshot.FetchedAt.UTC().Format(time.RFC3339),
+		Stale:           stale,
+		SourceURL:       seventeenLandsPageURL(expansion, eventType, userGroup),
+		MeanGIHWinRate:  meanGIHWinRate(cards),
+		Cards:           cards,
 	})
 }
 
@@ -192,6 +210,11 @@ func (s *Server) resolveCardStats(ctx context.Context, expansion, eventType, use
 
 	cards, err := s.fetchSeventeenLandsCardStats(ctx, expansion, eventType, userGroup)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The page dropped the request; 17Lands did not fail, so the next
+			// request asks it again right away.
+			return nil, false, err
+		}
 		entry.retryAt = time.Now().Add(cardStatsRetryDelay)
 		if entry.snapshot != nil {
 			log.Printf("refresh 17Lands card stats %s %s %q, serving cached copy: %v", expansion, eventType, userGroup, err)

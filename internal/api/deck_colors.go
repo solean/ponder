@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,13 +45,13 @@ func (s *Server) enrichMatchDeckColors(ctx context.Context, matches []model.Matc
 
 	deckCardQuantitiesByMatch, err := s.store.ListMatchDeckCardQuantities(ctx, matchIDs)
 	if err != nil {
-		log.Printf("match deck color lookup failed: %v", err)
+		logRequestError("match deck color lookup failed: %v", err)
 		deckCardQuantitiesByMatch = map[int64]map[int64]int64{}
 	}
 
 	opponentCardQuantitiesByMatch, err := s.store.ListMatchOpponentCardQuantities(ctx, matchIDs)
 	if err != nil {
-		log.Printf("opponent deck color lookup failed: %v", err)
+		logRequestError("opponent deck color lookup failed: %v", err)
 		opponentCardQuantitiesByMatch = map[int64]map[int64]int64{}
 	}
 
@@ -89,7 +88,7 @@ func (s *Server) enrichDeckSummaryColors(ctx context.Context, decks []model.Deck
 
 	quantitiesByDeck, err := s.store.ListDeckMainCardQuantities(ctx, deckIDs)
 	if err != nil {
-		log.Printf("deck list color lookup failed: %v", err)
+		logRequestError("deck list color lookup failed: %v", err)
 		return
 	}
 
@@ -161,7 +160,7 @@ func (s *Server) resolveCardColorIdentities(ctx context.Context, cardIDs []int64
 
 	localColors, err := s.fetchCardColorIdentitiesFromMTGARaw(ctx, cardIDs)
 	if err != nil {
-		log.Printf("local MTGA card color lookup failed: %v", err)
+		logRequestError("local MTGA card color lookup failed: %v", err)
 	}
 	for cardID, colors := range localColors {
 		resolved[cardID] = colors

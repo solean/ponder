@@ -11,18 +11,15 @@ export function SettingRow({
   label,
   help,
   htmlFor,
-  compact,
   children,
 }: {
   label: ReactNode;
   help?: ReactNode;
   htmlFor?: string;
-  /** A shorter row for lists of simple toggles. */
-  compact?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div className={`settings-row${compact ? " is-compact" : ""}`}>
+    <div className="settings-row">
       <div className="settings-row-text">
         {htmlFor ? (
           <label className="settings-row-label" htmlFor={htmlFor}>
@@ -53,6 +50,7 @@ export function ToggleRow({
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** A shorter row for lists of simple toggles. */
   compact?: boolean;
   /** Extra controls shown before the switch, such as a button. */
   before?: ReactNode;

@@ -147,7 +147,9 @@ func TestAIStatusReportsUsageFailureWithoutDetails(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	NewServer(db.NewStore(database), "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/ai/status", nil))
+	server := NewServer(db.NewStore(database), "", nil)
+	server.aiEnabled = true
+	server.Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/ai/status", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -172,7 +174,9 @@ func TestAIStatusIncludesUsageWhenItLoads(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	NewServer(seedMatchListStore(t, 1), "", nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/ai/status", nil))
+	server := NewServer(seedMatchListStore(t, 1), "", nil)
+	server.aiEnabled = true
+	server.Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/api/ai/status", nil))
 
 	var body struct {
 		Usage *struct {

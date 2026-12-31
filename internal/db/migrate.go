@@ -28,6 +28,10 @@ var migrations = []migrationStep{
 	applyBaselineSchema,         // 0 → 1: the pre-1.0 development migrations, squashed.
 	addCardPreviews,             // 1 → 2
 	addCardPreviewColorIdentity, // 2 → 3
+	addDeckNotes,                // 3 → 4
+	addSavedLandStats,           // 4 → 5
+	resyncCardPreviews,          // 5 → 6
+	allowSharedReplayObjects,    // 6 → 7
 }
 
 // SchemaVersion is the newest database schema this build understands.
@@ -207,6 +211,64 @@ func addCardPreviewColorIdentity(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// addDeckNotes stores the notes a user writes about a deck: primers,
+// sideboard guides and anything else, as markdown. deck_version is the deck's
+// newest version number when the note was last edited (0 when the deck had
+// none), so a note written for an older list can say so.
+func addDeckNotes(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE deck_notes (
+		  id INTEGER PRIMARY KEY AUTOINCREMENT,
+		  deck_id INTEGER NOT NULL,
+		  kind TEXT NOT NULL CHECK(kind IN ('primer', 'sideboard', 'general')),
+		  title TEXT NOT NULL,
+		  content TEXT NOT NULL DEFAULT '',
+		  deck_version INTEGER NOT NULL DEFAULT 0,
+		  created_at TEXT NOT NULL,
+		  updated_at TEXT NOT NULL,
+		  FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
+		);
+		CREATE INDEX idx_deck_notes_deck ON deck_notes(deck_id);
+	`); err != nil {
+		return fmt.Errorf("create deck_notes: %w", err)
+	}
+	return nil
+}
+
+// addSavedLandStats keeps each game's land stats, so opening a match doesn't
+// decode its replay. land_stats is a model.GameLandAnalytics as JSON, or NULL
+// for a game without replay frames. The coverage row records which version of
+// the calculation saved them and, as a JSON array, the cards whose types it
+// used. Existing matches get version 0, so each is derived again when opened.
+func addSavedLandStats(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		ALTER TABLE games ADD COLUMN land_stats TEXT;
+		ALTER TABLE match_analytics_coverage ADD COLUMN land_stats_version INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE match_analytics_coverage ADD COLUMN land_stats_card_ids TEXT;
+	`); err != nil {
+		return fmt.Errorf("add saved land stats: %w", err)
+	}
+	return nil
+}
+
+// resyncCardPreviews clears the sync time so the next start downloads every
+// card again. Printings Scryfall has no Arena ID for were stored with another
+// printing's art; the sync now finds them by set and collector number.
+func resyncCardPreviews(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM app_metadata WHERE key = 'card_previews_synced_at'
+	`); err != nil {
+		return fmt.Errorf("clear card previews sync time: %w", err)
+	}
+	return nil
+}
+
+// allowSharedReplayObjects changes no tables. It marks a database whose replay
+// archives may be in the shared-object format (see replay_archive.go), which
+// earlier builds would read as replays with no cards. Maintenance converts the
+// existing archives in the background, so the upgrade itself stays quick.
+func allowSharedReplayObjects(context.Context, *sql.Tx) error { return nil }
+
 type queryRower interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
@@ -272,9 +334,24 @@ func backupDatabase(ctx context.Context, conn *sql.Conn, version int, now time.T
 // pruneBackups deletes all but the newest keep backups of stem. Names embed a
 // fixed-width UTC timestamp, so name order is age order.
 func pruneBackups(dir, stem string, keep int) error {
-	entries, err := os.ReadDir(dir)
+	names, err := backupNames(dir, stem)
 	if err != nil {
 		return err
+	}
+	for len(names) > keep {
+		if err := os.Remove(filepath.Join(dir, names[0])); err != nil {
+			return err
+		}
+		names = names[1:]
+	}
+	return nil
+}
+
+// backupNames lists the backups of stem in dir, oldest first.
+func backupNames(dir, stem string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
 	}
 	var names []string
 	for _, entry := range entries {
@@ -284,13 +361,7 @@ func pruneBackups(dir, stem string, keep int) error {
 		}
 	}
 	sort.Strings(names)
-	for len(names) > keep {
-		if err := os.Remove(filepath.Join(dir, names[0])); err != nil {
-			return err
-		}
-		names = names[1:]
-	}
-	return nil
+	return names, nil
 }
 
 // legacyMigrationMarkers are the app_metadata keys the development-era data

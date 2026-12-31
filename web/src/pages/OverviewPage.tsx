@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { LoadingMessage } from "../components/LoadingMessage";
 import { EventLabel } from "../components/EventLabel";
@@ -221,6 +221,7 @@ function ActivityGraph({
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const navigate = useNavigate();
   const tooltipId = "activity-day-tooltip";
   const visibleDay = visibleIndex == null ? null : activity[visibleIndex];
   const visibleDuration = visibleDay ? activityDuration(visibleDay) : null;
@@ -367,7 +368,7 @@ function ActivityGraph({
             ref={gridRef}
             className="activity-grid"
             role="grid"
-            aria-label={`${activityNumberFormatter.format(total)} match${total === 1 ? "" : "es"} played over the last ${ACTIVITY_DAYS} days. Use arrow keys to inspect days.`}
+            aria-label={`${activityNumberFormatter.format(total)} match${total === 1 ? "" : "es"} played over the last ${ACTIVITY_DAYS} days. Use arrow keys to inspect days and Enter to open a day's matches.`}
             aria-rowcount={7}
             aria-colcount={weekCount}
             style={{ gridTemplateColumns: gridColumns, aspectRatio: `${weekCount} / 7` }}
@@ -389,7 +390,7 @@ function ActivityGraph({
                   role="gridcell"
                   key={day.date}
                   data-activity-index={index}
-                  className={`activity-cell activity-cell--${level}`}
+                  className={`activity-cell activity-cell--${level}${day.count > 0 ? " is-linked" : ""}`}
                   style={{
                     gridColumn: column + 1,
                     gridRow: row + 1,
@@ -398,6 +399,10 @@ function ActivityGraph({
                   aria-label={activityDayLabel(day)}
                   aria-describedby={visibleIndex === index ? tooltipId : undefined}
                   onMouseEnter={(event) => showHoveredDay(index, event.currentTarget)}
+                  onClick={() => {
+                    if (day.count === 0) return;
+                    navigate(`/matches?from=${day.date}&to=${day.date}`);
+                  }}
                   onFocus={(event) => {
                     setFocusedIndex(index);
                     showDay(index, event.currentTarget);
@@ -523,7 +528,7 @@ export function OverviewPage() {
   const pageError = useQueryError(pageQuery);
   const matchesQuery = useQuery({
     queryKey: ["matches", MATCH_WINDOW],
-    queryFn: () => api.matches(MATCH_WINDOW),
+    queryFn: () => api.recentMatches(MATCH_WINDOW),
   });
   const decksQuery = useQuery({
     queryKey: ["decks"],
@@ -611,6 +616,8 @@ export function OverviewPage() {
   // than reading as a lifetime figure.
   const averagesLabel =
     averageParts.length > 0 ? `${averageParts.join(" · ")} · last ${allMatches.length}` : "";
+
+  const sampleLabel = `last ${allMatches.length} match${allMatches.length === 1 ? "" : "es"}`;
 
   return (
     <div className="stack-lg">
@@ -768,7 +775,9 @@ export function OverviewPage() {
       <section className="panel">
         <div className="panel-head">
           <h3>Performance Splits</h3>
-          <p>{splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided matches</p>
+          <p>
+            {sampleLabel} · {splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided
+          </p>
         </div>
         <div className="splits-grid">
           <div className="split-group">
@@ -898,9 +907,7 @@ export function OverviewPage() {
       <section className="panel">
         <div className="panel-head">
           <h3>Schedule</h3>
-          <p>
-            last {allMatches.length} match{allMatches.length === 1 ? "" : "es"} · local time
-          </p>
+          <p>{sampleLabel} · local time</p>
         </div>
         <div className="splits-grid">
           <div className="split-group">

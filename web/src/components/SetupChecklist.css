@@ -409,12 +409,7 @@
 }
 
 .setup-action {
-  display: inline-flex;
-  align-items: center;
   gap: 0.4rem;
-  min-height: 2.35rem;
-  padding: 0.55rem 0.9rem;
-  text-decoration: none;
 }
 
 .setup-hint {

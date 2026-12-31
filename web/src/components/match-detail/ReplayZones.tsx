@@ -223,6 +223,7 @@ export function MatchReplayFrameSideSummary({
   onRegisterEndpoint,
   attackSummary,
   relationshipTargeted = false,
+  playerName,
 }: {
   side: "self" | "opponent";
   objects: MatchReplayFrameObject[];
@@ -241,6 +242,8 @@ export function MatchReplayFrameSideSummary({
   ) => void;
   attackSummary?: { attackers: number; power: number } | null;
   relationshipTargeted?: boolean;
+  /** Shown under the side label in the rail, when known. */
+  playerName?: string;
 }) {
   const sideObjects = useMemo(
     () => objects.filter((object) => object.playerSide === side),
@@ -252,12 +255,13 @@ export function MatchReplayFrameSideSummary({
   );
 
   if (variant === "rail") {
-    const railZones: BoardZoneKind[] = ["graveyard", "exile", "revealed"];
+    // Hand, graveyard and exile always show, so the panel keeps its shape
+    // from step to step; revealed cards only appear when there are some.
+    const railZones: BoardZoneKind[] = ["hand", "graveyard", "exile", "revealed"];
     const visibleZones = railZones.filter(
-      (kind) => (zoneCounts.get(kind) ?? 0) > 0,
+      (kind) => kind !== "revealed" || (zoneCounts.get(kind) ?? 0) > 0,
     );
 
-    const handCount = zoneCounts.get("hand") ?? 0;
     // The opponent's hand is a count; only cards the log revealed are drawn.
     const knownHandObjects =
       side === "opponent"
@@ -270,44 +274,40 @@ export function MatchReplayFrameSideSummary({
       <section
         className={`match-replay-zonerail is-${side} ${attackSummary ? "is-under-attack" : ""} ${relationshipTargeted ? "is-targeted" : ""}`}
         aria-label={`${timelinePlayerLabel(side)} off-board zones`}
-        ref={
-          typeof endpointId === "number" && onRegisterEndpoint
-            ? (element) => onRegisterEndpoint(endpointId, element)
-            : undefined
-        }
       >
         <div className="match-replay-zonerail-player">
           <span className="match-replay-zonerail-label">
             {timelinePlayerLabel(side)}
           </span>
-          {typeof lifeTotal === "number" ? (
-            <span className="match-replay-zonerail-life" aria-label={`${timelinePlayerLabel(side)} life ${lifeTotal}`}>
-              {lifeTotal}
-              {lifeDelta ? (
-                <span key={lifeFlashKey} className={`match-replay-hud-delta ${lifeDelta > 0 ? "is-up" : "is-down"}`}>
-                  {lifeDelta > 0 ? `+${lifeDelta}` : lifeDelta}
-                </span>
-              ) : null}
+          {playerName ? (
+            <span className="match-replay-zonerail-name" title={playerName}>
+              {playerName}
             </span>
           ) : null}
-          {knownHandObjects.length > 0 ? (
-            <div
-              className="match-replay-compact-hand"
-              aria-label={`Known cards in opponent's hand, ${knownHandObjects.length}`}
-            >
-              <div className="match-replay-compact-hand-cards">
-                {knownHandObjects.map((object) => (
-                  <MatchReplayObjectCard
-                    key={object.instanceId}
-                    object={object}
-                    preview={previewByCardID.get(object.cardId) ?? null}
-                    size="hand"
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
         </div>
+        {typeof lifeTotal === "number" ? (
+          <div className="match-replay-zonerail-lifeline">
+            <span
+              className="match-replay-zonerail-life"
+              aria-label={`${timelinePlayerLabel(side)} life ${lifeTotal}`}
+              ref={
+                typeof endpointId === "number" && onRegisterEndpoint
+                  ? (element) => onRegisterEndpoint(endpointId, element)
+                  : undefined
+              }
+            >
+              {lifeTotal}
+            </span>
+            {lifeDelta ? (
+              <span key={lifeFlashKey} className={`match-replay-hud-delta ${lifeDelta > 0 ? "is-up" : "is-down"}`}>
+                {lifeDelta > 0 ? `+${lifeDelta}` : lifeDelta}
+              </span>
+            ) : null}
+            {relationshipTargeted ? (
+              <span className="match-replay-target-tag is-inline">Target</span>
+            ) : null}
+          </div>
+        ) : null}
         {attackSummary ? (
           <span
             className="match-replay-zonerail-attack"
@@ -344,15 +344,9 @@ export function MatchReplayFrameSideSummary({
           </span>
         ) : null}
         <div className="match-replay-zonerail-zones">
-          {side === "opponent" ? (
-            <span className="match-replay-zonechip" aria-label={`Opponent's hand, ${handCount} card${handCount === 1 ? "" : "s"}`}>
-              <span className="match-replay-zonechip-term">Hand</span>
-              <span className="match-replay-zonechip-value">{handCount}</span>
-            </span>
-          ) : null}
           {visibleZones.map((kind) => {
             const count = zoneCounts.get(kind) ?? 0;
-            const canOpen = isInspectableZoneKind(kind) && onOpenZone;
+            const canOpen = isInspectableZoneKind(kind) && onOpenZone && count > 0;
             const inner = (
               <>
                 <span className="match-replay-zonechip-term">
@@ -387,12 +381,38 @@ export function MatchReplayFrameSideSummary({
             }
 
             return (
-              <span className="match-replay-zonechip" key={kind}>
+              <span
+                className="match-replay-zonechip"
+                key={kind}
+                aria-label={
+                  kind === "hand"
+                    ? `${side === "opponent" ? "Opponent's" : "Your"} hand, ${count} card${count === 1 ? "" : "s"}`
+                    : undefined
+                }
+              >
                 {inner}
               </span>
             );
           })}
         </div>
+        {knownHandObjects.length > 0 ? (
+          <div
+            className="match-replay-compact-hand"
+            aria-label={`Known cards in opponent's hand, ${knownHandObjects.length}`}
+          >
+            <span className="match-replay-compact-hand-label">Known in hand</span>
+            <div className="match-replay-compact-hand-cards">
+              {knownHandObjects.map((object) => (
+                <MatchReplayObjectCard
+                  key={object.instanceId}
+                  object={object}
+                  preview={previewByCardID.get(object.cardId) ?? null}
+                  size="hand"
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
       </section>
     );
   }

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -119,4 +121,29 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestServerReportsMissingFrontendBuild(t *testing.T) {
+	t.Parallel()
+
+	// A clean checkout's web/dist holds only a placeholder.
+	dist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dist, ".gitkeep"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		rec := httptest.NewRecorder()
+		NewServer(nil, dist, nil).Handler().ServeHTTP(rec, localRequest(http.MethodGet, "/", nil))
+		return rec.Body.String()
+	}
+	if body := get(); !strings.Contains(body, "Frontend build not found") {
+		t.Fatalf("placeholder only: got %q", body)
+	}
+
+	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("<title>Ponder</title>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if body := get(); !strings.Contains(body, "<title>Ponder</title>") {
+		t.Fatalf("built: got %q", body)
+	}
 }

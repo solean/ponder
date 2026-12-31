@@ -5,11 +5,16 @@ import type { LiveDraft } from "./types";
 
 const queryKey = ["live-draft"];
 
-export function useLiveDraft() {
+/**
+ * The draft pick on screen. With `enabled` false nothing is requested, but
+ * native events still keep the result current.
+ */
+export function useLiveDraft(enabled = true) {
   const client = useQueryClient();
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.liveDraft(signal),
+    enabled,
     // Fallback for browser development and events missed while hidden.
     refetchInterval: (query) => (query.state.data?.draft ? 1000 : 5000),
     refetchIntervalInBackground: true,
@@ -20,9 +25,12 @@ export function useLiveDraft() {
       const draft = (event as CustomEvent<LiveDraft | null>).detail;
       // Cancel first, including the initial fetch: an older response must not
       // restore a picked pack. The native snapshot deliberately has no display
-      // metadata, keeping badges hidden until the current pack is enriched.
+      // metadata, keeping badges hidden until the current pack is enriched. The
+      // deck view rarely changes, so keep it to hold the panel's width steady.
       void client.cancelQueries({ queryKey });
-      client.setQueryData(queryKey, { draft });
+      client.setQueryData<{ draft: LiveDraft | null }>(queryKey, (previous) => ({
+        draft: draft && { deckView: previous?.draft?.deckView, ...draft },
+      }));
       void client.invalidateQueries({ queryKey });
     };
     window.addEventListener("ponder:draft-changed", onDraftChanged);

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/solean/ponder/internal/ai"
 	"github.com/solean/ponder/internal/appstate"
 	"github.com/solean/ponder/internal/db"
+	"github.com/solean/ponder/internal/features"
 	"github.com/solean/ponder/internal/model"
 	"github.com/solean/ponder/internal/version"
 )
@@ -34,11 +36,13 @@ type Server struct {
 	appState              *appstate.Service
 	desktop               Desktop
 	arenaLocator          appstate.ArenaLocator
+	arenaDeckView         func(account string) appstate.ArenaDeckView
 	arenaLauncher         func() error // nil uses appstate.LaunchArena; tests stub it
 	httpClient            *http.Client
 	scryfallRequestMu     sync.Mutex
 	scryfallNextRequest   time.Time
 	scryfallCooldownUntil time.Time
+	aiEnabled             bool // features.AI; tests turn it off
 	aiProvider            *ai.Service
 	aiGenBusy             sync.Mutex
 	cardStatsMu           sync.Mutex
@@ -54,6 +58,9 @@ type Server struct {
 }
 
 func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *Server {
+	if store != nil {
+		store.SetCardFaceSource(new(arenaCardFaces).load)
+	}
 	return &Server{
 		store:     store,
 		staticDir: staticDir,
@@ -61,6 +68,7 @@ func NewServer(store *db.Store, staticDir string, appState *appstate.Service) *S
 		httpClient: &http.Client{
 			Timeout: 8 * time.Second,
 		},
+		aiEnabled:  features.AI,
 		aiProvider: ai.NewService(),
 	}
 }
@@ -108,6 +116,17 @@ func logScryfallError(format string, err error) {
 	if err == nil || errors.Is(err, errScryfallCooldown) {
 		return
 	}
+	logRequestError(format, err)
+}
+
+// logRequestError logs a failure met while answering a request, unless the
+// page went away or dropped the request: the overlay reloads whenever it
+// attaches to Arena, and nothing failed when that cancels its requests.
+// Timeouts are context.DeadlineExceeded, so they are still logged.
+func logRequestError(format string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	log.Printf(format, err)
 }
 
@@ -119,11 +138,13 @@ func (s *Server) routes() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/features", s.handleFeatures)
 	mux.HandleFunc("/api/overview", s.handleOverview)
 	mux.HandleFunc("/api/activity", s.handleActivity)
 	mux.HandleFunc("/api/rank-history", s.handleRankHistory)
 	mux.HandleFunc("/api/economy", s.handleEconomy)
 	mux.HandleFunc("/api/matches", s.handleMatches)
+	mux.HandleFunc("/api/matches/index", s.handleMatchIndex)
 	mux.HandleFunc("/api/matches/", s.handleMatchDetail)
 	mux.HandleFunc("/api/match-tags", s.handleMatchTagUsage)
 	mux.HandleFunc("/api/limited/matchups", s.handleLimitedMatchups)
@@ -167,7 +188,8 @@ func (s *Server) routes() http.Handler {
 
 	staticAssets := s.staticAssets
 	if staticAssets == nil && s.staticDir != "" {
-		if fi, err := os.Stat(s.staticDir); err == nil && fi.IsDir() {
+		// web/dist always exists, but holds only a placeholder until it's built.
+		if _, err := os.Stat(filepath.Join(s.staticDir, "index.html")); err == nil {
 			staticAssets = os.DirFS(s.staticDir)
 		}
 	}
@@ -293,10 +315,17 @@ func writeError(w http.ResponseWriter, status int, message string) {
 // The underlying error can carry SQL and file details, so it only goes to the
 // log.
 func writeInternalError(w http.ResponseWriter, action string, err error) {
-	log.Printf("http 500: %s: %v", action, err)
+	logRequestError("http 500: %v", fmt.Errorf("%s: %w", action, err))
 	writeJSON(w, http.StatusInternalServerError, map[string]any{
 		"error": internalErrorMessage(action),
 	})
+}
+
+// writeBadGateway reports that an outside service could not answer. As with
+// writeInternalError, users see message and err only goes to the log.
+func writeBadGateway(w http.ResponseWriter, message string, err error) {
+	logRequestError("http 502: %v", fmt.Errorf("%s: %w", message, err))
+	writeJSON(w, http.StatusBadGateway, map[string]any{"error": message})
 }
 
 func internalErrorMessage(action string) string {
@@ -327,6 +356,29 @@ func decodeJSONBody(r *http.Request, dst any) error {
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// featuresResponse tells the web app which build-time features this binary
+// includes, so it can hide what isn't there.
+type featuresResponse struct {
+	AI bool `json:"ai"`
+}
+
+func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, featuresResponse{AI: s.aiEnabled})
+}
+
+// requireAI answers 404, like any unknown route, when AI is not built in.
+func (s *Server) requireAI(w http.ResponseWriter) bool {
+	if !s.aiEnabled {
+		writeError(w, http.StatusNotFound, "not found")
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleRuntimeStatus(w http.ResponseWriter, r *http.Request) {
@@ -690,8 +742,8 @@ func (s *Server) handleEconomy(w http.ResponseWriter, r *http.Request) {
 
 const (
 	matchListDefaultLimit = 200
-	// matchListMaxLimit caps the page at roughly a 10 MB JSON payload, which is
-	// also the point where the browser table stops being usable.
+	// matchListMaxLimit caps one page at roughly a 10 MB JSON payload. Older
+	// matches follow in further pages; see the before parameter.
 	matchListMaxLimit = 20000
 )
 
@@ -709,8 +761,22 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 	limit := parseMatchListLimit(r.URL.Query().Get("limit"))
 	event := strings.TrimSpace(r.URL.Query().Get("event"))
 	result := strings.TrimSpace(r.URL.Query().Get("result"))
+	// The last match of the previous page.
+	var before int64
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, "invalid before match id")
+			return
+		}
+		before = id
+	}
 
-	rows, err := s.store.ListMatches(r.Context(), limit, event, result)
+	rows, err := s.store.ListMatchesBefore(r.Context(), before, limit, event, result)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "match not found")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "load matches", err)
 		return
@@ -722,6 +788,27 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 	}
 	s.enrichMatchDeckColors(r.Context(), rows)
 	writeJSON(w, http.StatusOK, model.MatchListResponse{Matches: rows, Total: total})
+}
+
+func (s *Server) handleMatchIndex(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.ListMatchIndex(r.Context())
+	if err != nil {
+		writeInternalError(w, "load match index", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+func inAccountScope(w http.ResponseWriter, kind string, err error) bool {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, kind+" not found")
+		return false
+	}
+	if err != nil {
+		writeInternalError(w, "check "+kind+" account", err)
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
@@ -745,6 +832,9 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid match id")
 		return
 	}
+	if !inAccountScope(w, "match", s.store.CheckMatchScope(r.Context(), id)) {
+		return
+	}
 	if len(parts) == 2 {
 		switch parts[1] {
 		case "opponent-archetype":
@@ -766,6 +856,9 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, rows)
 			return
 		case "review":
+			if !s.requireAI(w) {
+				return
+			}
 			s.handleGameReview(w, r, id)
 			return
 		case "replay-status":
@@ -787,7 +880,7 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.enrichMatchReplayNames(r.Context(), frames)
-			writeJSON(w, http.StatusOK, frames)
+			writeJSON(w, http.StatusOK, model.NewCompactReplay(frames))
 			return
 		default:
 			writeError(w, http.StatusNotFound, "not found")
@@ -800,6 +893,13 @@ func (s *Server) handleMatchDetail(w http.ResponseWriter, r *http.Request) {
 	// lets the first derivation already judge lands in hand.
 	if cardIDs, err := s.store.ListMatchAnalyticsCardIDs(r.Context(), id); err == nil {
 		s.ensureCardTypeLines(r.Context(), cardIDs)
+	}
+	// The rest of the deck only feeds the expected land count, so it can't hold
+	// up the page: saving new type lines waits while startup maintenance writes.
+	if cardIDs, err := s.store.ListMatchDeckCardIDs(r.Context(), id); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), deckTypeLookupLimit)
+		s.ensureCardTypeLines(ctx, cardIDs)
+		cancel()
 	}
 	if err := s.store.EnsureMatchAnalytics(r.Context(), id); err != nil {
 		writeInternalError(w, "load this match", err)
@@ -862,8 +962,18 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deck id")
 		return
 	}
+	if !inAccountScope(w, "deck", s.store.CheckDeckScope(r.Context(), id)) {
+		return
+	}
 	if len(parts) == 2 && parts[1] == "primer" {
+		if !s.requireAI(w) {
+			return
+		}
 		s.handleDeckPrimer(w, r, id)
+		return
+	}
+	if len(parts) >= 2 && parts[1] == "notes" {
+		s.handleDeckNotes(w, r, id, parts[2:])
 		return
 	}
 	if len(parts) == 2 && parts[1] == "analytics" {
@@ -887,7 +997,8 @@ func (s *Server) handleDeckDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := s.store.GetDeckDetail(r.Context(), id, 50)
+	// The page lists every match and tallies the deck's record from them.
+	out, err := s.store.GetDeckDetail(r.Context(), id, math.MaxInt64)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "deck not found")
 		return
@@ -934,6 +1045,10 @@ func (s *Server) handleDraftPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.store.ListDraftPicks(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "draft not found")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "load draft picks", err)
 		return
@@ -1030,7 +1145,7 @@ func (s *Server) resolveCardNames(ctx context.Context, cardIDs []int64) map[int6
 
 	resolvedNames, err := s.store.LookupCardNames(ctx, cardIDs)
 	if err != nil {
-		log.Printf("card name lookup failed: %v", err)
+		logRequestError("card name lookup failed: %v", err)
 		resolvedNames = map[int64]string{}
 	}
 
@@ -1313,7 +1428,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 	now := time.Now()
 	recentMisses, err := s.store.RecentCardNameMisses(ctx, cardIDs, now.Add(-cardNameMissRetryInterval))
 	if err != nil {
-		log.Printf("card name miss lookup failed: %v", err)
+		logRequestError("card name miss lookup failed: %v", err)
 	}
 	pending := make([]int64, 0, len(cardIDs))
 	for _, cardID := range cardIDs {
@@ -1331,7 +1446,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 
 	localNames, localErr := s.fetchCardNamesFromMTGARaw(ctx, pending)
 	if localErr != nil {
-		log.Printf("local MTGA card lookup failed: %v", localErr)
+		logRequestError("local MTGA card lookup failed: %v", localErr)
 		sourcesAnswered = false
 	}
 	for cardID, name := range localNames {
@@ -1359,7 +1474,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 
 	if len(found) > 0 {
 		if err := s.store.UpsertCardNames(ctx, found); err != nil {
-			log.Printf("card name cache upsert failed: %v", err)
+			logRequestError("card name cache upsert failed: %v", err)
 		}
 	}
 
@@ -1371,7 +1486,7 @@ func (s *Server) fetchUncachedCardNames(ctx context.Context, cardIDs []int64) ma
 			}
 		}
 		if err := s.store.RecordCardNameMisses(ctx, misses, now); err != nil {
-			log.Printf("card name miss record failed: %v", err)
+			logRequestError("card name miss record failed: %v", err)
 		}
 	}
 

@@ -11,6 +11,7 @@ import { DeckColorIdentity } from "../components/MatchDeckColors";
 import { PageHeader } from "../components/PageHeader";
 import { RARITY_ORDER, RarityDot } from "../components/RarityDot";
 import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
+import { Select } from "../components/Select";
 import { api } from "../lib/api";
 import { cardCopies, summarizeCardUsage, type CardRecord } from "../lib/cardDetail";
 import { fetchCardPreview, type CardRarity } from "../lib/cardPreviews";
@@ -319,13 +320,7 @@ function PrintingsSection({ cardId, deckCardIds }: { cardId: number; deckCardIds
           <h3>All printings</h3>
           <label className="match-filter-field card-printings-sort">
             <span>Sort</span>
-            <select className="settings-input" value={sort} onChange={(event) => setSort(event.target.value as PrintingSort)}>
-              {PRINTING_SORTS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <Select<PrintingSort> value={sort} options={PRINTING_SORTS} onChange={setSort} />
           </label>
         </div>
         {data.truncated ? (

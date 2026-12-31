@@ -1,222 +1,218 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useState } from "react";
 
 import { CardPreviewName } from "./CardPreviewName";
 import { ManaSymbol } from "./ManaSymbol";
-import {
-  curveBucketLabel,
-  deckCurve,
-  type CurveCard,
-  type CurveColorKey,
-  type CurveEntry,
-} from "../lib/deckCurve";
+import { curveBucketLabel, type CurveBucket, type CurveEntry, type DeckCurve as DeckCurveData } from "../lib/deckCurve";
 
-type CurveMode = "type" | "color";
+export type DeckCurveView = "curve" | "type";
 
-const COLOR_KEY_ORDER: CurveColorKey[] = ["W", "U", "B", "R", "G", "M", "C"];
-const COLOR_KEY_NAMES: Record<CurveColorKey, string> = {
-  W: "White",
-  U: "Blue",
-  B: "Black",
-  R: "Red",
-  G: "Green",
-  M: "Multicolor",
-  C: "Colorless",
-};
+const VIEW_STORAGE_KEY = "ponder.draftDeck.view";
+const COLOR_ORDER = ["W", "U", "B", "R", "G"];
 const COLOR_NAMES: Record<string, string> = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
-/** The chart is at least this many blocks tall so short curves keep their shape. */
-const MIN_CHART_ROWS = 6;
 
-function cardsLabel(count: number): string {
-  return `${count} ${count === 1 ? "card" : "cards"}`;
+function readStoredView(): DeckCurveView {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === "type" ? "type" : "curve";
+  } catch {
+    return "curve";
+  }
 }
 
-function blockClass(entry: CurveEntry, mode: CurveMode): string {
-  return mode === "type"
-    ? `mana-curve-block mana-curve-block--${entry.creature ? "creature" : "spell"}`
-    : `mana-curve-block mana-curve-block--color-${entry.colorKey.toLowerCase()}`;
+/** The chosen layout, remembered between visits. */
+export function useDeckCurveView(): [DeckCurveView, (next: DeckCurveView) => void] {
+  const [view, setView] = useState<DeckCurveView>(readStoredView);
+  const chooseView = (next: DeckCurveView) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // Storage can be blocked; the toggle still works for this visit.
+    }
+  };
+  return [view, chooseView];
 }
 
-function orderedForMode(cards: CurveEntry[], mode: CurveMode): CurveEntry[] {
-  if (mode === "type") return cards;
-  return [...cards].sort((left, right) => COLOR_KEY_ORDER.indexOf(left.colorKey) - COLOR_KEY_ORDER.indexOf(right.colorKey));
+function CurveIcon() {
+  return (
+    <svg className="mana-curve-view-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+      <path d="M3 13v-3M8 13V3M13 13V7.5" />
+    </svg>
+  );
+}
+
+function TypeIcon() {
+  return (
+    <svg className="mana-curve-view-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M2.5 3h11M2.5 6h7M2.5 10h11M2.5 13h7" />
+    </svg>
+  );
+}
+
+export function DeckCurveViewToggle({
+  view,
+  onChange,
+}: {
+  view: DeckCurveView;
+  onChange: (next: DeckCurveView) => void;
+}) {
+  return (
+    <div className="tabs tabs--sm" role="group" aria-label="Draft deck layout">
+      {(["curve", "type"] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`tab ${view === option ? "is-active" : ""}`}
+          aria-pressed={view === option}
+          onClick={() => onChange(option)}
+        >
+          {option === "curve" ? <CurveIcon /> : <TypeIcon />}
+          {option === "curve" ? "Curve" : "By type"}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
- * A deck's nonland mana curve with one block per card, colored by card type
- * or by card color, beside its headline numbers. Selecting a mana value
- * lists the cards at that cost.
+ * The deck's headline numbers. The type counts double as the curve's legend;
+ * the by-type layout prints them beside its rows instead.
  */
-export function DeckCurve({ title, cards }: { title: string; cards: CurveCard[] }) {
-  const headingID = useId();
-  const curve = deckCurve(cards);
-  const [mode, setMode] = useState<CurveMode>("type");
-  const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
-  const selected = selectedBucket ?? curve.peakBucket ?? 2;
-  const selectedEntry = curve.buckets[selected];
-  const rows = Math.max(MIN_CHART_ROWS, ...curve.buckets.map((bucket) => bucket.count));
-  const usedColorKeys = COLOR_KEY_ORDER.filter((key) =>
-    curve.buckets.some((bucket) => bucket.cards.some((card) => card.colorKey === key)),
-  );
-  const nonCreatureCount = curve.total - curve.creatureCount;
-  const creatureShare = curve.total > 0 ? Math.round((curve.creatureCount / curve.total) * 100) : 0;
-
-  if (curve.total === 0) {
-    return null;
-  }
-
+export function DeckCurveStats({ curve, view }: { curve: DeckCurveData; view: DeckCurveView }) {
+  const otherCount = curve.total - curve.creatureCount;
   return (
-    <section className="mana-curve" aria-labelledby={headingID} style={{ "--mana-curve-rows": rows } as CSSProperties}>
-      <div className="mana-curve-head">
-        <div>
-          <h4 id={headingID}>{title}</h4>
-          <p>
-            {curve.total} nonland {curve.total === 1 ? "card" : "cards"}
-            {curve.unknownCount > 0 ? ` · ${cardsLabel(curve.unknownCount)} still loading` : ""} · lands not counted
+    <ul className="mana-curve-stats" aria-label="Deck summary">
+      {curve.averageManaValue == null ? null : (
+        <li>
+          <strong>{curve.averageManaValue.toFixed(1)}</strong> avg mana value
+        </li>
+      )}
+      {curve.colorCounts.map(({ color, count }) => (
+        <li key={color}>
+          <span className="mana-curve-stat-color" role="img" aria-label={`${COLOR_NAMES[color]}: ${count}`}>
+            <ManaSymbol token={color} />
+            <strong aria-hidden="true">{count}</strong>
+          </span>
+        </li>
+      ))}
+      {view === "curve" ? (
+        <>
+          <li>
+            <span className="mana-curve-key is-creature" aria-hidden="true" />
+            <strong>{curve.creatureCount}</strong> {curve.creatureCount === 1 ? "creature" : "creatures"}
+          </li>
+          <li>
+            <span className="mana-curve-key" aria-hidden="true" />
+            <strong>{otherCount}</strong> other
+          </li>
+        </>
+      ) : null}
+    </ul>
+  );
+}
+
+function CurveCardName({ card }: { card: CurveEntry }) {
+  const colors = COLOR_ORDER.filter((color) => card.colors?.includes(color));
+  return (
+    <>
+      <span
+        className="mana-curve-pips"
+        role="img"
+        aria-label={colors.length > 0 ? colors.map((color) => COLOR_NAMES[color]).join(" and ") : "Colorless"}
+      >
+        {colors.length > 0
+          ? colors.map((color) => <ManaSymbol key={color} token={color} />)
+          : <span className="mana-curve-colorless" />}
+      </span>
+      <CardPreviewName
+        cardId={card.cardId}
+        cardName={card.name}
+        inline
+        label={<span className="mana-curve-card-name">{card.name}</span>}
+      />
+    </>
+  );
+}
+
+/** The curve itself, built from the cards: one block per copy, creatures at the base. */
+function CurveColumns({ buckets }: { buckets: CurveBucket[] }) {
+  return (
+    <div className="mana-curve-columns">
+      {buckets.map((bucket) => (
+        <div key={bucket.bucket} className="mana-curve-column">
+          <p className="mana-curve-cost">
+            <span>{curveBucketLabel(bucket.bucket)} mana</span>
+            <strong>{bucket.count}</strong>
           </p>
-        </div>
-        <div className="tabs tabs--sm" role="group" aria-label="Color the curve by">
-          {(["type", "color"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={`tab ${mode === option ? "is-active" : ""}`}
-              aria-pressed={mode === option}
-              onClick={() => setMode(option)}
-            >
-              {option === "type" ? "Type" : "Color"}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <dl className="mana-curve-stats">
-        <div className="mana-curve-stat">
-          <dt>Average mana value</dt>
-          <dd>{curve.averageManaValue == null ? "—" : curve.averageManaValue.toFixed(1)}</dd>
-        </div>
-        {curve.colorCounts.length > 0 ? (
-          <div className="mana-curve-stat">
-            <dt>Colors</dt>
-            <dd className="mana-curve-colors">
-              {curve.colorCounts.map(({ color, count }) => (
-                <span key={color} className="mana-curve-color" role="img" aria-label={`${COLOR_NAMES[color]}: ${count}`}>
-                  <ManaSymbol token={color} />
-                  <span aria-hidden="true">{count}</span>
-                </span>
-              ))}
-            </dd>
-          </div>
-        ) : null}
-        <div className="mana-curve-stat mana-curve-stat--split">
-          <dt>Creatures / non-creature</dt>
-          <dd>
-            <span>
-              {curve.creatureCount} <span className="mana-curve-stat-divider">/</span> {nonCreatureCount}
-            </span>
-            <span className="mana-curve-split" aria-hidden="true">
-              <span style={{ width: `${creatureShare}%` }} />
-            </span>
-          </dd>
-        </div>
-        <div className="mana-curve-stat">
-          <dt>Most common cost</dt>
-          <dd>
-            {curve.peakBucket == null
-              ? "—"
-              : `${curveBucketLabel(curve.peakBucket)} mana · ${curve.buckets[curve.peakBucket].count}`}
-          </dd>
-        </div>
-        <div className="mana-curve-stat">
-          <dt>Top end (5+)</dt>
-          <dd>{cardsLabel(curve.topEndCount)}</dd>
-        </div>
-      </dl>
-
-      <div className="mana-curve-body">
-        <div className="mana-curve-chart">
-          <div className="mana-curve-columns" role="group" aria-label="Mana values">
-            {curve.buckets.map((bucket) => {
-              const label = curveBucketLabel(bucket.bucket);
-              const isSelected = bucket.bucket === selected;
-              return (
-                <button
-                  key={bucket.bucket}
-                  type="button"
-                  className={`mana-curve-column${isSelected ? " is-selected" : ""}`}
-                  aria-pressed={isSelected}
-                  aria-label={`${label} mana: ${cardsLabel(bucket.count)}, ${bucket.creatureCount} creatures, ${bucket.count - bucket.creatureCount} non-creature`}
-                  onClick={() => setSelectedBucket(bucket.bucket)}
-                >
-                  <span className="mana-curve-count">{bucket.count > 0 ? bucket.count : ""}</span>
-                  <span className="mana-curve-stack" aria-hidden="true">
-                    {orderedForMode(bucket.cards, mode).flatMap((card) =>
-                      Array.from({ length: card.copies }, (_, copy) => (
-                        <span key={`${card.cardId}-${copy}`} className={blockClass(card, mode)} />
-                      )),
-                    )}
-                  </span>
-                  <span className="mana-curve-label">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <ul className="mana-curve-legend" aria-label="Legend">
-            {mode === "type" ? (
-              <>
-                <li><span className="mana-curve-block mana-curve-block--creature" />Creature</li>
-                <li><span className="mana-curve-block mana-curve-block--spell" />Non-creature</li>
-              </>
-            ) : (
-              usedColorKeys.map((key) => (
-                <li key={key}>
-                  <span className={`mana-curve-block mana-curve-block--color-${key.toLowerCase()}`} />
-                  {COLOR_KEY_NAMES[key]}
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-
-        <div className="mana-curve-detail" aria-live="polite">
-          <div className="mana-curve-detail-head">
-            <h5>
-              {curveBucketLabel(selected)} mana <span aria-hidden="true">·</span> {cardsLabel(selectedEntry.count)}
-            </h5>
-            {selectedEntry.count > 0 ? (
-              <span>
-                {selectedEntry.creatureCount} creatures <span aria-hidden="true">·</span>{" "}
-                {selectedEntry.count - selectedEntry.creatureCount} non-creature
-              </span>
-            ) : null}
-          </div>
-          {selectedEntry.cards.length === 0 ? (
-            <p className="mana-curve-empty">No cards at this cost.</p>
-          ) : (
-            <ul className="mana-curve-cards">
-              {selectedEntry.cards.map((card) => {
-                const colors = (card.colors ?? []).filter((color) => COLOR_NAMES[color]);
-                return (
-                  <li key={card.cardId}>
-                    {colors.length > 0 ? (
-                      <span className="mana-curve-pips" role="img" aria-label={colors.map((color) => COLOR_NAMES[color]).join(" and ")}>
-                        {colors.map((color) => <ManaSymbol key={color} token={color} />)}
-                      </span>
-                    ) : null}
-                    <CardPreviewName
-                      cardId={card.cardId}
-                      cardName={card.name}
-                      inline
-                      label={<span className="mana-curve-card-name">{card.name}</span>}
-                    />
-                    {card.copies > 1 ? <span className="mana-curve-copies">×{card.copies}</span> : null}
-                    <span className={`mana-curve-type${card.creature ? " is-creature" : ""}`}>{card.primaryType}</span>
+          {bucket.count > 0 ? (
+            <ul className="mana-curve-stack" aria-label={`${curveBucketLabel(bucket.bucket)} mana`}>
+              {bucket.cards.flatMap((card) =>
+                Array.from({ length: card.copies }, (_, copy) => (
+                  <li key={`${card.cardId}-${copy}`} className={`mana-curve-block${card.creature ? " is-creature" : ""}`}>
+                    <CurveCardName card={card} />
                   </li>
-                );
-              })}
+                )),
+              )}
             </ul>
-          )}
+          ) : null}
         </div>
+      ))}
+    </div>
+  );
+}
+
+/** Creatures above everything else, both split by the same cost columns. */
+function TypeRows({ curve }: { curve: DeckCurveData }) {
+  const rows = [
+    { label: curve.creatureCount === 1 ? "Creature" : "Creatures", creature: true, count: curve.creatureCount },
+    { label: "Other spells", creature: false, count: curve.total - curve.creatureCount },
+  ];
+  return (
+    <div className="mana-type-rows">
+      <div className="mana-type-row mana-type-row--costs" aria-hidden="true">
+        <span />
+        {curve.buckets.map((bucket) => (
+          <p key={bucket.bucket} className="mana-curve-cost">
+            <span>{curveBucketLabel(bucket.bucket)} mana</span>
+            <strong>{bucket.count}</strong>
+          </p>
+        ))}
       </div>
-    </section>
+      {rows.filter((row) => row.count > 0).map((row) => (
+        <div key={row.label} className="mana-type-row">
+          <h4>
+            <strong>{row.count}</strong> <span>{row.label}</span>
+          </h4>
+          {curve.buckets.map((bucket) => {
+            const cards = bucket.cards.filter((card) => card.creature === row.creature);
+            return (
+              <div key={bucket.bucket} className={`mana-type-cell${cards.length === 0 ? " is-empty" : ""}`}>
+                {cards.length > 0 ? (
+                  <>
+                    <p className="mana-type-cell-cost">{curveBucketLabel(bucket.bucket)} mana</p>
+                    <ul aria-label={`${row.label}, ${curveBucketLabel(bucket.bucket)} mana`}>
+                      {cards.map((card) => (
+                        <li key={card.cardId}>
+                          <CurveCardName card={card} />
+                          {card.copies > 1 ? <span className="mana-curve-copies">×{card.copies}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Every nonland card in a deck by mana value, as a curve or as creatures over other spells. */
+export function DeckCurve({ curve, view }: { curve: DeckCurveData; view: DeckCurveView }) {
+  return (
+    <div className="mana-curve">
+      {view === "curve" ? <CurveColumns buckets={curve.buckets} /> : <TypeRows curve={curve} />}
+    </div>
   );
 }

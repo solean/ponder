@@ -13,13 +13,12 @@ import {
   eventEntryLabel as entryLabel,
   eventRewardLabel as rewardLabel,
   formatEconomyDelta as formatDelta,
-  humanizeInventoryKey,
+  groupEventRuns,
 } from "../lib/economy";
-import { parseEventName } from "../lib/events";
 import { formatDateTime, formatRelativeTime } from "../lib/format";
 import { useEventSets } from "../lib/useEventSets";
 import { useTheme } from "../lib/theme";
-import type { EconomySnapshot, EventRunEconomy, WildcardBalance } from "../lib/types";
+import type { EventRunEconomy } from "../lib/types";
 
 const integerFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const decimalFormatter = new Intl.NumberFormat(undefined, {
@@ -30,7 +29,6 @@ const shortDateFormatter = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
 });
-const MAX_RECENT_CHANGES = 12;
 
 // Rare and mythic are the scarce wildcards; common and uncommon rarely gate a deck.
 const SCARCE_WILDCARDS: Array<{ key: "rare" | "mythic"; label: string }> = [
@@ -38,144 +36,10 @@ const SCARCE_WILDCARDS: Array<{ key: "rare" | "mythic"; label: string }> = [
   { key: "mythic", label: "Mythic" },
 ];
 
-type SnapshotDelta = {
-  current: EconomySnapshot;
-  gold: number;
-  gems: number;
-  vaultProgress: number;
-  wildcards: number;
-};
-
-function wildcardTotal(wildcards: WildcardBalance): number {
-  return wildcards.common + wildcards.uncommon + wildcards.rare + wildcards.mythic;
-}
-
-function economyChanges(history: EconomySnapshot[]): SnapshotDelta[] {
-  const changes: SnapshotDelta[] = [];
-  for (let index = 1; index < history.length; index += 1) {
-    const previous = history[index - 1];
-    const current = history[index];
-    const delta = {
-      current,
-      gold: current.gold - previous.gold,
-      gems: current.gems - previous.gems,
-      vaultProgress: current.vaultProgress - previous.vaultProgress,
-      wildcards: wildcardTotal(current.wildcards) - wildcardTotal(previous.wildcards),
-    };
-    if (
-      delta.gold !== 0 ||
-      delta.gems !== 0 ||
-      delta.vaultProgress !== 0 ||
-      delta.wildcards !== 0 ||
-      current.changeSources.length > 0
-    ) {
-      changes.push(delta);
-    }
-  }
-  return changes.slice(-MAX_RECENT_CHANGES).reverse();
-}
-
-
-function formatVaultDelta(value: number): string {
-  if (value === 0) return "—";
-  return `${value > 0 ? "+" : "−"}${decimalFormatter.format(Math.abs(value) / 10)}%`;
-}
-
 function deltaTone(value: number): string {
   if (value > 0) return "economy-delta economy-delta--positive";
   if (value < 0) return "economy-delta economy-delta--negative";
   return "economy-delta";
-}
-
-
-function sourceLabel(sources: string[]): string {
-  if (sources.length === 0) return "Balance update";
-  return sources.map(humanizeInventoryKey).join(", ");
-}
-
-const TRANSACTION_SOURCE_LABELS: Record<string, string> = {
-  EventPayEntry: "Event entry",
-  EventRefund: "Event refund",
-  EventReward: "Event prizes",
-  EventGrantCardPool: "Draft card pool",
-  QuestReward: "Quest reward",
-  DailyReward: "Daily reward",
-  WeeklyReward: "Weekly reward",
-  LoginGrant: "Login grant",
-  RedeemVoucherReward: "Voucher redemption",
-  PurchasedProductDelivery: "Store purchase",
-  BoosterOpen: "Packs opened",
-  Unreported: "Unreported",
-  VaultOpen: "Vault opened",
-  WildCardRedemption: "Wildcard crafted",
-  RankedSeasonReward: "Ranked season reward",
-  BattlePassReward: "Mastery pass reward",
-  BattlePassLevelUp: "Mastery level",
-};
-
-function transactionSourceLabel(source: string): string {
-  return TRANSACTION_SOURCE_LABELS[source] ?? humanizeInventoryKey(source);
-}
-
-const INFERRED_SOURCE_TITLES: Record<string, string> = {
-  BoosterOpen:
-    "Arena doesn't itemize pack openings. Set-completion gems, wildcards, and vault progress were reconciled from the balance.",
-  Unreported:
-    "Arena changed this balance without itemizing why, e.g. quest and win gold or store purchases.",
-};
-
-function eventRunLabel(run: EventRunEconomy): string {
-  const parsed = parseEventName(run.eventName);
-  const kind = parsed.kindLabel === "Unknown event" ? "Event" : parsed.kindLabel;
-  return parsed.setCode ? `${parsed.setCode} ${kind}` : kind;
-}
-
-
-type EventValueGroup = {
-  key: string;
-  label: string;
-  runs: number;
-  totalWins: number;
-  totalLosses: number;
-  netGold: number;
-  netGems: number;
-  packs: number;
-  runsWithRewardData: number;
-  runsCoveredEntry: number;
-};
-
-function groupEventRuns(runs: EventRunEconomy[]): EventValueGroup[] {
-  const groups = new Map<string, EventValueGroup>();
-  for (const run of runs) {
-    const key = `${run.eventType}:${run.setCode}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key,
-        label: eventRunLabel(run),
-        runs: 0,
-        totalWins: 0,
-        totalLosses: 0,
-        netGold: 0,
-        netGems: 0,
-        packs: 0,
-        runsWithRewardData: 0,
-        runsCoveredEntry: 0,
-      };
-      groups.set(key, group);
-    }
-    group.runs += 1;
-    group.totalWins += run.wins;
-    group.totalLosses += run.losses;
-    group.netGold += run.netGold;
-    group.netGems += run.netGems;
-    group.packs += run.rewardBoosters.reduce((sum, booster) => sum + booster.count, 0);
-    if (run.linkConfidence !== "none") {
-      group.runsWithRewardData += 1;
-      if (run.netGold >= 0 && run.netGems >= 0) group.runsCoveredEntry += 1;
-    }
-  }
-  return [...groups.values()].sort((left, right) => right.runs - left.runs);
 }
 
 function confidenceBadge(confidence: EventRunEconomy["linkConfidence"]): ReactNode {
@@ -209,11 +73,6 @@ export function EconomyPage() {
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
 
-  const changes = useMemo(() => economyChanges(data?.history ?? []), [data?.history]);
-  const recentTransactions = useMemo(
-    () => (data?.transactions ?? []).slice(-MAX_RECENT_CHANGES).reverse(),
-    [data?.transactions],
-  );
   const eventRuns = data?.eventRuns ?? [];
   const eventGroups = useMemo(() => groupEventRuns(data?.eventRuns ?? []), [data?.eventRuns]);
   const { lookup: setLookup } = useEventSets(eventRuns.map((run) => run.eventName));
@@ -318,7 +177,7 @@ export function EconomyPage() {
           <h3>No economy snapshots yet</h3>
           <p>
             Import an Arena log containing an <code>InventoryInfo</code> response. Ponder will then
-            track gold, gems, wildcards, vault progress, boosters, and tokens automatically.
+            track gold, gems, wildcards, vault progress, and boosters automatically.
           </p>
           <Link to="/settings" className="control-button">
             Import Arena Logs
@@ -329,12 +188,6 @@ export function EconomyPage() {
   }
 
   const previous = data.history.length > 1 ? data.history[data.history.length - 2] : null;
-  const tokenEntries = Object.entries(latest.customTokens)
-    .filter(([, count]) => count > 0)
-    .sort(([left], [right]) => left.localeCompare(right));
-  const voucherEntries = Object.entries(latest.vouchers)
-    .filter(([, count]) => count > 0)
-    .sort(([left], [right]) => left.localeCompare(right));
 
   return (
     <div className="stack-lg economy-page">
@@ -372,7 +225,7 @@ export function EconomyPage() {
           <div className="economy-progress" aria-hidden="true">
             <span style={{ width: `${Math.min(latest.vaultProgress / 10, 100)}%` }} />
           </div>
-          <small className="metric-sub">{latest.vaultProgress >= 1000 ? "vault ready to open" : "toward next vault"}</small>
+          {latest.vaultProgress >= 1000 ? <small className="metric-sub">vault ready to open</small> : null}
         </article>
         <article className="metric-card economy-metric">
           <p>Wildcards</p>
@@ -400,7 +253,6 @@ export function EconomyPage() {
         <div className="panel-head">
           <div>
             <h3 id="balance-history-heading">Balance history</h3>
-            <p>Gold and gems from Arena inventory snapshots</p>
           </div>
         </div>
         {chartOption ? (
@@ -419,218 +271,92 @@ export function EconomyPage() {
         <div className="panel-head">
           <div>
             <h3 id="event-value-heading">Event value</h3>
-            <p>Entry costs and prizes per tracked event run — gold and gems stay separate</p>
           </div>
         </div>
         {eventRuns.length > 0 ? (
-          <div className="stack-md">
+          <div className="economy-event-sections">
             {eventGroups.length > 1 || (eventGroups.length === 1 && eventGroups[0].runs > 1) ? (
-              <div className="table-wrap">
-                <table className="data-table compact">
+              <section aria-labelledby="event-totals-heading">
+                <h4 id="event-totals-heading">Totals by event</h4>
+                <div className="table-wrap">
+                  <table className="data-table compact">
+                    <thead>
+                      <tr>
+                        <th scope="col">Event</th>
+                        <th scope="col">Runs</th>
+                        <th scope="col">Record</th>
+                        <th scope="col">Avg wins</th>
+                        <th scope="col">Net gold</th>
+                        <th scope="col">Net gems</th>
+                        <th scope="col">Packs</th>
+                        <th scope="col">Covered entry</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {eventGroups.map((group) => (
+                        <tr key={group.key}>
+                          <td>{group.label}</td>
+                          <td>{integerFormatter.format(group.runs)}</td>
+                          <td>
+                            {integerFormatter.format(group.totalWins)}–{integerFormatter.format(group.totalLosses)}
+                          </td>
+                          <td>{decimalFormatter.format(group.totalWins / group.runs)}</td>
+                          <td className={deltaTone(group.netGold)}>{formatDelta(group.netGold)}</td>
+                          <td className={deltaTone(group.netGems)}>{formatDelta(group.netGems)}</td>
+                          <td>{group.packs > 0 ? integerFormatter.format(group.packs) : "—"}</td>
+                          <td>
+                            {group.runsWithRewardData > 0
+                              ? `${group.runsCoveredEntry} of ${group.runsWithRewardData}`
+                              : "no reward data"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ) : null}
+            <section aria-labelledby="event-runs-heading">
+              <h4 id="event-runs-heading">Individual runs</h4>
+              <div className="table-wrap economy-runs-scroll">
+                <table className="data-table compact economy-runs-table">
                   <thead>
                     <tr>
                       <th scope="col">Event</th>
-                      <th scope="col">Runs</th>
                       <th scope="col">Record</th>
-                      <th scope="col">Avg wins</th>
+                      <th scope="col">Entry</th>
+                      <th scope="col">Rewards</th>
                       <th scope="col">Net gold</th>
                       <th scope="col">Net gems</th>
-                      <th scope="col">Packs</th>
-                      <th scope="col">Covered entry</th>
+                      <th scope="col">Data</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {eventGroups.map((group) => (
-                      <tr key={group.key}>
-                        <td>{group.label}</td>
-                        <td>{integerFormatter.format(group.runs)}</td>
-                        <td>
-                          {integerFormatter.format(group.totalWins)}–{integerFormatter.format(group.totalLosses)}
+                    {eventRuns.map((run) => (
+                      <tr key={run.id}>
+                        <td title={run.startedAt ? formatDateTime(run.startedAt) : run.eventName}>
+                          <EventLabel eventName={run.eventName} lookup={setLookup} />
                         </td>
-                        <td>{decimalFormatter.format(group.totalWins / group.runs)}</td>
-                        <td className={deltaTone(group.netGold)}>{formatDelta(group.netGold)}</td>
-                        <td className={deltaTone(group.netGems)}>{formatDelta(group.netGems)}</td>
-                        <td>{group.packs > 0 ? integerFormatter.format(group.packs) : "—"}</td>
                         <td>
-                          {group.runsWithRewardData > 0
-                            ? `${group.runsCoveredEntry} of ${group.runsWithRewardData}`
-                            : "no reward data"}
+                          {integerFormatter.format(run.wins)}–{integerFormatter.format(run.losses)}
                         </td>
+                        <td>{entryLabel(run)}</td>
+                        <td>{rewardLabel(run)}</td>
+                        <td className={deltaTone(run.netGold)}>{formatDelta(run.netGold)}</td>
+                        <td className={deltaTone(run.netGems)}>{formatDelta(run.netGems)}</td>
+                        <td>{confidenceBadge(run.linkConfidence)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : null}
-            <div className="table-wrap economy-runs-scroll">
-              <table className="data-table compact economy-runs-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Event</th>
-                    <th scope="col">Record</th>
-                    <th scope="col">Entry</th>
-                    <th scope="col">Rewards</th>
-                    <th scope="col">Net gold</th>
-                    <th scope="col">Net gems</th>
-                    <th scope="col">Data</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {eventRuns.map((run) => (
-                    <tr key={run.id}>
-                      <td title={run.startedAt ? formatDateTime(run.startedAt) : run.eventName}>
-                        <EventLabel eventName={run.eventName} lookup={setLookup} />
-                      </td>
-                      <td>
-                        {integerFormatter.format(run.wins)}–{integerFormatter.format(run.losses)}
-                      </td>
-                      <td>{entryLabel(run)}</td>
-                      <td>{rewardLabel(run)}</td>
-                      <td className={deltaTone(run.netGold)}>{formatDelta(run.netGold)}</td>
-                      <td className={deltaTone(run.netGems)}>{formatDelta(run.netGems)}</td>
-                      <td>{confidenceBadge(run.linkConfidence)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="state">
-              "Covered entry" counts runs whose captured rewards at least repaid the entry cost, out
-              of runs with reward data. Runs marked "no data" predate reward tracking or have not
-              been claimed yet; their net values reflect only the entry cost.
-            </p>
+            </section>
           </div>
         ) : (
           <p className="state">
             No paid event runs tracked yet. Join a draft or other paid event and its entry cost and
             prizes will appear here.
           </p>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="tokens-heading">
-        <div className="panel-head">
-          <div>
-            <h3 id="tokens-heading">Tokens and vouchers</h3>
-            <p>Event entries and current-set rewards</p>
-          </div>
-        </div>
-        {tokenEntries.length + voucherEntries.length > 0 ? (
-          <dl className="economy-inventory-list">
-            {[...tokenEntries, ...voucherEntries].map(([name, count]) => (
-              <div key={name}>
-                <dt>{humanizeInventoryKey(name)}</dt>
-                <dd>{integerFormatter.format(count)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="state">No tokens or vouchers in the latest snapshot.</p>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="recent-economy-heading">
-        <div className="panel-head">
-          <div>
-            <h3 id="recent-economy-heading">Recent balance changes</h3>
-            <p>
-              {recentTransactions.length > 0
-                ? "Itemized inventory changes, plus balance changes Arena doesn't itemize"
-                : "Changes calculated between consecutive Arena snapshots"}
-            </p>
-          </div>
-        </div>
-        {recentTransactions.length > 0 ? (
-          <div className="table-wrap economy-history-wrap">
-            <table className="data-table compact economy-history-table">
-              <thead>
-                <tr>
-                  <th scope="col">Observed</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Event</th>
-                  <th scope="col">Gold</th>
-                  <th scope="col">Gems</th>
-                  <th scope="col">Packs</th>
-                  <th scope="col">Vault</th>
-                  <th scope="col">Wildcards</th>
-                  <th scope="col">Cards</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentTransactions.map((txn) => {
-                  const packDelta = txn.boosters.reduce((sum, booster) => sum + booster.count, 0);
-                  const wildcardDelta = wildcardTotal(txn.wildcardDeltas);
-                  return (
-                    <tr key={txn.id}>
-                      <td title={formatDateTime(txn.observedAt)}>
-                        {txn.observedAt ? formatRelativeTime(txn.observedAt) : "Unknown"}
-                      </td>
-                      <td>
-                        {transactionSourceLabel(txn.source)}
-                        {txn.inferred ? (
-                          <>
-                            {" "}
-                            <span
-                              className="analytics-confidence is-derived"
-                              title={INFERRED_SOURCE_TITLES[txn.source]}
-                            >
-                              inferred
-                            </span>
-                          </>
-                        ) : null}
-                      </td>
-                      <td>
-                        {txn.eventName ? (
-                          <EventLabel eventName={txn.eventName} lookup={setLookup} showSymbol={false} />
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className={deltaTone(txn.goldDelta)}>{formatDelta(txn.goldDelta)}</td>
-                      <td className={deltaTone(txn.gemsDelta)}>{formatDelta(txn.gemsDelta)}</td>
-                      <td className={deltaTone(packDelta)}>{formatDelta(packDelta)}</td>
-                      <td className={deltaTone(txn.vaultProgressDelta)}>
-                        {formatVaultDelta(txn.vaultProgressDelta)}
-                      </td>
-                      <td className={deltaTone(wildcardDelta)}>{formatDelta(wildcardDelta)}</td>
-                      <td>{txn.cardsGranted > 0 ? `+${integerFormatter.format(txn.cardsGranted)}` : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : changes.length > 0 ? (
-          <div className="table-wrap economy-history-wrap">
-            <table className="data-table compact economy-history-table">
-              <thead>
-                <tr>
-                  <th scope="col">Observed</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Gold</th>
-                  <th scope="col">Gems</th>
-                  <th scope="col">Vault</th>
-                  <th scope="col">Wildcards</th>
-                </tr>
-              </thead>
-              <tbody>
-                {changes.map((change) => (
-                  <tr key={change.current.id}>
-                    <td title={formatDateTime(change.current.observedAt)}>
-                      {change.current.observedAt ? formatRelativeTime(change.current.observedAt) : "Unknown"}
-                    </td>
-                    <td>{sourceLabel(change.current.changeSources)}</td>
-                    <td className={deltaTone(change.gold)}>{formatDelta(change.gold)}</td>
-                    <td className={deltaTone(change.gems)}>{formatDelta(change.gems)}</td>
-                    <td className={deltaTone(change.vaultProgress)}>{formatVaultDelta(change.vaultProgress)}</td>
-                    <td className={deltaTone(change.wildcards)}>{formatDelta(change.wildcards)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="state">No balance changes detected between the tracked snapshots yet.</p>
         )}
       </section>
     </div>

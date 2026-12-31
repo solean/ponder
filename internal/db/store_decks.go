@@ -341,7 +341,7 @@ func (s *Store) ListDecksByScope(ctx context.Context, scope string) ([]model.Dec
 			COALESCE(d.last_updated, d.created_at, '') AS last_updated_at
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
-		LEFT JOIN matches m ON m.id = md.match_id
+		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+`
 		WHERE `+accountScope(ctx, "d.persona_id")+`
 		GROUP BY d.id, d.name, d.arena_deck_id, d.format, d.event_name, d.last_updated, d.created_at
 		ORDER BY matches DESC, deck_name ASC
@@ -476,6 +476,7 @@ func (s *Store) listDeckMatchResults(ctx context.Context) (map[int64][]model.Dec
 			FROM games
 			GROUP BY match_id
 		) g ON g.match_id = m.id
+		WHERE `+accountScope(ctx, "m.persona_id")+`
 		ORDER BY md.deck_id, played_at DESC, m.id DESC
 	`)
 	if err != nil {
@@ -551,7 +552,7 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, arena_deck_id, COALESCE(name, ''), COALESCE(format, ''), COALESCE(event_name, '')
 		FROM decks
-		WHERE id = ?
+		WHERE id = ? AND `+accountScope(ctx, "persona_id")+`
 	`, deckID).Scan(&out.DeckID, &out.ArenaDeckID, &out.Name, &out.Format, &out.EventName)
 	if err != nil {
 		return out, fmt.Errorf("get deck: %w", err)
@@ -571,6 +572,8 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 			m.id,
 			m.arena_match_id,
 			COALESCE(m.event_name, ''),
+			%s,
+			%s,
 			COALESCE(m.opponent_name, ''),
 			COALESCE(m.started_at, ''),
 			COALESCE(m.ended_at, ''),
@@ -586,14 +589,15 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 				END
 			),
 			md.deck_version_id,
-			dv.version_number
+			dv.version_number,
+			%s
 		FROM matches m
 		JOIN match_decks md ON md.match_id = m.id
 		LEFT JOIN deck_versions dv ON dv.id = md.deck_version_id
-		WHERE md.deck_id = ?
+		WHERE md.deck_id = ? AND `+accountScope(ctx, "m.persona_id")+`
 		ORDER BY COALESCE(m.started_at, m.ended_at, m.updated_at) DESC
 		LIMIT ?
-	`, matchFullTurnCountSQL), deckID, matchLimit)
+	`, matchBestOfSQL, matchPlayDrawSQL, matchFullTurnCountSQL, matchSavedSQL), deckID, matchLimit)
 	if err != nil {
 		return out, fmt.Errorf("get deck matches: %w", err)
 	}
@@ -605,6 +609,8 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 			&m.ID,
 			&m.ArenaMatchID,
 			&m.EventName,
+			&m.BestOf,
+			&m.PlayDraw,
 			&m.Opponent,
 			&m.StartedAt,
 			&m.EndedAt,
@@ -614,6 +620,7 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 			&m.SecondsCount,
 			&m.DeckVersionID,
 			&m.DeckVersionNumber,
+			&m.Saved,
 		); err != nil {
 			return out, fmt.Errorf("scan deck match row: %w", err)
 		}
@@ -623,6 +630,19 @@ func (s *Store) GetDeckDetail(ctx context.Context, deckID int64, matchLimit int6
 	if err := matchRows.Err(); err != nil {
 		return out, fmt.Errorf("iterate deck matches: %w", err)
 	}
+	// Close before the next query: the test pool has a single connection.
+	_ = matchRows.Close()
+
+	tagsByMatch, err := s.ListAllMatchTags(ctx)
+	if err != nil {
+		return out, err
+	}
+	for index := range out.Matches {
+		out.Matches[index].Tags = tagsByMatch[out.Matches[index].ID]
+		if out.Matches[index].Tags == nil {
+			out.Matches[index].Tags = []string{}
+		}
+	}
 
 	return out, nil
 }
@@ -631,7 +651,7 @@ func (s *Store) ListDeckVersions(ctx context.Context, deckID int64) ([]model.Dec
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, version_number, cards_hash, COALESCE(source, ''), COALESCE(effective_at, '')
 		FROM deck_versions
-		WHERE deck_id = ?
+		WHERE deck_id = ? AND `+accountScopeVia(ctx, "deck_id", "decks")+`
 		ORDER BY version_number DESC
 	`, deckID)
 	if err != nil {

@@ -1,8 +1,19 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
+/**
+ * Writes dist/.gitkeep back after each build empties the folder. It's checked in
+ * so the Go code that embeds web/dist compiles before the first frontend build.
+ */
+const keepDistPlaceholder: Plugin = {
+  name: "keep-dist-placeholder",
+  generateBundle() {
+    this.emitFile({ type: "asset", fileName: ".gitkeep", source: "" });
+  },
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [react(), keepDistPlaceholder],
   server: {
     port: 5173,
     proxy: {

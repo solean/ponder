@@ -13,3 +13,6 @@ var osVersion = sync.OnceValue(func() string {
 	}
 	return "macOS " + v
 })
+
+// OSVersion is the operating system's name and version, or "" when unknown.
+func OSVersion() string { return osVersion() }

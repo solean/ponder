@@ -5,15 +5,20 @@ export type ThemeMode = "dark" | "light";
 export type ModePreference = ThemeMode | "system";
 
 /** Palette identity applied on top of the mode. */
-export const COLOR_SCHEMES = ["bamboo", "ember", "steel", "white", "charcoal"] as const;
+export const COLOR_SCHEMES = ["ember", "bamboo", "steel", "white", "charcoal", "verdigris", "solarized", "tokyo"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
+const DEFAULT_SCHEME: ColorScheme = "ember";
+
 export const SCHEME_LABELS: Record<ColorScheme, string> = {
+  ember: "Magic",
   bamboo: "Bamboo",
-  ember: "Ember",
-  steel: "Cold Steel",
-  white: "Ponder White",
-  charcoal: "Ponder Charcoal",
+  steel: "Steel",
+  white: "Island",
+  charcoal: "Charcoal",
+  verdigris: "Verdigris",
+  solarized: "Solarized",
+  tokyo: "Tokyo",
 };
 
 export type ThemeContextValue = {
@@ -30,7 +35,7 @@ export const ThemeContext = createContext<ThemeContextValue>({
   mode: "dark",
   modePreference: "dark",
   setModePreference: () => {},
-  scheme: "bamboo",
+  scheme: DEFAULT_SCHEME,
   setScheme: () => {},
 });
 
@@ -59,7 +64,7 @@ export function readStoredModePreference(): ModePreference {
 }
 
 export function readStoredScheme(): ColorScheme {
-  if (typeof window === "undefined") return "bamboo";
+  if (typeof window === "undefined") return DEFAULT_SCHEME;
   try {
     const stored = window.localStorage.getItem(SCHEME_STORAGE_KEY);
     if (stored === "blue") return "white";
@@ -68,9 +73,9 @@ export function readStoredScheme(): ColorScheme {
     }
     const legacy = window.localStorage.getItem(MODE_STORAGE_KEY);
     if (legacy === "steel") return legacy;
-    return "bamboo";
+    return DEFAULT_SCHEME;
   } catch {
-    return "bamboo";
+    return DEFAULT_SCHEME;
   }
 }
 
@@ -80,11 +85,14 @@ export function readSystemTheme(): ThemeMode {
 }
 
 export const THEME_COLORS: Record<ColorScheme, Record<ThemeMode, string>> = {
-  ember: { dark: "#020101", light: "#f4ece1" },
+  ember: { dark: "#020101", light: "#fdfcfb" },
   steel: { dark: "#040608", light: "#eef0f3" },
-  bamboo: { dark: "#1c1e1b", light: "#fafaf0" },
+  bamboo: { dark: "#1c1e1b", light: "#fcfdfb" },
   white: { dark: "#191e29", light: "#fafbff" },
   charcoal: { dark: "#191919", light: "#fcfcfb" },
+  verdigris: { dark: "#0c2023", light: "#f6f4ea" },
+  solarized: { dark: "#002b36", light: "#fdf6e3" },
+  tokyo: { dark: "#1a1b26", light: "#e1e2e7" },
 };
 
 export function applyTheme(mode: ThemeMode, scheme: ColorScheme) {

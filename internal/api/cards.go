@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,7 +18,7 @@ func (s *Server) handleCardIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	unnamed, err := s.store.ListUnnamedDeckCardIDs(r.Context())
 	if err != nil {
-		log.Printf("unnamed deck card lookup failed: %v", err)
+		logRequestError("unnamed deck card lookup failed: %v", err)
 	} else if len(unnamed) > 0 {
 		// Resolving caches the names, and remembers misses so they aren't
 		// asked about on every request.

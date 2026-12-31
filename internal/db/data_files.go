@@ -3,14 +3,17 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"modernc.org/sqlite"
 )
 
@@ -23,13 +26,12 @@ var ErrBackupDamaged = errors.New("that backup is damaged and can't be restored"
 // ErrSameFileAsDatabase means a backup or restore named the live database itself.
 var ErrSameFileAsDatabase = errors.New("choose a file other than the database Ponder is using")
 
-// keepOnDeleteAll lists the tables DeleteAllData leaves alone. None holds
-// tracked history: they are card and set reference caches that would only be
-// downloaded again, and ingest_state, whose log offsets keep the lines already
-// read from being imported again once tracking resumes.
+// keepOnDeleteAll lists tables exempt from wholesale deletion. We reset
+// parser state and account names separately so cursors and maintenance
+// markers survive alongside the reference caches.
 var keepOnDeleteAll = map[string]bool{
 	"ingest_state":        true,
-	"app_metadata":        true, // Cleared of account names below; the rest are one-time markers.
+	"app_metadata":        true,
 	"card_catalog":        true,
 	"card_name_misses":    true,
 	"card_types":          true,
@@ -64,50 +66,97 @@ func (s *Store) BackupTo(ctx context.Context, dest string) error {
 }
 
 // SafetyBackup copies the database into the backups folder beside it before a
-// restore or delete replaces its contents, keeping only the newest copy for
-// each reason. It returns "" for an in-memory database.
+// restore or delete replaces its contents. Earlier copies stay until
+// PruneSafetyBackups, which callers run once the change has succeeded. It
+// returns "" for an in-memory database.
 func (s *Store) SafetyBackup(ctx context.Context, reason string) (string, error) {
 	path, err := s.DatabasePath(ctx)
 	if err != nil || path == "" {
 		return "", err
 	}
-	dir := filepath.Join(filepath.Dir(path), "backups")
+	dir, stem := safetyBackupName(path, reason)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	// The reason leads the name so the pre-migration backups' pruning, which
-	// matches "<stem>-", never mistakes these for its own.
-	stem := reason + "-" + strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	dest := filepath.Join(dir, fmt.Sprintf("%s-%s.db", stem, time.Now().UTC().Format("20060102-150405.000")))
 	if err := vacuumInto(ctx, s.db, dest); err != nil {
 		return "", err
 	}
-	if err := pruneBackups(dir, stem, 1); err != nil {
-		return dest, fmt.Errorf("prune old safety backups: %w", err)
-	}
 	return dest, nil
 }
 
-// RestoreFrom replaces the database's contents with the backup at src. The
-// backup is first copied beside the database and brought up to this build's
-// schema there, so a damaged, foreign, or newer-version file is refused before
-// anything live changes. The copy then replaces the live contents through
-// SQLite's backup API in one write transaction, so the open connection pool
-// stays valid and every reader sees either all of the old data or all of the
-// new.
-//
-// Callers must stop anything else that writes (log ingest) first.
-func (s *Store) RestoreFrom(ctx context.Context, src string) error {
-	src, err := filepath.Abs(src)
+// PruneSafetyBackups deletes the safety backups SafetyBackup made for reason,
+// except the files named in keep.
+func (s *Store) PruneSafetyBackups(ctx context.Context, reason string, keep ...string) error {
+	path, err := s.DatabasePath(ctx)
+	if err != nil || path == "" {
+		return err
+	}
+	// Compare files rather than paths, which can differ for the same file
+	// through a symlink or on a case-insensitive disk.
+	var kept []os.FileInfo
+	for _, name := range keep {
+		info, err := os.Stat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		kept = append(kept, info)
+	}
+	dir, stem := safetyBackupName(path, reason)
+	names, err := backupNames(dir, stem)
 	if err != nil {
 		return err
 	}
+	for _, name := range names {
+		backup := filepath.Join(dir, name)
+		info, err := os.Stat(backup)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(kept, func(k os.FileInfo) bool { return os.SameFile(k, info) }) {
+			continue
+		}
+		if err := os.Remove(backup); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// safetyBackupName returns the folder and name stem of the safety backups made
+// for reason. The reason leads the name so the pre-migration backups' pruning,
+// which matches "<stem>-", never mistakes these for its own.
+func safetyBackupName(databasePath, reason string) (dir, stem string) {
+	base := filepath.Base(databasePath)
+	return filepath.Join(filepath.Dir(databasePath), "backups"),
+		reason + "-" + strings.TrimSuffix(base, filepath.Ext(base))
+}
+
+// PreparedRestore is a checked, upgraded copy of a backup, ready to replace
+// the database's contents. It no longer needs the file it came from.
+type PreparedRestore struct {
+	store *Store
+	dir   string
+	path  string
+}
+
+// PrepareRestore copies the backup at src beside the database and brings the
+// copy up to this build's schema, so a damaged, foreign, or newer-version file
+// is refused before anything live changes. Callers must Close the result.
+func (s *Store) PrepareRestore(ctx context.Context, src string) (*PreparedRestore, error) {
+	src, err := filepath.Abs(src)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.refuseLiveDatabase(ctx, src); err != nil {
-		return err
+		return nil, err
 	}
 	livePath, err := s.DatabasePath(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stageDir := os.TempDir()
 	if livePath != "" {
@@ -117,38 +166,35 @@ func (s *Store) RestoreFrom(ctx context.Context, src string) error {
 	// older backup's schema writes beside it.
 	dir, err := os.MkdirTemp(stageDir, ".restore-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer os.RemoveAll(dir)
-	staged := filepath.Join(dir, "restore.db")
-
-	if err := stageBackup(ctx, src, staged); err != nil {
-		return err
+	prepared := &PreparedRestore{store: s, dir: dir, path: filepath.Join(dir, "restore.db")}
+	if err := prepared.stage(ctx, src); err != nil {
+		_ = prepared.Close()
+		return nil, err
 	}
-	if err := migrateStaged(ctx, staged); err != nil {
-		return err
-	}
-
-	release, err := s.AcquireWriter(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return s.restoreFromFile(ctx, staged)
+	return prepared, nil
 }
 
-func (s *Store) restoreFromFile(ctx context.Context, staged string) error {
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire restore connection: %w", err)
-	}
-	defer conn.Close()
+// Close deletes the prepared copy.
+func (p *PreparedRestore) Close() error {
+	return os.RemoveAll(p.dir)
+}
 
-	var livePageSize, stagedPageSize int64
-	if err := conn.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&livePageSize); err != nil {
+func (p *PreparedRestore) stage(ctx context.Context, src string) error {
+	if err := stageBackup(ctx, src, p.path); err != nil {
+		return err
+	}
+	if err := migrateStaged(ctx, p.path); err != nil {
+		return err
+	}
+
+	var livePageSize int64
+	if err := p.store.db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&livePageSize); err != nil {
 		return fmt.Errorf("read page size: %w", err)
 	}
-	if stagedPageSize, err = filePageSize(ctx, staged); err != nil {
+	stagedPageSize, err := filePageSize(ctx, p.path)
+	if err != nil {
 		return err
 	}
 	// A WAL database can't change its page size, so the backup API refuses a
@@ -156,6 +202,26 @@ func (s *Store) restoreFromFile(ctx context.Context, staged string) error {
 	if stagedPageSize != livePageSize {
 		return fmt.Errorf("the backup uses %d-byte pages but this database uses %d-byte pages", stagedPageSize, livePageSize)
 	}
+	return nil
+}
+
+// Apply replaces the database's contents with the prepared copy through
+// SQLite's backup API in one write transaction, so the open connection pool
+// stays valid and every reader sees either all of the old data or all of the
+// new.
+//
+// Callers must stop anything else that writes (log ingest) first.
+func (p *PreparedRestore) Apply(ctx context.Context) error {
+	release, err := p.store.AcquireWriter(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	conn, err := p.store.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire restore connection: %w", err)
+	}
+	defer conn.Close()
 
 	return conn.Raw(func(driverConn any) error {
 		restorer, ok := driverConn.(interface {
@@ -164,7 +230,7 @@ func (s *Store) restoreFromFile(ctx context.Context, staged string) error {
 		if !ok {
 			return fmt.Errorf("sqlite driver does not support restore")
 		}
-		backup, err := restorer.NewRestore(staged)
+		backup, err := restorer.NewRestore(p.path)
 		if err != nil {
 			return fmt.Errorf("start restore: %w", err)
 		}
@@ -226,6 +292,9 @@ func (s *Store) DeleteAllData(ctx context.Context) error {
 		strings.ReplaceAll(appMetadataPlayerNameKey, "_", `\_`)+"%"); err != nil {
 		return fmt.Errorf("clear account names: %w", err)
 	}
+	if err := resetIngestCheckpoints(ctx, tx); err != nil {
+		return fmt.Errorf("reset ingest checkpoints: %w", err)
+	}
 	// New rows start from id 1 again, as in a new database.
 	var hasSequence bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence')`).Scan(&hasSequence); err != nil {
@@ -248,6 +317,57 @@ func (s *Store) DeleteAllData(ctx context.Context) error {
 	var busy, logFrames, checkpointed int64
 	_ = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed)
 	return nil
+}
+
+func resetIngestCheckpoints(ctx context.Context, tx *sql.Tx) error {
+	// Arena may still send updates for the last match in each log or a
+	// second result for a match awaiting rank. Ignore those across files.
+	checkpoints, err := parserCheckpoints(ctx, tx)
+	if err != nil {
+		return err
+	}
+	deleted := make(checkpoint.DeletedMatches)
+	var prior checkpoint.DeletedMatches
+	for _, data := range checkpoints {
+		var wire struct {
+			ActiveMatchID           string
+			PendingCompletedMatches []string
+			DeletedMatchHashes      checkpoint.DeletedMatches
+		}
+		if !checkpoint.Decode(data, &wire) {
+			continue
+		}
+		deleted.Add(wire.ActiveMatchID)
+		for _, matchID := range wire.PendingCompletedMatches {
+			deleted.Add(matchID)
+		}
+		if len(wire.DeletedMatchHashes) != 0 {
+			prior = wire.DeletedMatchHashes
+		}
+	}
+	// Deleting twice before the next match must not reopen the first one.
+	if len(deleted) == 0 {
+		deleted = prior
+	}
+
+	// A missing or invalid context means a legacy cursor: the parser would
+	// reconstruct all the deleted state from the prefix on its next read.
+	empty := fmt.Sprintf(`{"Version":%d}`, checkpoint.Version)
+	if _, err := tx.ExecContext(ctx, `UPDATE ingest_state SET context_json = ?`, empty); err != nil {
+		return err
+	}
+	if len(deleted) == 0 {
+		_, err := tx.ExecContext(ctx, `DELETE FROM app_metadata WHERE key = 'parser_checkpoint'`)
+		return err
+	}
+	data, err := json.Marshal(struct {
+		Version            int
+		DeletedMatchHashes checkpoint.DeletedMatches
+	}{checkpoint.Version, deleted})
+	if err != nil {
+		return err
+	}
+	return saveParserCheckpoint(ctx, tx, string(data))
 }
 
 func deletableTables(ctx context.Context, conn *sql.Conn) ([]string, error) {

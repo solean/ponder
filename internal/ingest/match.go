@@ -189,7 +189,7 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 
 	info := env.MatchGameRoomStateChangedEvent.GameRoomInfo
 	config := info.GameRoomConfig
-	if config.MatchID == "" {
+	if config.MatchID == "" || p.deletedMatch(config.MatchID) {
 		return nil
 	}
 
@@ -246,7 +246,12 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 	if _, err := p.store.UpsertMatchStart(ctx, tx, config.MatchID, eventName, selfSeatID, matchTS); err != nil {
 		return err
 	}
-	state.activateMatch(config.MatchID)
+	matchCompleted := strings.EqualFold(strings.TrimSpace(info.StateType), "MatchGameRoomStateType_MatchCompleted")
+	if !matchCompleted || state.activeMatchID == "" {
+		// A late completion for the previous match must not take over from the
+		// one Arena is already connecting to, or drop its pending deck.
+		state.activateMatch(config.MatchID)
+	}
 	state.rememberSelfSeat(config.MatchID, selfSeatID)
 	if eventName != "" {
 		linked := false
@@ -264,7 +269,6 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 		}
 	}
 
-	matchCompleted := strings.EqualFold(strings.TrimSpace(info.StateType), "MatchGameRoomStateType_MatchCompleted")
 	if matchCompleted {
 		state.clearPendingGameDeckForMatch(config.MatchID)
 	}
@@ -279,6 +283,12 @@ func (p *Parser) handleRoomStateJSON(ctx context.Context, tx *sql.Tx, stats *mod
 				return err
 			}
 		}
+	}
+
+	if matchCompleted {
+		// Nothing after MatchCompleted reads this match's GRE state; in real
+		// logs the next GRE message is the following match's ConnectResp.
+		state.forgetMatch(config.MatchID)
 	}
 
 	if stored, err := p.store.InsertRawEvent(ctx, tx, logPath, lineNo, byteOffset, "room_state", "matchGameRoomStateChangedEvent", "", nil, ""); err != nil {

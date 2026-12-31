@@ -35,6 +35,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("prepare embedded web assets: %v", err)
 	}
+	// A clean checkout has only a placeholder in web/dist, so a plain `go build`
+	// succeeds without a frontend. Under `wails3 dev`, Vite serves it instead.
+	if _, err := fs.Stat(assets, "index.html"); err != nil && os.Getenv("FRONTEND_DEVSERVER_URL") == "" {
+		log.Fatal("this build has no frontend: run `wails3 package`, or `bun run build` in web/ and build again")
+	}
 
 	// The launch-at-login agent passes a flag so the app can start in the menu
 	// bar only, when the user asked for that. Manual launches always show the
@@ -92,7 +97,7 @@ func main() {
 		Width:             1440,
 		Height:            900,
 		AlwaysOnTop:       true,
-		URL:               "/overlay",
+		URL:               overlayPageURL(),
 		DisableResize:     true,
 		Frameless:         true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -126,7 +131,7 @@ func main() {
 		event.Cancel()
 	})
 	overlayWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		desktop.hideOverlay()
+		desktop.setOverlayHidden(true)
 		event.Cancel()
 	})
 	// ExecJS only queues until the page announces the Wails runtime, so the
@@ -152,7 +157,6 @@ func main() {
 		if launchedAtLogin && !desktop.startHiddenAtLogin() {
 			desktop.showMainWindow()
 		}
-		desktop.showStartupError()
 		application.InvokeSync(func() {
 			menu := wailsApp.Menu.GetApplicationMenu()
 			if menu == nil {

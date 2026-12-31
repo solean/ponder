@@ -46,6 +46,16 @@ func EventCategory(eventName string) string {
 func classifyEvent(normalized string) string {
 	has := func(part string) bool { return strings.Contains(normalized, part) }
 	switch {
+	case strings.HasPrefix(normalized, "cubedraftpower"):
+		if has("picktwo") {
+			return "Pick Two Powered Cube Draft"
+		}
+		if has("traditional") {
+			return "Traditional Powered Cube Draft"
+		}
+		return "Powered Cube Draft"
+	case strings.HasPrefix(normalized, "cubedraft"):
+		return "Cube Draft"
 	case has("picktwo"):
 		return "Pick Two Draft"
 	case has("traddraft") || has("traditionaldraft"):

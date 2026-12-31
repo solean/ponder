@@ -156,6 +156,7 @@ func (s *Store) liveOpponentCardCopies(ctx context.Context, matchIDs []int64) (m
 		return c
 	}
 
+	faces := s.cardFaces(ctx)
 	// Each query is drained and closed before the next one opens: the store
 	// may run on a single connection.
 	rows, err := s.db.QueryContext(ctx, `
@@ -179,7 +180,7 @@ func (s *Store) liveOpponentCardCopies(ctx context.Context, matchIDs []int64) (m
 			rows.Close()
 			return nil, fmt.Errorf("scan live opponent card instance: %w", err)
 		}
-		counter(matchID).observe(game, cardID, instanceID)
+		counter(matchID).observe(game, faces.Front(cardID), instanceID)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

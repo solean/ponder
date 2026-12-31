@@ -11,6 +11,7 @@ import { LimitedMatchupsPanel } from "../components/MatchupPanels";
 import { SetSymbol } from "../components/SetSymbol";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { Select, withAllOption } from "../components/Select";
 import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
@@ -85,6 +86,7 @@ function draftNetLabel(draft: DraftSession): string {
 
 function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup: SetLookup }) {
   const rowLink = useRowLink(`/drafts/${draft.id}`);
+  const format = draftSessionType(draft);
   const games = (draft.wins ?? 0) + (draft.losses ?? 0);
   const winRate = games > 0 ? (draft.wins ?? 0) / games : null;
   return (
@@ -95,7 +97,7 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
         </Link>
       </td>
       <td>{formatDraftSessionDate(draft)}</td>
-      <td>{draftSessionType(draft)}</td>
+      <td>{format}</td>
       <td>
         <DraftSessionSet draft={draft} lookup={setLookup} />
       </td>
@@ -113,7 +115,7 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
         {draft.wins == null ? (
           "-"
         ) : (
-          <DraftWins wins={draft.wins} label={`${draft.wins}–${draft.losses ?? 0}`} />
+          <DraftWins format={format} wins={draft.wins} label={`${draft.wins}–${draft.losses ?? 0}`} />
         )}
       </td>
       <td>
@@ -139,7 +141,8 @@ function DraftSessionRow({ draft, setLookup }: { draft: DraftSession; setLookup:
 
 const DRAFT_SECTIONS = [
   { id: "overview", label: "Overview" },
-  { id: "performance", label: "Performance" },
+  { id: "cards", label: "Card Performance" },
+  { id: "analytics", label: "Analytics" },
   { id: "matchups", label: "Matchups" },
 ] as const;
 
@@ -195,25 +198,19 @@ function DraftFilterControls({
     <div className="rank-controls" role="group" aria-label="Draft filters">
       <label className="rank-season-select">
         <span>Set</span>
-        <select value={filter.setCode ?? ""} onChange={(event) => onChange({ ...filter, setCode: event.target.value || null })}>
-          <option value="">All sets</option>
-          {sets.map((code) => (
-            <option key={code} value={code}>
-              {lookup(code)?.name ?? code}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={filter.setCode ?? ""}
+          options={withAllOption("All sets", sets, (code) => lookup(code)?.name ?? code)}
+          onChange={(setCode) => onChange({ ...filter, setCode: setCode || null })}
+        />
       </label>
       <label className="rank-season-select">
         <span>Format</span>
-        <select value={filter.format ?? ""} onChange={(event) => onChange({ ...filter, format: event.target.value || null })}>
-          <option value="">All formats</option>
-          {formats.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={filter.format ?? ""}
+          options={withAllOption("All formats", formats)}
+          onChange={(format) => onChange({ ...filter, format: format || null })}
+        />
       </label>
     </div>
   );
@@ -253,7 +250,7 @@ export function DraftsPage() {
   const matchupsEmptyMessage = `No ${filter.format ? `${filter.format} ` : ""}matchups recorded${setName ? ` for ${setName}` : ""} yet.`;
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg drafts-page">
       <PageHeader
         title="Drafts"
         tabs={
@@ -281,11 +278,15 @@ export function DraftsPage() {
       >
         {activeSection === "overview" ? (
           <DraftsOverview query={draftsQuery} setLookup={setLookup} filter={filter} />
-        ) : activeSection === "performance" ? (
-          <DraftAnalyticsPanel set={filter.setCode} format={filter.format} />
+        ) : activeSection === "cards" || activeSection === "analytics" ? (
+          <DraftAnalyticsPanel
+            set={filter.setCode}
+            format={filter.format}
+            view={activeSection === "cards" ? "cards" : "summary"}
+          />
         ) : (
           <LimitedMatchupsPanel
-            setCode={filter.setCode}
+            poolKey={filter.setCode}
             format={filter.format}
             emptyMessage={matchupsEmptyMessage}
           />
@@ -312,12 +313,14 @@ function DraftsOverview({
 
   const filteredDrafts = drafts.filter((draft) => matchesDraftFilter(draft, filter));
   const isFiltered = filter.setCode != null || filter.format != null;
+  // Shorter lists fit within the table's default height, so they keep their natural size.
+  const fillsHeight = filteredDrafts.length >= 10;
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg drafts-overview">
       <DraftPerformancePanel drafts={drafts} setLookup={setLookup} filter={filter} />
 
-      <section className="panel">
+      <section className={`panel${fillsHeight ? " draft-sessions-fill" : ""}`}>
         <div className="panel-head">
           <h3>Draft Sessions</h3>
           <p>

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,8 @@ type Store struct {
 	// Waiting before acquiring a SQL connection also leaves the pool free
 	// for readers while a long background write is running.
 	writeGate chan struct{}
+	// cardFaceSource resolves alternate faces when counting physical cards.
+	cardFaceSource atomic.Pointer[CardFaceSource]
 }
 
 type IngestState struct {
@@ -187,12 +190,17 @@ func (s *Store) SaveIngestCheckpoint(ctx context.Context, tx *sql.Tx, logPath st
 		return fmt.Errorf("save ingest_state: %w", err)
 	}
 	if parserJSON != "" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO app_metadata (key, value, updated_at)
-			VALUES ('parser_checkpoint', ?, ?) ON CONFLICT(key) DO UPDATE SET
-			value = excluded.value, updated_at = excluded.updated_at`, parserJSON, nowUTC())
-		if err != nil {
-			return fmt.Errorf("save parser checkpoint: %w", err)
-		}
+		return saveParserCheckpoint(ctx, tx, parserJSON)
+	}
+	return nil
+}
+
+func saveParserCheckpoint(ctx context.Context, tx *sql.Tx, parserJSON string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO app_metadata (key, value, updated_at)
+		VALUES ('parser_checkpoint', ?, ?) ON CONFLICT(key) DO UPDATE SET
+		value = excluded.value, updated_at = excluded.updated_at`, parserJSON, nowUTC())
+	if err != nil {
+		return fmt.Errorf("save parser checkpoint: %w", err)
 	}
 	return nil
 }

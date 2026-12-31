@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/solean/ponder/internal/checkpoint"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
 )
@@ -40,6 +41,7 @@ type Parser struct {
 	// playerNamePersonaID is the account playerName was last saved for.
 	playerNamePersonaID     string
 	pendingCompletedMatches []string
+	deletedMatches          checkpoint.DeletedMatches
 	historicalReplayLogs    map[string]bool
 	headerZones             [headerKindCount]headerZone
 	// headerLoc overrides time.Local for header times; tests pin it.
@@ -61,6 +63,8 @@ func NewParser(store *db.Store) *Parser {
 }
 
 type parseState struct {
+	// History writes that don't have their own ParseStats counter.
+	historyChanged bool
 	// Legacy prefix recovery must not hydrate old diffs from newer stored frames.
 	reconstructingCheckpoint bool
 	// Analytics read committed replay data. This batch-local set is drained
@@ -95,6 +99,15 @@ type parseState struct {
 	pendingGameDeckSnapshot   *pendingGameDeckSnapshot
 }
 
+const (
+	// connectingToMatchPrefix precedes the match ID Arena logs when it opens a
+	// match connection, before that connection's first GRE message.
+	connectingToMatchPrefix = "[UnityCrossThreadLogger]Connecting to matchId "
+
+	deckSourceConnect = "gre_connect"
+	deckSourceSubmit  = "gre_submit_deck"
+)
+
 type pendingGameDeckSnapshot struct {
 	MainCardIDs      []int64
 	SideboardCardIDs []int64
@@ -128,6 +141,12 @@ func (s *parseState) rememberPendingGameDeckSnapshot(
 	if arenaMatchID == "" {
 		return
 	}
+	if pending := s.pendingGameDeckSnapshot; pending != nil && source == deckSourceConnect &&
+		pending.Source == deckSourceSubmit && pending.ArenaMatchID == arenaMatchID {
+		// Reconnecting between games must not discard the list already
+		// submitted for the next one.
+		return
+	}
 	s.pendingGameDeckSnapshot = &pendingGameDeckSnapshot{
 		MainCardIDs:      append([]int64(nil), deck.DeckCards...),
 		SideboardCardIDs: append([]int64(nil), deck.SideboardCards...),
@@ -146,7 +165,56 @@ func (s *parseState) activateMatch(arenaMatchID string) {
 	if pending := s.pendingGameDeckSnapshot; pending != nil && pending.ArenaMatchID != arenaMatchID {
 		s.pendingGameDeckSnapshot = nil
 	}
+	if arenaMatchID != s.activeMatchID {
+		// Arena plays one match at a time, so a new match means every other
+		// match is over, including one abandoned without a MatchCompleted.
+		s.forgetMatchesExcept(arenaMatchID)
+	}
 	s.activeMatchID = arenaMatchID
+}
+
+// forgetMatch drops a finished match's per-match state. Every checkpoint
+// serializes the whole parseState, so keeping it would grow each save with
+// every match played in the log; replayByMatchGame holds full game objects.
+func (s *parseState) forgetMatch(arenaMatchID string) {
+	arenaMatchID = strings.TrimSpace(arenaMatchID)
+	if arenaMatchID == "" {
+		return
+	}
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID == arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesExcept(arenaMatchID string) {
+	s.forgetMatchesWhere(func(matchID string) bool { return matchID != arenaMatchID })
+}
+
+func (s *parseState) forgetMatchesWhere(forget func(matchID string) bool) {
+	deleteMatches(s.selfSeatByMatch, forget)
+	deleteMatches(s.turnByMatch, forget)
+	deleteMatches(s.activePlayerByMatch, forget)
+	deleteMatches(s.phaseByMatch, forget)
+	deleteMatches(s.zoneTypeByMatch, forget)
+	deleteMatches(s.zoneVisibilityByMatch, forget)
+	deleteMatches(s.zoneOwnerSeatByMatch, forget)
+	deleteMatches(s.gameNumberByMatch, forget)
+	for key := range s.replayByMatchGame {
+		// Keys are "<matchID>:<game>"; Arena match IDs are UUIDs, without colons.
+		matchID := key
+		if i := strings.LastIndexByte(key, ':'); i >= 0 {
+			matchID = key[:i]
+		}
+		if forget(matchID) {
+			delete(s.replayByMatchGame, key)
+		}
+	}
+}
+
+func deleteMatches[V any](byMatch map[string]V, forget func(matchID string) bool) {
+	for matchID := range byMatch {
+		if forget(matchID) {
+			delete(byMatch, matchID)
+		}
+	}
 }
 
 func (s *parseState) pendingGameDeckMatches(arenaMatchID string, gameNumber int64) bool {
@@ -421,6 +489,12 @@ func (p *Parser) PersonaID() string {
 	return p.personaID
 }
 
+func (p *Parser) deletedMatch(id string) bool {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	return p.deletedMatches.Contains(id)
+}
+
 func (p *Parser) rememberPersonaID(personaID string) {
 	personaID = strings.TrimSpace(personaID)
 	if personaID == "" {
@@ -634,6 +708,8 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 	historicalReplay := !resume || (progress.Found && progress.Offset == 0 && progress.FileSignature != "")
 	p.stateMu.Lock()
 	if historicalReplay {
+		// An explicit reimport includes matches from before a deletion.
+		p.deletedMatches = nil
 		if len(p.historicalReplayLogs) == 0 || p.historicalReplayLogs[logPath] {
 			p.pendingCompletedMatches = nil
 			p.historicalReplayLogs = make(map[string]bool)
@@ -661,6 +737,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 			if err := p.reconstructCheckpoint(ctx, file, logPath, progress, state); err != nil {
 				return stats, err
 			}
+			state.historyChanged = false // Reconstructing the prefix rolls back its writes.
 		}
 	}
 	startOffset, startLine := progress.Offset, progress.LineNo
@@ -718,6 +795,11 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 		}
 		return true, p.store.ClaimPersonaRows(ctx, tx, state.personaID, state.personaRowsSince)
 	}
+	recordCommit := func() {
+		stats.HistoryChanged = stats.HistoryChanged || state.historyChanged ||
+			stats.MatchesUpserted > 0 || stats.RankSnapshots > 0 || stats.DecksUpserted > 0 ||
+			stats.DraftPicksAdded > 0 || stats.EconomySnapshots > 0
+	}
 	commit := func() error {
 		claimed, err := claimPersonaRows()
 		if err != nil {
@@ -730,6 +812,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit tx: %w", err)
 		}
+		recordCommit()
 		if err := p.refreshCompletedMatchAnalytics(ctx, state); err != nil {
 			return err
 		}
@@ -796,6 +879,7 @@ func (p *Parser) ParseFile(ctx context.Context, logPath string, resume bool) (mo
 	if err := tx.Commit(); err != nil {
 		return stats, fmt.Errorf("commit final tx: %w", err)
 	}
+	recordCommit()
 	if err := p.refreshCompletedMatchAnalytics(ctx, state); err != nil {
 		return stats, err
 	}
@@ -863,6 +947,7 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 			}
 			// Discard the former account's match, deck and response context.
 			*state = parseState{
+				historyChanged:           true,
 				reconstructingCheckpoint: state.reconstructingCheckpoint,
 				lastUnityLogTimestamp:    state.lastUnityLogTimestamp,
 				personaRowsSince:         rowsSince,
@@ -882,6 +967,7 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 	}
 	if state.playerName != "" {
 		if p.rememberPlayerName(state.personaID, state.playerName) {
+			state.historyChanged = true
 			if err := p.store.SavePlayerName(ctx, tx, state.personaID, state.playerName); err != nil {
 				return err
 			}
@@ -933,8 +1019,17 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 		state.clearPendingResponse()
 	}
 
+	if arenaMatchID, ok := strings.CutPrefix(line, connectingToMatchPrefix); ok {
+		// ConnectResp carries game 1's deck but no match ID, and often arrives
+		// before the room state that names the match.
+		if !p.deletedMatch(arenaMatchID) {
+			state.activateMatch(arenaMatchID)
+		}
+		return nil
+	}
+
 	if payload, ok := strings.CutPrefix(line, draftNotifyPrefix); ok {
-		return p.handleDraftNotify(ctx, tx, payload, state.lastUnityLogTimestamp)
+		return p.handleDraftNotify(ctx, tx, state, payload)
 	}
 
 	if strings.HasPrefix(line, "{") {
@@ -975,7 +1070,7 @@ func (p *Parser) handleClientToGREJSON(payload []byte, state *parseState) error 
 	state.rememberPendingGameDeckSnapshot(
 		env.Payload.SubmitDeckResp.Deck,
 		state.lastUnityLogTimestamp,
-		"gre_submit_deck",
+		deckSourceSubmit,
 		state.activeMatchID,
 		expectedGame,
 	)
@@ -1048,6 +1143,15 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		return fmt.Errorf("decode raw request for %s: %w", method, err)
 	}
 
+	// Check before storing the raw request, which also contains the match ID.
+	var evt logBusinessEvent
+	if method == "LogBusinessEvents" {
+		if err := json.Unmarshal(requestPayload, &evt); err != nil {
+			evt = logBusinessEvent{}
+		} else if p.deletedMatch(evt.MatchID) {
+			return nil
+		}
+	}
 	if stored, err := p.store.InsertRawEvent(ctx, tx, logPath, lineNo, byteOffset, "outgoing", method, env.ID, requestPayload, ""); err != nil {
 		return err
 	} else if stored {
@@ -1067,6 +1171,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		if err := p.store.UpsertEventRunJoin(ctx, tx, req.EventName, req.EntryCurrencyType, req.EntryCurrencyPaid, observedAt); err != nil {
 			return err
 		}
+		state.historyChanged = true
 	case "EventClaimPrize":
 		var req eventClaimPrizeRequest
 		if err := json.Unmarshal(requestPayload, &req); err != nil {
@@ -1076,6 +1181,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if err := p.store.MarkEventRunClaimed(ctx, tx, req.EventName, observedAt); err != nil {
 				return err
 			}
+			state.historyChanged = true
 		}
 	case "EventSetDeckV2", "EventSetDeckV3":
 		var req eventSetDeckRequest
@@ -1148,11 +1254,8 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 		if err := p.store.CompleteDraftSession(ctx, tx, req.EventName, nil, req.IsBotDraft, observedAt); err != nil {
 			return err
 		}
+		state.historyChanged = true
 	case "LogBusinessEvents":
-		var evt logBusinessEvent
-		if err := json.Unmarshal(requestPayload, &evt); err != nil {
-			return nil
-		}
 		switch evt.EventType {
 		case 24:
 			if evt.DraftID == "" || evt.PackNumber <= 0 || evt.PickNumber <= 0 {
@@ -1181,6 +1284,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if err := p.store.InsertDraftPick(ctx, tx, sessionID, evt.PackNumber, evt.PickNumber, picked, evt.CardsInPack, draftTS); err != nil {
 				return err
 			}
+			state.historyChanged = true
 		case 3:
 			if evt.MatchID == "" {
 				return nil
@@ -1207,6 +1311,7 @@ func (p *Parser) handleOutgoing(ctx context.Context, tx *sql.Tx, stats *model.Pa
 			if evt.MatchID == "" {
 				return nil
 			}
+			state.historyChanged = true
 			state.clearPendingGameDeckForMatch(evt.MatchID)
 			_, result, changed, err := p.store.UpdateMatchEnd(ctx, tx, evt.MatchID, evt.TeamID, evt.WinningTeamID, evt.TurnCount, evt.SecondsCount, evt.WinningReason, evt.EventTime)
 			if err != nil {

@@ -5,6 +5,7 @@ import { useLocation } from "react-router-dom";
 import { LoadingLabel, LoadingMessage } from "../components/LoadingMessage";
 import { AboutSection } from "../components/AboutSection";
 import { SettingRow, ToggleRow } from "../components/SettingRow";
+import { Select, labelOptions } from "../components/Select";
 import { ErrorState, QueryErrorState, rejectionReason } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { StatusMessage } from "../components/StatusMessage";
@@ -15,6 +16,7 @@ import { api } from "../lib/api";
 import { refreshDataQueries } from "../lib/refreshData";
 import { arenaAccountsKey, useArenaAccounts } from "../lib/useArenaAccounts";
 import { useQueryError } from "../lib/useQueryError";
+import { useFeatures } from "../lib/useFeatures";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { buildDiagnostics } from "../lib/diagnostics";
@@ -32,7 +34,6 @@ import type {
   RuntimeOperation,
   RuntimeStatus,
   SeventeenLandsFormat,
-  SeventeenLandsUserGroup,
   UpdateCheck,
 } from "../lib/types";
 
@@ -114,6 +115,8 @@ function AppLogsRow({ status, canReveal }: { status: RuntimeStatus; canReveal: b
       help={
         logDir ? (
           <>
+            Read these before sharing them publicly. Your account name is removed, but folder names and error details can
+            remain.
             <code className="settings-path" title={logDir}>
               {shortenHomePath(logDir)}
             </code>
@@ -166,7 +169,8 @@ function DiagnosticsRow({ status }: { status: RuntimeStatus }) {
       label="Diagnostics"
       help={
         <>
-          Versions, tracking state, the last error, and log locations, to paste into a bug report. No match data.
+          Versions, tracking state, the last error, and log locations, to paste into a bug report. Leaves out your
+          account name, custom log folder, and match data.
           {result === "failed" ? (
             <ErrorState size="inline" title="Couldn't copy to the clipboard." detail="Try again, or open the logs folder instead." />
           ) : null}
@@ -433,9 +437,12 @@ export function SettingsPage() {
   });
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
+  const { ai: aiEnabled } = useFeatures();
+  const visibleSections = aiEnabled ? sections : sections.filter((section) => section.id !== "settings-ai");
   const aiStatusQuery = useQuery({
     queryKey: aiStatusKey,
     queryFn: api.aiStatus,
+    enabled: aiEnabled,
     staleTime: 30_000,
     // Opening Settings re-checks for the CLIs, so an install made while the
     // app is open shows up without a restart.
@@ -477,11 +484,11 @@ export function SettingsPage() {
   const settingsReady = Boolean(data);
   useEffect(() => {
     const id = hash.slice(1);
-    if (!settingsReady || !sections.some((section) => section.id === id)) return;
+    if (!settingsReady || !visibleSections.some((section) => section.id === id)) return;
     const frame = window.requestAnimationFrame(() => chooseSection(id));
     return () => window.cancelAnimationFrame(frame);
     // chooseSection is recreated every render; only arriving should scroll.
-  }, [settingsReady, hash]);
+  }, [settingsReady, hash, aiEnabled]);
 
   useEffect(() => {
     if (!data || saveQueue.running || Object.keys(saveQueue.pending).length) return;
@@ -514,7 +521,7 @@ export function SettingsPage() {
           void queryClient.invalidateQueries({ queryKey: ["card-stats"] });
         }
         // Layout refetches every page's data once the shown account changes.
-        if ("arenaAccount" in patch) void queryClient.invalidateQueries({ queryKey: arenaAccountsKey });
+        if ("arenaAccount" in patch) await queryClient.invalidateQueries({ queryKey: arenaAccountsKey });
         setForm({ ...acknowledged, ...saveQueue.pending,
           ...(logDraft.current !== null ? { logPath: logDraft.current } : {}) });
         void queryClient.invalidateQueries({ queryKey: aiStatusKey });
@@ -719,7 +726,7 @@ export function SettingsPage() {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {sections.map((section) => (
+          {visibleSections.map((section) => (
             <button
               key={section.id}
               type="button"
@@ -802,20 +809,20 @@ export function SettingsPage() {
                   }
                   htmlFor="settings-arena-account"
                 >
-                  <select
+                  <Select
                     id="settings-arena-account"
-                    className="settings-select"
                     value={selectedAccountMissing ? "" : form.arenaAccount}
-                    onChange={(event) => savePatch({ arenaAccount: event.target.value })}
-                  >
-                    <option value="">Current account</option>
-                    <option value="all">All accounts</option>
-                    {arenaAccounts.accounts.map((account) => (
-                      <option key={account.personaId} value={account.personaId}>
-                        {arenaAccountLabel(account)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: "Current account" },
+                      { value: "all", label: "All accounts" },
+                      ...arenaAccounts.accounts.map((account, index) => ({
+                        value: account.personaId,
+                        label: arenaAccountLabel(account),
+                        dividerBefore: index === 0,
+                      })),
+                    ]}
+                    onChange={(arenaAccount) => savePatch({ arenaAccount })}
+                  />
                 </SettingRow>
               ) : null}
 
@@ -914,20 +921,15 @@ export function SettingsPage() {
                     help="A safety net. Log changes are normally picked up straight away."
                     htmlFor="settings-poll"
                   >
-                    <select
+                    <Select
                       id="settings-poll"
-                      className="settings-select"
                       value={String(form.pollIntervalSeconds)}
-                      onChange={(event) => {
-                        savePatch({ pollIntervalSeconds: normalizePollInterval(event.target.value) });
-                      }}
-                    >
-                      {pollOptions.map((seconds) => (
-                        <option key={seconds} value={String(seconds)}>
-                          {seconds === 1 ? "1 second" : `${seconds} seconds`}
-                        </option>
-                      ))}
-                    </select>
+                      options={pollOptions.map((seconds) => ({
+                        value: String(seconds),
+                        label: seconds === 1 ? "1 second" : `${seconds} seconds`,
+                      }))}
+                      onChange={(value) => savePatch({ pollIntervalSeconds: normalizePollInterval(value) })}
+                    />
                   </SettingRow>
 
                   <SettingRow
@@ -983,7 +985,7 @@ export function SettingsPage() {
           <section id="settings-ratings" className="settings-section" aria-labelledby="settings-ratings-title">
             <div className="settings-section-head">
               <h3 id="settings-ratings-title">Draft ratings</h3>
-              <p>Which 17Lands ratings appear in pick logs, pack replays and deck lists.</p>
+              <p>Choose which 17Lands ratings appear in the overlay, pick logs, pack replays and deck lists.</p>
             </div>
             <div className="panel settings-card">
               <SettingRow
@@ -991,110 +993,100 @@ export function SettingsPage() {
                 help="Narrower groups have fewer games, so more cards show no rating. Quick Draft always covers all players."
                 htmlFor="settings-17l-group"
               >
-                <select
+                <Select
                   id="settings-17l-group"
-                  className="settings-select"
                   value={form.seventeenLandsUserGroup}
-                  onChange={(event) => {
-                    savePatch({ seventeenLandsUserGroup: event.target.value as SeventeenLandsUserGroup });
-                  }}
-                >
-                  {Object.entries(SEVENTEEN_LANDS_USER_GROUP_LABELS).map(([group, label]) => (
-                    <option key={group} value={group}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  options={labelOptions(SEVENTEEN_LANDS_USER_GROUP_LABELS)}
+                  onChange={(seventeenLandsUserGroup) => savePatch({ seventeenLandsUserGroup })}
+                />
               </SettingRow>
               <SettingRow
                 label="Event type"
-                help="Applies to Premier, Traditional, Quick and Pick Two drafts. Other events have no ratings."
+                help="Applies to Premier, Traditional, Quick and Pick Two drafts. Powered Cube has Premier and Traditional ratings."
                 htmlFor="settings-17l-format"
               >
-                <select
+                <Select<SeventeenLandsFormat>
                   id="settings-17l-format"
-                  className="settings-select"
                   value={form.seventeenLandsFormat}
-                  onChange={(event) => {
-                    savePatch({ seventeenLandsFormat: event.target.value as SeventeenLandsFormat });
-                  }}
-                >
-                  <option value="">Match each draft</option>
-                  {Object.entries(SEVENTEEN_LANDS_FORMAT_LABELS).map(([format, label]) => (
-                    <option key={format} value={format}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Match each draft" },
+                    ...labelOptions(SEVENTEEN_LANDS_FORMAT_LABELS).map((option, index) => ({
+                      ...option,
+                      dividerBefore: index === 0,
+                    })),
+                  ]}
+                  onChange={(seventeenLandsFormat) => savePatch({ seventeenLandsFormat })}
+                />
               </SettingRow>
             </div>
           </section>
 
-          <section id="settings-ai" className="settings-section" aria-labelledby="settings-ai-title">
-            <div className="settings-section-head">
-              <h3 id="settings-ai-title">AI</h3>
-              <p>
-                Deck primers and game reviews, run through a CLI you are already signed in to. {APP_NAME} stores no
-                credentials.
-              </p>
-            </div>
-            <div className="panel settings-card">
-              <div className="settings-block">
-                <div className="settings-block-head">
-                  <span className="settings-row-label" id="settings-ai-provider-label">
-                    Provider
-                  </span>
-                  <button
-                    type="button"
-                    className="settings-text-button"
-                    onClick={() => void aiStatusQuery.refetch()}
-                    disabled={aiStatusQuery.isFetching}
-                  >
-                    {aiStatusQuery.isFetching ? "Checking…" : "Recheck"}
-                  </button>
-                </div>
-                <div className="settings-choice-grid" role="radiogroup" aria-labelledby="settings-ai-provider-label">
-                  {aiProviders.map((provider) => {
-                    const selected = provider.id === form.aiProvider;
-                    const state = aiStatusQuery.data ? providerState(provider) : { label: "Checking…", tone: "neutral" as const };
-                    const facts = [provider.authMethod, provider.version].filter(Boolean).join(" · ");
-                    return (
-                      <button
-                        key={provider.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`settings-choice${selected ? " is-active" : ""}`}
-                        title={provider.cliPath ? `CLI: ${provider.cliPath}` : undefined}
-                        onClick={() => {
-                          if (selected) return;
-                          savePatch({
-                            aiProvider: provider.id,
-                            aiModel: provider.models[0]?.id ?? (provider.id === "openai" ? "default" : "opus"),
-                          });
-                        }}
-                      >
-                        <span className="settings-choice-mark" aria-hidden="true" />
-                        <span className="settings-choice-text">
-                          <span className="settings-choice-title">
-                            {provider.name}
-                            <span className={`settings-tag is-${state.tone}`}>{state.label}</span>
+          {aiEnabled ? (
+            <section id="settings-ai" className="settings-section" aria-labelledby="settings-ai-title">
+              <div className="settings-section-head">
+                <h3 id="settings-ai-title">AI</h3>
+                <p>
+                  Deck primers and game reviews, run through a CLI you are already signed in to. {APP_NAME} stores no
+                  credentials.
+                </p>
+              </div>
+              <div className="panel settings-card">
+                <div className="settings-block">
+                  <div className="settings-block-head">
+                    <span className="settings-row-label" id="settings-ai-provider-label">
+                      Provider
+                    </span>
+                    <button
+                      type="button"
+                      className="settings-text-button"
+                      onClick={() => void aiStatusQuery.refetch()}
+                      disabled={aiStatusQuery.isFetching}
+                    >
+                      {aiStatusQuery.isFetching ? "Checking…" : "Recheck"}
+                    </button>
+                  </div>
+                  <div className="settings-choice-grid" role="radiogroup" aria-labelledby="settings-ai-provider-label">
+                    {aiProviders.map((provider) => {
+                      const selected = provider.id === form.aiProvider;
+                      const state = aiStatusQuery.data ? providerState(provider) : { label: "Checking…", tone: "neutral" as const };
+                      const facts = [provider.authMethod, provider.version].filter(Boolean).join(" · ");
+                      return (
+                        <button
+                          key={provider.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`settings-choice${selected ? " is-active" : ""}`}
+                          title={provider.cliPath ? `CLI: ${provider.cliPath}` : undefined}
+                          onClick={() => {
+                            if (selected) return;
+                            savePatch({
+                              aiProvider: provider.id,
+                              aiModel: provider.models[0]?.id ?? (provider.id === "openai" ? "default" : "opus"),
+                            });
+                          }}
+                        >
+                          <span className="settings-choice-mark" aria-hidden="true" />
+                          <span className="settings-choice-text">
+                            <span className="settings-choice-title">
+                              {provider.name}
+                              <span className={`settings-tag is-${state.tone}`}>{state.label}</span>
+                            </span>
+                            <span className="settings-row-help">
+                              {provider.available ? facts || provider.detail : provider.detail || facts || "Checking installation and sign-in…"}
+                            </span>
                           </span>
-                          <span className="settings-row-help">
-                            {provider.available ? facts || provider.detail : provider.detail || facts || "Checking installation and sign-in…"}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {aiStatusQuery.data && !selectedAIProvider.available ? (
-                  <p className="settings-row-help">
-                    {form.aiProvider === "openai"
-                      ? "Install the Codex CLI, run `codex login` and choose Sign in with ChatGPT."
-                      : "Install the Claude Code CLI and sign in with your Claude subscription."}{" "}
-                    AI generation stays off until the selected provider is ready.
-                  </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {aiStatusQuery.data && !selectedAIProvider.available ? (
+                    <p className="settings-row-help">
+                      {form.aiProvider === "openai"
+                        ? "Install the Codex CLI, run `codex login` and choose Sign in with ChatGPT."
+                        : "Install the Claude Code CLI and sign in with your Claude subscription."}{" "}
+                      AI generation stays off until the selected provider is ready.
+                    </p>
                 ) : null}
                 {aiStatusError.error ? (
                   <QueryErrorState view={aiStatusError} size="inline" title="Couldn't check the AI provider." />
@@ -1106,20 +1098,12 @@ export function SettingsPage() {
                 help={selectedAIModel?.description ?? "Model passed to the selected CLI."}
                 htmlFor="settings-ai-model"
               >
-                <select
+                <Select
                   id="settings-ai-model"
-                  className="settings-select"
                   value={form.aiModel}
-                  onChange={(event) => {
-                    savePatch({ aiModel: event.target.value });
-                  }}
-                >
-                  {aiModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                    </option>
-                  ))}
-                </select>
+                  options={aiModels.map((model) => ({ value: model.id, label: model.name }))}
+                  onChange={(aiModel) => savePatch({ aiModel })}
+                />
               </SettingRow>
 
               <details className="settings-expander settings-expander--row">
@@ -1191,6 +1175,7 @@ export function SettingsPage() {
               </details>
             </div>
           </section>
+          ) : null}
 
           <section id="settings-appearance" className="settings-section" aria-labelledby="settings-appearance-title">
             <div className="settings-section-head">

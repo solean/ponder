@@ -1,9 +1,10 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { LoadingMessage } from "./LoadingMessage";
 import { ContextualLink } from "./Breadcrumbs";
 import { CardPreviewName } from "./CardPreviewName";
+import { Select } from "./Select";
 import { EventLabel } from "./EventLabel";
 import { ResultPill } from "./ResultPill";
 import { StatusMessage } from "./StatusMessage";
@@ -13,6 +14,7 @@ import { useQueryError, type QueryErrorView } from "../lib/useQueryError";
 import {
   buildDeckAnalyticsCoveragePresentation,
   coverageSampleLabel,
+  type DeckAnalyticsCoverageIssueKey,
   type DeckAnalyticsCoveragePresentation,
 } from "../lib/deckAnalyticsCoverage";
 import { formatDateTime, pct } from "../lib/format";
@@ -38,6 +40,8 @@ const MIN_SAMPLE_GAMES = 5;
  * mounting every row blocks the tab switch; the sorted head is what gets read.
  */
 const CARD_ROW_LIMIT = 50;
+/** How long the games drawer takes to open or close; its CSS transitions fit within this. */
+const DRAWER_MS = 320;
 /** A rate must clear the baseline by this margin before it is colored. */
 const BASELINE_MARGIN = 0.05;
 
@@ -49,6 +53,16 @@ type DrillDown = {
 type AnalyticsScope =
   | { kind: "deck"; deckId: number; versionId: number }
   | { kind: "drafts"; set?: string; format?: string };
+
+/** Which parts of the panel to show: everything, or only one side of the card-performance split. */
+export type AnalyticsView = "all" | "summary" | "cards";
+
+/** The coverage gaps that affect what each view shows. */
+const COVERAGE_KEYS: Record<AnalyticsView, DeckAnalyticsCoverageIssueKey[] | undefined> = {
+  all: undefined,
+  summary: ["results", "opening-hands", "play-draw", "turn-data"],
+  cards: ["results", "opening-hands", "card-data"],
+};
 
 type CardSortKey =
   | "name"
@@ -191,10 +205,17 @@ function RecordTile({
 }
 
 /**
- * Small info button for partial coverage: hovering or focusing it shows which
- * metrics rest on fewer games, and clicking pins it open for touch screens.
+ * Small info button: hovering or focusing it shows which metrics rest on fewer
+ * games, plus any help text, and clicking pins it open for touch screens.
  */
-function CoverageInfo({ presentation }: { presentation: DeckAnalyticsCoveragePresentation }) {
+function CoverageInfo({
+  presentation,
+  children,
+}: {
+  presentation: DeckAnalyticsCoveragePresentation;
+  /** Help on reading the numbers, shown under the coverage gaps. */
+  children?: ReactNode;
+}) {
   const popoverId = useId();
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -221,7 +242,7 @@ function CoverageInfo({ presentation }: { presentation: DeckAnalyticsCoveragePre
       <button
         type="button"
         className="deck-analytics-coverage-info-button"
-        aria-label={`${presentation.statusLabel}: ${presentation.issueSummary}`}
+        aria-label={[presentation.statusLabel, presentation.issueSummary].filter(Boolean).join(": ")}
         aria-expanded={open}
         aria-controls={popoverId}
         onClick={() => setPinned((value) => !value)}
@@ -235,17 +256,20 @@ function CoverageInfo({ presentation }: { presentation: DeckAnalyticsCoveragePre
       </button>
       <div id={popoverId} className="deck-analytics-coverage-popover" role="region" aria-label="Metric coverage" hidden={!open}>
         <strong>{presentation.statusLabel}</strong>
-        <ul>
-          {presentation.issues.map((issue) => (
-            <li key={issue.key}>
-              <div>
-                <strong>{issue.label}</strong>
-                <span>{issue.available} of {issue.total} games</span>
-              </div>
-              <p>{issue.impact}</p>
-            </li>
-          ))}
-        </ul>
+        {presentation.issues.length > 0 ? (
+          <ul>
+            {presentation.issues.map((issue) => (
+              <li key={issue.key}>
+                <div>
+                  <strong>{issue.label}</strong>
+                  <span>{issue.available} of {issue.total} games</span>
+                </div>
+                <p>{issue.impact}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {children}
       </div>
     </div>
   );
@@ -526,6 +550,299 @@ function DeckGameShapeSection({
   );
 }
 
+function CardPerformanceHelp({ baseline }: { baseline: number | null }) {
+  return (
+    <p>
+      Win rates are game-scoped and compared against the selection baseline of {baseline == null ? "—" : pct(baseline)}.
+      Rates under {MIN_SAMPLE_GAMES} games are dimmed. Click a value to see the games behind it.
+    </p>
+  );
+}
+
+function CardPerformanceSection({
+  cards,
+  coverage,
+  baseline,
+  showHead,
+  drilledCardId,
+  onDrill,
+}: {
+  cards: DeckCardPerformance[];
+  coverage: DeckAnalyticsCoverage;
+  baseline: number | null;
+  /** False when the panel heading already names the section and its info popover has the help. */
+  showHead: boolean;
+  /** The card whose games are listed; its row is highlighted. */
+  drilledCardId?: number;
+  onDrill: (drillDown: DrillDown) => void;
+}) {
+  const [sortKey, setSortKey] = useState<CardSortKey>("seen");
+  const [sortAscending, setSortAscending] = useState(false);
+  const [cardQuery, setCardQuery] = useState("");
+  const [showAllCards, setShowAllCards] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // The drawer shrinks the table from below, so scroll along with it to keep
+  // the clicked row in view. Afterwards the table scrolls freely again.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (drilledCardId == null || !scroller) {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      const row = scroller.querySelector("tr.is-drilled");
+      if (!row) {
+        return;
+      }
+      const viewBottom = scroller.getBoundingClientRect().top + scroller.clientTop + scroller.clientHeight;
+      const hidden = row.getBoundingClientRect().bottom - viewBottom;
+      if (hidden > 0) {
+        scroller.scrollTop += Math.ceil(hidden);
+      }
+    });
+    observer.observe(scroller);
+    const timer = window.setTimeout(() => observer.disconnect(), DRAWER_MS + 100);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [drilledCardId]);
+
+  const sortedCards = useMemo(() => {
+    const sorted = [...cards];
+    sorted.sort((a, b) => {
+      if (sortKey === "name") {
+        const byName = (a.cardName ?? "").localeCompare(b.cardName ?? "", undefined, { sensitivity: "base" });
+        return sortAscending ? byName : -byName;
+      }
+      const delta = cardSortValue(a, sortKey) - cardSortValue(b, sortKey);
+      if (delta !== 0) {
+        return sortAscending ? delta : -delta;
+      }
+      return b.gamesSeen - a.gamesSeen || a.cardId - b.cardId;
+    });
+    return sorted;
+  }, [cards, sortKey, sortAscending]);
+
+  const visibleCards = useMemo(() => {
+    const needle = cardQuery.trim().toLocaleLowerCase();
+    if (!needle) {
+      return sortedCards;
+    }
+    return sortedCards.filter((card) => (card.cardName ?? "").toLocaleLowerCase().includes(needle));
+  }, [sortedCards, cardQuery]);
+
+  const renderedCards = showAllCards ? visibleCards : visibleCards.slice(0, CARD_ROW_LIMIT);
+  const hiddenCardCount = visibleCards.length - renderedCards.length;
+
+  const toggleSort = (key: CardSortKey) => {
+    if (key === sortKey) {
+      setSortAscending((current) => !current);
+      return;
+    }
+    setSortKey(key);
+    setSortAscending(key === "name" || key === "avgPlayedTurn");
+  };
+
+  const drillCard = (card: DeckCardPerformance, facet: DeckAnalyticsCardFacet, facetLabel: string) => {
+    const name = card.cardName?.trim() || `Card ${card.cardId}`;
+    onDrill({
+      label: `${name} — ${facetLabel}`,
+      params: { card: card.cardId, facet },
+    });
+  };
+
+  const sortIndicator = (key: CardSortKey) => (sortKey === key ? (sortAscending ? " ↑" : " ↓") : "");
+  const headerSort = (key: CardSortKey): "ascending" | "descending" | "none" =>
+    sortKey === key ? (sortAscending ? "ascending" : "descending") : "none";
+
+  return (
+    <>
+      {showHead ? (
+        <div className="deck-analytics-cards-head">
+          <div className="deck-analytics-section-title">
+            <h4>Card performance</h4>
+            <CoverageSample
+              available={coverage.gamesWithCardStats}
+              total={coverage.gameCount}
+              label="Card data"
+            />
+          </div>
+          <CardPerformanceHelp baseline={baseline} />
+        </div>
+      ) : null}
+      {sortedCards.length > 0 ? (
+        <div className="match-filter-bar deck-analytics-card-filter">
+          <label className="match-filter-field match-filter-search">
+            <span>Card</span>
+            <input
+              className="settings-input"
+              type="search"
+              value={cardQuery}
+              onChange={(event) => setCardQuery(event.target.value)}
+              placeholder="Search cards…"
+              spellCheck={false}
+            />
+          </label>
+          {cardQuery.trim() ? (
+            <span className="deck-analytics-sample">
+              {visibleCards.length} of {sortedCards.length} cards
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {sortedCards.length === 0 ? (
+        <StatusMessage>
+          No per-card data yet. It is derived from match replays during maintenance, shortly after launch.
+        </StatusMessage>
+      ) : visibleCards.length === 0 ? (
+        <div className="table-wrap match-table-empty">
+          <span className="match-filter-empty">No cards match “{cardQuery.trim()}”.</span>
+        </div>
+      ) : (
+        <div ref={scrollRef} className="table-wrap deck-analytics-card-scroll">
+          <table className="data-table deck-analytics-card-table">
+            <thead>
+              <tr>
+                <th aria-sort={headerSort("name")}>
+                  <button type="button" onClick={() => toggleSort("name")}>Card{sortIndicator("name")}</button>
+                </th>
+                <th aria-sort={headerSort("seen")} title="Games where the card was kept, drawn, or played">
+                  <button type="button" onClick={() => toggleSort("seen")}>Games{sortIndicator("seen")}</button>
+                </th>
+                <th aria-sort={headerSort("inHand")} title="Win rate in games where the card was in hand (kept or drawn)">
+                  <button type="button" onClick={() => toggleSort("inHand")}>In hand{sortIndicator("inHand")}</button>
+                </th>
+                <th aria-sort={headerSort("opening")} title="Win rate when in the kept opening hand">
+                  <button type="button" onClick={() => toggleSort("opening")}>Opening{sortIndicator("opening")}</button>
+                </th>
+                <th aria-sort={headerSort("drawn")} title="Win rate when drawn after the opening hand">
+                  <button type="button" onClick={() => toggleSort("drawn")}>Drawn{sortIndicator("drawn")}</button>
+                </th>
+                <th aria-sort={headerSort("played")} title="Win rate when cast or played">
+                  <button type="button" onClick={() => toggleSort("played")}>Played{sortIndicator("played")}</button>
+                </th>
+                <th aria-sort={headerSort("notPlayed")} title="Win rate when in hand but never played">
+                  <button type="button" onClick={() => toggleSort("notPlayed")}>Unplayed{sortIndicator("notPlayed")}</button>
+                </th>
+                <th aria-sort={headerSort("stranded")} title="Games that ended with the card still in hand">
+                  <button type="button" onClick={() => toggleSort("stranded")}>Stranded{sortIndicator("stranded")}</button>
+                </th>
+                <th aria-sort={headerSort("mulled")} title="Copies shuffled back by mulligans">
+                  <button type="button" onClick={() => toggleSort("mulled")}>Mulled{sortIndicator("mulled")}</button>
+                </th>
+                <th aria-sort={headerSort("avgPlayedTurn")} title="Average turn the first copy was played">
+                  <button type="button" onClick={() => toggleSort("avgPlayedTurn")}>Avg turn{sortIndicator("avgPlayedTurn")}</button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {renderedCards.map((card) => (
+                <tr key={card.cardId} className={card.cardId === drilledCardId ? "is-drilled" : undefined}>
+                  <td className="deck-analytics-card-name">
+                    <CardPreviewName cardId={card.cardId} cardName={card.cardName} />
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="deck-analytics-stat is-drillable is-neutral"
+                      onClick={() => drillCard(card, "any", "all games")}
+                      title="Show every game where this card was kept, drawn, or played"
+                    >
+                      <strong>{card.gamesSeen}</strong>
+                      {card.unknownResultGames > 0 ? <span>{card.unknownResultGames} unk.</span> : null}
+                    </button>
+                  </td>
+                  <td>
+                    <StatCell record={card.inHand} baseline={baseline} />
+                  </td>
+                  <td>
+                    <StatCell
+                      record={card.openingHand}
+                      baseline={baseline}
+                      onDrill={() => drillCard(card, "opening", "kept in opening hand")}
+                      drillLabel="kept in opening hand"
+                    />
+                  </td>
+                  <td>
+                    <StatCell
+                      record={card.drawn}
+                      baseline={baseline}
+                      onDrill={() => drillCard(card, "drawn", "drawn during play")}
+                      drillLabel="drawn during play"
+                    />
+                  </td>
+                  <td>
+                    <StatCell
+                      record={card.played}
+                      baseline={baseline}
+                      onDrill={() => drillCard(card, "played", "cast or played")}
+                      drillLabel="cast or played"
+                    />
+                  </td>
+                  <td>
+                    <StatCell
+                      record={card.notPlayed}
+                      baseline={baseline}
+                      onDrill={() => drillCard(card, "notplayed", "in hand but never played")}
+                      drillLabel="in hand but never played"
+                    />
+                  </td>
+                  <td>
+                    {card.endedInHandGames > 0 ? (
+                      <button
+                        type="button"
+                        className="deck-analytics-stat is-drillable is-neutral"
+                        onClick={() => drillCard(card, "stranded", "stranded at game end")}
+                        title="Show games that ended with this card in hand"
+                      >
+                        <strong>{card.endedInHandGames}</strong>
+                      </button>
+                    ) : (
+                      <span className="deck-analytics-stat is-empty">
+                        <strong>—</strong>
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    {card.mulliganCopies > 0 ? (
+                      <button
+                        type="button"
+                        className="deck-analytics-stat is-drillable is-neutral"
+                        onClick={() => drillCard(card, "mulled", "shuffled back by a mulligan")}
+                        title="Show games where a copy was shuffled back by a mulligan"
+                      >
+                        <strong>{card.mulliganCopies}</strong>
+                      </button>
+                    ) : (
+                      <span className="deck-analytics-stat is-empty">
+                        <strong>—</strong>
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <span className="deck-analytics-stat is-neutral">
+                      <strong>{card.avgFirstPlayedTurn != null ? card.avgFirstPlayedTurn.toFixed(1) : "—"}</strong>
+                      {card.avgFirstSeenTurn != null ? <span>seen t{card.avgFirstSeenTurn.toFixed(1)}</span> : null}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {hiddenCardCount > 0 ? (
+            <div className="deck-analytics-card-more">
+              <button type="button" className="text-link" onClick={() => setShowAllCards(true)}>
+                Show all {visibleCards.length} cards
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}
+
 function DrillDownSection({
   scope,
   drillDown,
@@ -598,7 +915,7 @@ function DrillDownSection({
                       : "—"}
                   </td>
                   {drillDown.params.card ? (
-                    <td>
+                    <td className="deck-analytics-drilldown-copies">
                       {[
                         row.openingKeptCopies ? `${row.openingKeptCopies} kept` : "",
                         row.drawnCopies ? `${row.drawnCopies} drawn` : "",
@@ -625,6 +942,55 @@ function DrillDownSection({
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Holds the games list below a panel that fills the window. It stays mounted so
+ * opening and closing animate, and keeps the last list until it has closed.
+ */
+function DrillDownDrawer({
+  scope,
+  drillDown,
+  onClose,
+}: {
+  scope: AnalyticsScope;
+  drillDown: DrillDown | null;
+  onClose: () => void;
+}) {
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(drillDown);
+  if (drillDown && drillDown !== shown) {
+    setShown(drillDown);
+  }
+
+  useEffect(() => {
+    if (drillDown) {
+      return;
+    }
+    const timer = window.setTimeout(() => setShown(null), DRAWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [drillDown]);
+
+  // Hold the list at its open height while closing, so it slides out of view in
+  // one piece instead of being squashed row by row.
+  useLayoutEffect(() => {
+    const list = drawerRef.current?.firstElementChild;
+    if (drillDown || !(list instanceof HTMLElement)) {
+      return;
+    }
+    list.style.height = `${list.getBoundingClientRect().height}px`;
+    list.style.flex = "none";
+    return () => {
+      list.style.height = "";
+      list.style.flex = "";
+    };
+  }, [drillDown]);
+
+  return (
+    <div ref={drawerRef} className={`deck-analytics-drawer${drillDown ? " is-open" : ""}`}>
+      {shown ? <DrillDownSection scope={scope} drillDown={shown} onClose={onClose} /> : null}
     </div>
   );
 }
@@ -658,6 +1024,7 @@ export function PerformanceAnalyticsPanel({
   versions = [],
   onVersionChange,
   headerControls,
+  view = "all",
 }: {
   scope: AnalyticsScope;
   data?: DeckAnalytics;
@@ -667,64 +1034,19 @@ export function PerformanceAnalyticsPanel({
   onVersionChange?: (versionId: number) => void;
   /** Filters shown at the right of the panel heading, such as a set picker. */
   headerControls?: ReactNode;
+  view?: AnalyticsView;
 }) {
   const versionId = scope.kind === "deck" ? scope.versionId : 0;
-  const [sortKey, setSortKey] = useState<CardSortKey>("seen");
-  const [sortAscending, setSortAscending] = useState(false);
   const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
-  const [cardQuery, setCardQuery] = useState("");
-  const [showAllCards, setShowAllCards] = useState(false);
   const baseline = data ? winRate(data.gameRecord) : null;
-
-  const sortedCards = useMemo(() => {
-    const cards = [...(data?.cards ?? [])];
-    cards.sort((a, b) => {
-      if (sortKey === "name") {
-        const byName = (a.cardName ?? "").localeCompare(b.cardName ?? "", undefined, { sensitivity: "base" });
-        return sortAscending ? byName : -byName;
-      }
-      const delta = cardSortValue(a, sortKey) - cardSortValue(b, sortKey);
-      if (delta !== 0) {
-        return sortAscending ? delta : -delta;
-      }
-      return b.gamesSeen - a.gamesSeen || a.cardId - b.cardId;
-    });
-    return cards;
-  }, [data?.cards, sortKey, sortAscending]);
-
-  const visibleCards = useMemo(() => {
-    const needle = cardQuery.trim().toLocaleLowerCase();
-    if (!needle) {
-      return sortedCards;
-    }
-    return sortedCards.filter((card) => (card.cardName ?? "").toLocaleLowerCase().includes(needle));
-  }, [sortedCards, cardQuery]);
-
-  const renderedCards = showAllCards ? visibleCards : visibleCards.slice(0, CARD_ROW_LIMIT);
-  const hiddenCardCount = visibleCards.length - renderedCards.length;
-
-  const toggleSort = (key: CardSortKey) => {
-    if (key === sortKey) {
-      setSortAscending((current) => !current);
-      return;
-    }
-    setSortKey(key);
-    setSortAscending(key === "name" || key === "avgPlayedTurn");
-  };
-
-  const drillCard = (card: DeckCardPerformance, facet: DeckAnalyticsCardFacet, facetLabel: string) => {
-    const name = card.cardName?.trim() || `Card ${card.cardId}`;
-    setDrillDown({
-      label: `${name} — ${facetLabel}`,
-      params: { card: card.cardId, facet },
-    });
-  };
+  const title = view === "cards" ? "Card Performance" : "Performance Analytics";
+  const panelClass = `panel deck-analytics-panel${view === "cards" ? " is-fill" : ""}`;
 
   if (errorView.error || isLoading) {
     return (
-      <section className="panel deck-analytics-panel">
+      <section className={panelClass}>
         <div className="panel-head deck-analytics-head">
-          <h3>Performance Analytics</h3>
+          <h3>{title}</h3>
           {headerControls ? <div className="deck-analytics-controls">{headerControls}</div> : null}
         </div>
         {errorView.error ? (
@@ -740,19 +1062,15 @@ export function PerformanceAnalyticsPanel({
   }
 
   const coverage = data.coverage;
-  const coveragePresentation = buildDeckAnalyticsCoveragePresentation(coverage, versionId);
+  const coveragePresentation = buildDeckAnalyticsCoveragePresentation(coverage, versionId, COVERAGE_KEYS[view]);
   const resultSample = coverageSampleLabel(coverage.gamesWithResult, coverage.gameCount);
   const playDrawSample = coverageSampleLabel(coverage.gamesWithPlayDraw, coverage.gameCount);
 
-  const sortIndicator = (key: CardSortKey) => (sortKey === key ? (sortAscending ? " ↑" : " ↓") : "");
-  const headerSort = (key: CardSortKey): "ascending" | "descending" | "none" =>
-    sortKey === key ? (sortAscending ? "ascending" : "descending") : "none";
-
   return (
-    <section className="panel deck-analytics-panel">
+    <section className={panelClass}>
       <div className="panel-head deck-analytics-head">
         <div>
-          <h3>Performance Analytics</h3>
+          <h3>{title}</h3>
           <p>
             {coverage.gameCount > 0
               ? `${coverage.gameCount.toLocaleString()} ${coverage.gameCount === 1 ? "game" : "games"} · ${coverage.matches.toLocaleString()} ${coverage.matches === 1 ? "match" : "matches"}`
@@ -766,21 +1084,22 @@ export function PerformanceAnalyticsPanel({
               {versions.length > 1 ? (
                 <label className="deck-analytics-version-select">
                   <span>Version</span>
-                  <select
-                    value={versionId}
-                    onChange={(event) => {
-                      onVersionChange?.(Number(event.target.value));
+                  <Select
+                    size="sm"
+                    value={String(versionId)}
+                    options={[
+                      { value: "0", label: "All versions" },
+                      ...versions.map((version, index) => ({
+                        value: String(version.id),
+                        label: `Version ${version.versionNumber}${index === 0 ? " (current)" : ""}`,
+                        dividerBefore: index === 0,
+                      })),
+                    ]}
+                    onChange={(value) => {
+                      onVersionChange?.(Number(value));
                       setDrillDown(null);
                     }}
-                  >
-                    <option value={0}>All versions</option>
-                    {versions.map((version, index) => (
-                      <option key={version.id} value={version.id}>
-                        Version {version.versionNumber}
-                        {index === 0 ? " (current)" : ""}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
               ) : null}
               {coveragePresentation.versionNote ? (
@@ -796,7 +1115,11 @@ export function PerformanceAnalyticsPanel({
               {coveragePresentation.statusLabel}
             </span>
           ) : null}
-          {coveragePresentation.state === "partial" ? <CoverageInfo presentation={coveragePresentation} /> : null}
+          {coveragePresentation.state === "partial" || (view === "cards" && coveragePresentation.state === "complete") ? (
+            <CoverageInfo presentation={coveragePresentation}>
+              {view === "cards" ? <CardPerformanceHelp baseline={baseline} /> : null}
+            </CoverageInfo>
+          ) : null}
         </div>
       </div>
 
@@ -807,282 +1130,110 @@ export function PerformanceAnalyticsPanel({
         </StatusMessage>
       ) : (
         <>
-          {resultSample || playDrawSample ? (
-            <div className="deck-analytics-sample-list deck-analytics-record-samples" aria-label="Record sample sizes">
-              {resultSample ? <span className="deck-analytics-sample">Results: {resultSample}</span> : null}
-              {playDrawSample ? <span className="deck-analytics-sample">Play/draw splits: {playDrawSample}</span> : null}
-            </div>
-          ) : null}
-          <dl className="deck-analytics-tiles" aria-label="Game and match record summary">
-            <RecordTile
-              label="Games"
-              record={data.gameRecord}
-              detail={data.unknownResultGames > 0 ? `${data.unknownResultGames} unknown excluded` : undefined}
-              onDrill={() => setDrillDown({ label: "All games", params: {} })}
-            />
-            <RecordTile label="Matches" record={data.matchRecord} />
-            <RecordTile
-              label="Game 1"
-              record={data.gameOne}
-              onDrill={() => setDrillDown({ label: "Game one", params: { game: "one" } })}
-            />
-            <RecordTile
-              label="Post-board"
-              record={data.postBoard}
-              onDrill={() => setDrillDown({ label: "Post-board games", params: { game: "post" } })}
-            />
-            <RecordTile
-              label="On the play"
-              record={data.onPlay}
-              onDrill={() => setDrillDown({ label: "Games on the play", params: { playDraw: "play" } })}
-            />
-            <RecordTile
-              label="On the draw"
-              record={data.onDraw}
-              onDrill={() => setDrillDown({ label: "Games on the draw", params: { playDraw: "draw" } })}
-            />
-            <div className="deck-analytics-tile">
-              <dt>Mulligan %</dt>
-              <dd>
-                <strong>{data.mulliganRate != null ? pct(data.mulliganRate) : "—"}</strong>
-                <span>of games</span>
-              </dd>
-            </div>
-          </dl>
-
-          <div className="deck-analytics-buckets">
-            <BucketTable
-              title="Mulligans"
-              buckets={[...data.mulliganCounts].sort((a, b) => a.key - b.key)}
-              formatKey={(key) => (key === 0 ? "None" : `${key}`)}
-              baseline={baseline}
-              emptyMessage="No mulligan data captured yet."
-              totalGames={coverage.gameCount}
-              onDrill={(bucket) =>
-                setDrillDown({
-                  label: bucket.key === 0 ? "No-mulligan games" : `Games with ${bucket.key} mulligan${bucket.key === 1 ? "" : "s"}`,
-                  params: { mulligans: bucket.key },
-                })
-              }
-            />
-            <BucketTable
-              title="Lands in kept hand"
-              buckets={data.landCounts}
-              formatKey={(key) => `${key} lands`}
-              baseline={baseline}
-              emptyMessage="No kept hands with resolved card types yet."
-              totalGames={coverage.gameCount}
-              footnote={
-                data.landCountUnknownHands > 0
-                  ? `${data.landCountUnknownHands} hand${data.landCountUnknownHands === 1 ? "" : "s"} excluded: card types not resolved yet.`
-                  : undefined
-              }
-            />
-          </div>
-
-          <DeckGameShapeSection
-            shape={data.shape}
-            coverage={coverage}
-            baseline={baseline}
-            onDrill={setDrillDown}
-          />
-
-          <div className="deck-analytics-cards-head">
-            <div className="deck-analytics-section-title">
-              <h4>Card performance</h4>
-              <CoverageSample
-                available={coverage.gamesWithCardStats}
-                total={coverage.gameCount}
-                label="Card data"
-              />
-            </div>
-            <p>
-              Win rates are game-scoped and compared against the selection baseline of{" "}
-              {baseline == null ? "—" : pct(baseline)}. Rates under {MIN_SAMPLE_GAMES} games are dimmed. Click a value to
-              see the games behind it.
-            </p>
-          </div>
-          {sortedCards.length > 0 ? (
-            <div className="match-filter-bar deck-analytics-card-filter">
-              <label className="match-filter-field match-filter-search">
-                <span>Card</span>
-                <input
-                  className="settings-input"
-                  type="search"
-                  value={cardQuery}
-                  onChange={(event) => setCardQuery(event.target.value)}
-                  placeholder="Search cards…"
-                  spellCheck={false}
-                />
-              </label>
-              {cardQuery.trim() ? (
-                <span className="deck-analytics-sample">
-                  {visibleCards.length} of {sortedCards.length} cards
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-          {sortedCards.length === 0 ? (
-            <StatusMessage>
-              No per-card data yet. It is derived from match replays during maintenance, shortly after launch.
-            </StatusMessage>
-          ) : visibleCards.length === 0 ? (
-            <div className="table-wrap match-table-empty">
-              <span className="match-filter-empty">No cards match “{cardQuery.trim()}”.</span>
-            </div>
-          ) : (
-            <div className="table-wrap deck-analytics-card-scroll">
-              <table className="data-table deck-analytics-card-table">
-                <thead>
-                  <tr>
-                    <th aria-sort={headerSort("name")}>
-                      <button type="button" onClick={() => toggleSort("name")}>Card{sortIndicator("name")}</button>
-                    </th>
-                    <th aria-sort={headerSort("seen")} title="Games where the card was kept, drawn, or played">
-                      <button type="button" onClick={() => toggleSort("seen")}>Games{sortIndicator("seen")}</button>
-                    </th>
-                    <th aria-sort={headerSort("inHand")} title="Win rate in games where the card was in hand (kept or drawn)">
-                      <button type="button" onClick={() => toggleSort("inHand")}>In hand{sortIndicator("inHand")}</button>
-                    </th>
-                    <th aria-sort={headerSort("opening")} title="Win rate when in the kept opening hand">
-                      <button type="button" onClick={() => toggleSort("opening")}>Opening{sortIndicator("opening")}</button>
-                    </th>
-                    <th aria-sort={headerSort("drawn")} title="Win rate when drawn after the opening hand">
-                      <button type="button" onClick={() => toggleSort("drawn")}>Drawn{sortIndicator("drawn")}</button>
-                    </th>
-                    <th aria-sort={headerSort("played")} title="Win rate when cast or played">
-                      <button type="button" onClick={() => toggleSort("played")}>Played{sortIndicator("played")}</button>
-                    </th>
-                    <th aria-sort={headerSort("notPlayed")} title="Win rate when in hand but never played">
-                      <button type="button" onClick={() => toggleSort("notPlayed")}>Unplayed{sortIndicator("notPlayed")}</button>
-                    </th>
-                    <th aria-sort={headerSort("stranded")} title="Games that ended with the card still in hand">
-                      <button type="button" onClick={() => toggleSort("stranded")}>Stranded{sortIndicator("stranded")}</button>
-                    </th>
-                    <th aria-sort={headerSort("mulled")} title="Copies shuffled back by mulligans">
-                      <button type="button" onClick={() => toggleSort("mulled")}>Mulled{sortIndicator("mulled")}</button>
-                    </th>
-                    <th aria-sort={headerSort("avgPlayedTurn")} title="Average turn the first copy was played">
-                      <button type="button" onClick={() => toggleSort("avgPlayedTurn")}>Avg turn{sortIndicator("avgPlayedTurn")}</button>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {renderedCards.map((card) => (
-                    <tr key={card.cardId}>
-                      <td className="deck-analytics-card-name">
-                        <CardPreviewName cardId={card.cardId} cardName={card.cardName} />
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="deck-analytics-stat is-drillable is-neutral"
-                          onClick={() => drillCard(card, "any", "all games")}
-                          title="Show every game where this card was kept, drawn, or played"
-                        >
-                          <strong>{card.gamesSeen}</strong>
-                          {card.unknownResultGames > 0 ? <span>{card.unknownResultGames} unk.</span> : null}
-                        </button>
-                      </td>
-                      <td>
-                        <StatCell record={card.inHand} baseline={baseline} />
-                      </td>
-                      <td>
-                        <StatCell
-                          record={card.openingHand}
-                          baseline={baseline}
-                          onDrill={() => drillCard(card, "opening", "kept in opening hand")}
-                          drillLabel="kept in opening hand"
-                        />
-                      </td>
-                      <td>
-                        <StatCell
-                          record={card.drawn}
-                          baseline={baseline}
-                          onDrill={() => drillCard(card, "drawn", "drawn during play")}
-                          drillLabel="drawn during play"
-                        />
-                      </td>
-                      <td>
-                        <StatCell
-                          record={card.played}
-                          baseline={baseline}
-                          onDrill={() => drillCard(card, "played", "cast or played")}
-                          drillLabel="cast or played"
-                        />
-                      </td>
-                      <td>
-                        <StatCell
-                          record={card.notPlayed}
-                          baseline={baseline}
-                          onDrill={() => drillCard(card, "notplayed", "in hand but never played")}
-                          drillLabel="in hand but never played"
-                        />
-                      </td>
-                      <td>
-                        {card.endedInHandGames > 0 ? (
-                          <button
-                            type="button"
-                            className="deck-analytics-stat is-drillable is-neutral"
-                            onClick={() => drillCard(card, "stranded", "stranded at game end")}
-                            title="Show games that ended with this card in hand"
-                          >
-                            <strong>{card.endedInHandGames}</strong>
-                          </button>
-                        ) : (
-                          <span className="deck-analytics-stat is-empty">
-                            <strong>—</strong>
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        {card.mulliganCopies > 0 ? (
-                          <button
-                            type="button"
-                            className="deck-analytics-stat is-drillable is-neutral"
-                            onClick={() => drillCard(card, "mulled", "shuffled back by a mulligan")}
-                            title="Show games where a copy was shuffled back by a mulligan"
-                          >
-                            <strong>{card.mulliganCopies}</strong>
-                          </button>
-                        ) : (
-                          <span className="deck-analytics-stat is-empty">
-                            <strong>—</strong>
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="deck-analytics-stat is-neutral">
-                          <strong>{card.avgFirstPlayedTurn != null ? card.avgFirstPlayedTurn.toFixed(1) : "—"}</strong>
-                          {card.avgFirstSeenTurn != null ? <span>seen t{card.avgFirstSeenTurn.toFixed(1)}</span> : null}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {hiddenCardCount > 0 ? (
-                <div className="deck-analytics-card-more">
-                  <button type="button" className="text-link" onClick={() => setShowAllCards(true)}>
-                    Show all {visibleCards.length} cards
-                  </button>
+          {view !== "cards" ? (
+            <>
+              {resultSample || playDrawSample ? (
+                <div className="deck-analytics-sample-list deck-analytics-record-samples" aria-label="Record sample sizes">
+                  {resultSample ? <span className="deck-analytics-sample">Results: {resultSample}</span> : null}
+                  {playDrawSample ? <span className="deck-analytics-sample">Play/draw splits: {playDrawSample}</span> : null}
                 </div>
               ) : null}
-            </div>
-          )}
+              <dl className="deck-analytics-tiles" aria-label="Game and match record summary">
+                <RecordTile
+                  label="Games"
+                  record={data.gameRecord}
+                  detail={data.unknownResultGames > 0 ? `${data.unknownResultGames} unknown excluded` : undefined}
+                  onDrill={() => setDrillDown({ label: "All games", params: {} })}
+                />
+                <RecordTile label="Matches" record={data.matchRecord} />
+                <RecordTile
+                  label="Game 1"
+                  record={data.gameOne}
+                  onDrill={() => setDrillDown({ label: "Game one", params: { game: "one" } })}
+                />
+                <RecordTile
+                  label="Post-board"
+                  record={data.postBoard}
+                  onDrill={() => setDrillDown({ label: "Post-board games", params: { game: "post" } })}
+                />
+                <RecordTile
+                  label="On the play"
+                  record={data.onPlay}
+                  onDrill={() => setDrillDown({ label: "Games on the play", params: { playDraw: "play" } })}
+                />
+                <RecordTile
+                  label="On the draw"
+                  record={data.onDraw}
+                  onDrill={() => setDrillDown({ label: "Games on the draw", params: { playDraw: "draw" } })}
+                />
+                <div className="deck-analytics-tile">
+                  <dt>Mulligan %</dt>
+                  <dd>
+                    <strong>{data.mulliganRate != null ? pct(data.mulliganRate) : "—"}</strong>
+                    <span>of games</span>
+                  </dd>
+                </div>
+              </dl>
 
-          {drillDown ? (
+              <div className="deck-analytics-buckets">
+                <BucketTable
+                  title="Mulligans"
+                  buckets={[...data.mulliganCounts].sort((a, b) => a.key - b.key)}
+                  formatKey={(key) => (key === 0 ? "None" : `${key}`)}
+                  baseline={baseline}
+                  emptyMessage="No mulligan data captured yet."
+                  totalGames={coverage.gameCount}
+                  onDrill={(bucket) =>
+                    setDrillDown({
+                      label: bucket.key === 0 ? "No-mulligan games" : `Games with ${bucket.key} mulligan${bucket.key === 1 ? "" : "s"}`,
+                      params: { mulligans: bucket.key },
+                    })
+                  }
+                />
+                <BucketTable
+                  title="Lands in kept hand"
+                  buckets={data.landCounts}
+                  formatKey={(key) => `${key} lands`}
+                  baseline={baseline}
+                  emptyMessage="No kept hands with resolved card types yet."
+                  totalGames={coverage.gameCount}
+                  footnote={
+                    data.landCountUnknownHands > 0
+                      ? `${data.landCountUnknownHands} hand${data.landCountUnknownHands === 1 ? "" : "s"} excluded: card types not resolved yet.`
+                      : undefined
+                  }
+                />
+              </div>
+
+              <DeckGameShapeSection
+                shape={data.shape}
+                coverage={coverage}
+                baseline={baseline}
+                onDrill={setDrillDown}
+              />
+            </>
+          ) : null}
+
+          {view !== "summary" ? (
+            <CardPerformanceSection
+              cards={data.cards}
+              coverage={coverage}
+              baseline={baseline}
+              showHead={view === "all"}
+              drilledCardId={drillDown?.params.card}
+              onDrill={setDrillDown}
+            />
+          ) : null}
+
+          {view === "cards" ? (
+            <DrillDownDrawer scope={scope} drillDown={drillDown} onClose={() => setDrillDown(null)} />
+          ) : drillDown ? (
             <DrillDownSection
               scope={scope}
               drillDown={drillDown}
               onClose={() => setDrillDown(null)}
             />
           ) : null}
-
-          <p className="analytics-method-note">
-            Results come from local GRE game state; hand and card facts are inferred from replay snapshots and labeled
-            derived. Correlation here is a prompt to review replays, not proof a card caused the result.
-          </p>
         </>
       )}
     </section>

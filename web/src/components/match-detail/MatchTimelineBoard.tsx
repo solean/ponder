@@ -1,4 +1,5 @@
 import { replayPositionKey, saveReplayKind } from "../../lib/replay/position";
+import { replayTurnStartIndex } from "../../lib/replay/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateTime } from "../../lib/format";
 import {
@@ -27,7 +28,12 @@ export function MatchTimelineBoard({
   matchId,
   plays,
   previewByCardID,
+  startTurn,
+  onStartTurnUsed,
 }: {
+  /** Arena turn to open on instead of the saved step. Read once, on mount. */
+  startTurn?: number;
+  onStartTurnUsed?: () => void;
   gameNumber: number;
   matchId?: number;
   plays: MatchCardPlay[];
@@ -45,7 +51,8 @@ export function MatchTimelineBoard({
     setIsPlaying,
     speed,
     setSpeed,
-  } = useReplayPlayer(plays.length, plays.length > 0 ? plays.length - 1 : 0, undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "observed"), ids: plays.map(row => row.id) });
+  } = useReplayPlayer(plays.length, plays.length > 0 ? plays.length - 1 : 0, undefined, matchId === undefined ? undefined : { key: replayPositionKey(matchId, gameNumber, "observed"), ids: plays.map(row => row.id), startIndex: replayTurnStartIndex(plays, startTurn) });
+  useEffect(() => { if (startTurn !== undefined) onStartTurnUsed?.(); }, [startTurn, onStartTurnUsed]);
   const [zoneDialogState, setZoneDialogState] =
     useState<MatchReplayZoneDialogState | null>(null);
   const openZone = useCallback((state: MatchReplayZoneDialogState) => {

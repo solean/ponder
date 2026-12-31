@@ -11,7 +11,7 @@ bool ponderSetAppIcon(const void *bytes, int length);
 import "C"
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"unsafe"
 
@@ -22,26 +22,17 @@ const appIconSupported = true
 
 // These are padded Icon Composer renders, matching the system Dock margins.
 //
-//go:embed build/appicon-macos.png
-var whiteAppIcon []byte
-
-//go:embed build/appicon-blue-macos.png
-var blueAppIcon []byte
-
-//go:embed build/appicon-charcoal-macos.png
-var charcoalAppIcon []byte
+//go:embed build/appicon-macos.png build/appicon-*-macos.png
+var appIcons embed.FS
 
 func setAppIcon(appearance string) error {
-	var data []byte
-	switch appearance {
-	case "white":
-		data = whiteAppIcon
-	case "blue":
-		data = blueAppIcon
-	case "charcoal":
-		data = charcoalAppIcon
-	default:
-		return fmt.Errorf("unknown app icon: %s", appearance)
+	name := "build/appicon-" + appearance + "-macos.png"
+	if appearance == "white" {
+		name = "build/appicon-macos.png"
+	}
+	data, err := appIcons.ReadFile(name)
+	if err != nil {
+		return fmt.Errorf("load app icon: %w", err)
 	}
 	var applied bool
 	application.InvokeSync(func() {

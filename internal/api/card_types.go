@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/solean/ponder/internal/version"
 )
+
+// deckTypeLookupLimit bounds how long a match page waits for the types of deck
+// cards that were never drawn. If it runs out, a later visit fills them in.
+const deckTypeLookupLimit = 500 * time.Millisecond
 
 // isLandTypeLine reports whether a Scryfall type line denotes a land. Type lines
 // look like "Basic Land — Island" or "Artifact Land"; a substring check is
@@ -49,7 +53,7 @@ func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[
 
 	resolved, err := s.store.LookupCardTypeLines(ctx, cardIDs)
 	if err != nil {
-		log.Printf("card type lookup failed: %v", err)
+		logRequestError("card type lookup failed: %v", err)
 		resolved = map[int64]string{}
 	}
 
@@ -58,7 +62,7 @@ func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[
 	if len(unresolved) > 0 {
 		local, localErr := s.fetchCardTypeLinesFromMTGARaw(ctx, unresolved)
 		if localErr != nil {
-			log.Printf("local MTGA card type lookup failed: %v", localErr)
+			logRequestError("local MTGA card type lookup failed: %v", localErr)
 		}
 		for id, typeLine := range local {
 			resolved[id] = typeLine
@@ -89,7 +93,7 @@ func (s *Server) resolveCardTypeLines(ctx context.Context, cardIDs []int64) map[
 
 	if len(newlyResolved) > 0 {
 		if err := s.store.UpsertCardTypeLines(ctx, newlyResolved); err != nil {
-			log.Printf("card type cache upsert failed: %v", err)
+			logRequestError("card type cache upsert failed: %v", err)
 		}
 	}
 

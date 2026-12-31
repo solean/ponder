@@ -33,6 +33,13 @@ export interface ParsedEvent {
  */
 function classify(normalized: string): string | null {
   if (!normalized) return null;
+  // Arena uses both CubeDraft_Power and CubeDraft_Powered.
+  if (normalized.startsWith("cubedraftpower")) {
+    if (normalized.includes("picktwo")) return "Pick Two Powered Cube Draft";
+    if (normalized.includes("traditional")) return "Traditional Powered Cube Draft";
+    return "Powered Cube Draft";
+  }
+  if (normalized.startsWith("cubedraft")) return "Cube Draft";
   if (normalized.includes("picktwo")) return "Pick Two Draft";
   if (normalized.includes("traddraft") || normalized.includes("traditionaldraft")) return "Traditional Draft";
   if (normalized.includes("quickdraft")) return "Quick Draft";
@@ -119,4 +126,10 @@ export function collectSetCodes(eventNames: Array<string | null | undefined>): s
     if (code) codes.add(code);
   }
   return [...codes];
+}
+
+/** Mirrors the limited matchup pools returned by the API. Cube has no set code. */
+export function limitedMatchupKey(eventName?: string | null): string {
+  const { setCode, category } = parseEventName(eventName);
+  return setCode ?? (category.endsWith("Cube Draft") ? category : "");
 }

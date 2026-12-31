@@ -143,7 +143,7 @@ func TestDeriveOpponentCardCopiesUsesSimultaneousMaximum(t *testing.T) {
 		}},
 	}
 
-	copies := deriveOpponentCardCopies(frames)
+	copies := deriveOpponentCardCopies(frames, nil)
 	if copies[shiko] != 1 {
 		t.Fatalf("shiko copies = %d, want 1 (only one battlefield instance at a time)", copies[shiko])
 	}
@@ -199,7 +199,7 @@ func TestDeriveOpponentCardCopiesChainsInstanceLineages(t *testing.T) {
 		}},
 	}
 
-	copies := deriveOpponentCardCopies(frames)
+	copies := deriveOpponentCardCopies(frames, nil)
 	want := map[int64]int64{counter: 2, creature: 1, land: 2}
 	if !reflect.DeepEqual(copies, want) {
 		t.Fatalf("copies = %v, want %v", copies, want)
@@ -323,7 +323,7 @@ func TestRefreshMatchAnalyticsStoresTurnStatsAndMinLife(t *testing.T) {
 		t.Fatalf("min opponent life = %#v, want 13", game.MinOpponentLife)
 	}
 	if game.LandAnalytics == nil || len(game.LandAnalytics.Turns) == 0 {
-		t.Fatal("expected read-time land analytics on game detail")
+		t.Fatal("expected saved land analytics on game detail")
 	}
 	if len(game.TurnStats) != 4 {
 		t.Fatalf("turn stats = %d rows, want 4", len(game.TurnStats))

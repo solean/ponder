@@ -13,20 +13,22 @@ while you play. Nothing is uploaded and you don't need an account.
   streaks, an activity calendar, and your most-played decks. **Season
   details** breaks down win rates by tier and season.
 - **Matches**: full match history with game-by-game results, the opponent's
-  revealed cards, a turn-by-turn timeline, and a **visual replay** of every
-  game you play while Ponder is tracking.
+  revealed cards, and a turn-by-turn **visual replay** of every game you play
+  while Ponder is tracking. Tag or bookmark matches and filter by date.
 - **Decks**: per-deck records, play/draw splits, mulligan and opening-hand
   stats, card performance, matchups by opponent colors and archetype, deck
   version history, and one-click export back to Arena.
 - **Drafts**: every pick, the full pack contents, and a pack-by-pack replay,
   annotated with **17Lands** card ratings (GIH WR, ATA, and more). You also
   get draft performance and set matchups across all your Limited play.
-- **Economy**: gold, gems, wildcards, vault progress, boosters, and where
-  each change came from.
+- **Cards**: a page for each card with your record, the decks you've played it
+  in, and its printings with Scryfall prices.
+- **Economy**: gold, gems, wildcards, and vault progress, a balance history
+  chart, and entry costs against prizes for each event you play.
 - **In-game overlay**: shows your remaining deck and the opponent's revealed
-  cards at the top edges of Arena's window, with card previews on hover.
-- **AI deck primers and game reviews** (optional): generated through the
-  Claude Code or Codex CLI using your existing subscription.
+  cards during a match, and 17Lands ratings for the current pack during a
+  draft, with card previews on hover.
+- **Search**: press **⌘K** to jump to any page, card, deck, draft, or match.
 - **Menu bar status**: start or stop tracking and see the current match at a
   glance, even with the window closed.
 
@@ -35,17 +37,23 @@ while you play. Nothing is uploaded and you don't need an account.
 **Requirements:** macOS 15 Sequoia or later, on Apple Silicon, with
 MTG Arena installed.
 
+There's no public release yet. Until the first one is published, you can
+[build Ponder from source](#building-the-app). Once it's out:
+
 1. Download the latest `Ponder.dmg` from
    [GitHub Releases](https://github.com/solean/ponder/releases).
 2. Open it and drag **Ponder** into your **Applications** folder.
 3. Launch Ponder from Applications or Spotlight.
 
-Ponder checks GitHub for new versions. Use **Settings → Application → Check
-for Updates**, or turn on automatic checks there. To install an update,
+Ponder checks GitHub for new versions once a day. You can turn that off or
+check right away under **Settings → App and data**. To install an update,
 replace the app in Applications with the new download. Your data stays where
 it is.
 
 ## Getting started
+
+The first time you open Ponder, a checklist on the Overview page walks you
+through this setup and shows what's still missing.
 
 ### 1. Turn on Detailed Logs in Arena
 
@@ -64,8 +72,10 @@ running while you play. Matches played with Ponder closed can't be recovered
 once Arena overwrites those logs.
 
 Ponder reads logs from `~/Library/Logs/Wizards Of The Coast/MTGA/`. You can
-point it at a different file under **Settings → Tracking → Advanced
-tracking**.
+point it at a different file under **Settings → Tracking → Advanced**. If you
+use more than one Arena account, choose which one to show under **Settings →
+Tracking**. This filters your history, including replays and deck notes.
+The overlay always follows the match or draft you’re playing in Arena.
 
 ### 3. Leave it running
 
@@ -75,15 +85,18 @@ tracking**.
   game, turn, and deck during a match. Filled orbs mean tracking is on,
   hollow orbs mean it's off, and an exclamation mark means something needs
   attention.
-- Turn on **Settings → Application → Launch Ponder at login** to have it
-  ready whenever you start your Mac.
+- Turn on **Settings → App and data → Open Ponder at login** to have it ready
+  whenever you start your Mac. **Start hidden in the menu bar** keeps the
+  window closed when it does.
 
 ## The in-game overlay
 
 During a live match, Ponder shows two panels flush with the top edges of
 Arena's window. Your side lists the cards left in your library, and the
 opponent's side lists the cards they've revealed. Both are sorted by mana
-value, with lands last. Hover any row to see the card.
+value, with lands last. The orange marks beside each card show how many copies
+are left. Larger stacks show the remaining and starting counts as a fraction.
+Hover **Lands** or **Sideboard** to open that list, or hover a row to see the card.
 
 A compact strip beneath your battlefield lands shows lands you control, estimated available
 mana, floating mana, and available mana by color. It counts untapped lands and
@@ -93,34 +106,27 @@ colors but only once in the total. Conditional abilities, spending restrictions,
 and unknown sources are flagged; replacement effects and combos are not modeled.
 You can hide this panel separately in **Settings → Overlay**.
 
-The overlay only appears while Arena is the frontmost app and a match is in
-progress. It never captures clicks or scrolling, so everything passes through
-to Arena.
+During a draft, the overlay lists the cards in the current pack with their
+17Lands ratings. It can also show ratings on the cards themselves. That part is
+experimental: it assumes Arena's default card order. You can turn it off under
+**Settings → Overlay**.
 
-Press **⌘⇧O** to hide or show it, even while Arena has focus, or use
-**Overlay → Hide Game Overlay** in Ponder's app menu. More options are
-under **Settings → Overlay**.
+The overlay only appears while Arena is the frontmost app and a match or draft
+is in progress. Apart from the button in its top-left corner, it never captures
+clicks or scrolling, so everything passes through to Arena.
 
-## AI primers and game reviews
-
-Ponder can write a strategy primer for any deck and review individual games
-from their replays. It does this by running an AI command-line tool you've
-already installed and signed into, so it uses your existing subscription.
-Ponder never sees or stores your credentials.
-
-- **Claude**: install [Claude Code](https://claude.com/claude-code) and sign
-  in with your Claude account.
-- **OpenAI**: install the [Codex CLI](https://github.com/openai/codex), run
-  `codex login`, and choose **Sign in with ChatGPT**.
-
-Then pick the provider and model under **Settings → AI**. When you generate a
-primer or review, the relevant deck list and game data are sent to that
-provider.
+Click that button to hide the overlay. It turns into Ponder's orbs; click again
+in the same spot to bring the overlay back. You can also press **⌘⇧O** in Arena
+while the overlay is available (the rest of the time, Ponder leaves that shortcut
+to other apps), or use the **Game Overlay** switch in the menu bar. Hiding lasts
+until you show the overlay again or restart Ponder. You can change the shortcut,
+panel size, opacity, and card previews under **Settings → Overlay**.
 
 ## 17Lands draft ratings
 
-Draft reports show 17Lands card ratings for Premier, Traditional, Quick, and
-Pick Two drafts. Under **Settings → Draft Ratings** you can limit ratings to
+The draft overlay and reports show 17Lands card ratings for Premier,
+Traditional, Quick, and Pick Two drafts. Powered Cube supports Premier and
+Traditional ratings. Under **Settings → Draft ratings** you can limit ratings to
 17Lands' top, middle, or bottom player group, or pin a single event type for
 every draft. Ratings are fetched at most once a day per set and format and
 then cached, so they still show when you're offline.
@@ -135,10 +141,9 @@ has no accounts, sync, or telemetry. It makes these outbound requests:
 
 | Service | What for |
 | --- | --- |
-| [Scryfall](https://scryfall.com) | Card names, images, and set symbols |
+| [Scryfall](https://scryfall.com) | Card names, images, prices, and set symbols |
 | [17Lands](https://www.17lands.com) | Draft card ratings |
-| GitHub | Checking for new Ponder releases |
-| Claude Code / Codex CLI | AI primers and reviews, only when you ask for one |
+| GitHub | Checking for new Ponder releases, daily unless you turn it off |
 
 ## Your data
 
@@ -146,16 +151,33 @@ Everything is stored in `~/Library/Application Support/ponder/`:
 
 - `ponder.db` is the SQLite database with all your tracked history.
 - `config.json` holds your settings.
-- `backups/` holds a copy of `ponder.db` from just before the last update
-  that changed its format. To roll back, quit Ponder and copy it over
-  `ponder.db`.
+- `backups/` holds copies of `ponder.db` that Ponder makes automatically: one
+  from just before the last update that changed its format, and one each from
+  before your last restore and last delete. To roll back an update, quit
+  Ponder and copy the first one over `ponder.db`.
 
-**Settings → Data** shows both paths and can reveal them in Finder. To back
-up, quit Ponder and copy that folder.
+**Settings → App and data** shows where the database and settings are. It also
+lets you:
+
+- **Back up** all your data to a file, and **restore** from one later.
+- **Export** matches, draft picks, or economy history as CSV or JSON.
+  Exports include data and account IDs from all Arena accounts, even if you
+  selected a single account in Settings.
+- **Delete all data** to start fresh. Your settings stay.
 
 Ponder writes its own logs to `~/Library/Logs/Ponder/ponder.log`. When the
-file reaches 5 MB, it moves to `ponder.log.1` and a new file starts. Include
-these files when you report a problem.
+file reaches 5 MB, it moves to `ponder.log.1` and a new file starts.
+
+To report a problem, open an
+[issue on GitHub](https://github.com/solean/ponder/issues/new) and paste in the
+output of **Copy diagnostics**, which leaves out your account name, custom log
+folder and match data. Attach the logs too if they help. **Settings → App and
+data** has buttons for both.
+
+GitHub issues are public, so read the logs before you attach them. Ponder removes
+your account name and drive names from paths, but other folder names and error
+details can remain. Crash reports are only cleaned the next time Ponder starts,
+so after a crash, reopen it before you copy the logs.
 
 ### Uninstalling
 
@@ -178,7 +200,7 @@ parses Arena logs into SQLite and serves a JSON API, and the React frontend
 
 ### Prerequisites
 
-- Go 1.26+
+- Go 1.26.12+
 - [Bun](https://bun.sh) 1.3+
 - Xcode Command Line Tools (`xcode-select --install`)
 - The Wails CLI:
@@ -203,6 +225,10 @@ This runs `wails3 dev` against `data/ponder.db` in the repo instead of your
 real Application Support database. Edits in `web/src` hot-reload in place, and
 Go changes rebuild and relaunch the app. Running `wails3 dev` without the
 script uses the normal Application Support database.
+
+To see the app as a new user would, quit Ponder and run
+`./scripts/start-desktop-fresh.sh`. It uses a temporary home folder, so it
+starts with an empty database and leaves your real data alone.
 
 Only run one process that ingests into a database at a time. Stop
 `start-backend*.sh` before starting the desktop app, and vice versa.
@@ -264,20 +290,52 @@ at all.
 ### Tests
 
 ```bash
-go test ./...
-cd web && bun test && bun run typecheck
+go test ./...           # works in a clean checkout, without building the frontend
+wails3 task fmt:check   # fails if any Go file needs gofmt
+cd web && bun install && bun test && bun run typecheck
 ```
+
+The browser tests in `web/e2e` run the real server and frontend together. They
+need Node.js as well as Bun, because Playwright doesn't run under Bun:
+
+```bash
+cd web
+bunx playwright install chromium   # once
+bun run test:e2e
+bun run test:e2e decks -g notes    # one file, tests matching "notes"
+```
+
+Each test starts its own server on a copy of a database built by
+`web/e2e/seed`, with a temporary home folder and no internet access, so your
+own data, settings, and Arena logs are never touched. Set `E2E_REUSE_BUILD=1`
+to skip rebuilding the app when only the tests changed. The HTML report is
+written to `web/e2e/.tmp/report`.
+
+The packaged app runs in WebKit and leaves out developer-only features such as
+AI reviews. To test that combination:
+
+```bash
+cd web
+bunx playwright install webkit     # once
+E2E_BROWSER=webkit E2E_PRODUCTION=1 bun run test:e2e
+```
+
+To check that a packaged app starts, quit Ponder and run
+`scripts/smoke-test-app.sh bin/Ponder.app`. It uses a temporary home folder.
+
+GitHub Actions runs all of these on every pull request and every push to
+`master`, plus `go vet`, the race detector, the production build tags and
+`wails3 package`. See `.github/workflows/ci.yml`. It doesn't publish anything.
 
 ### Project layout
 
 | Path | Contents |
 | --- | --- |
-| `main.go`, `app.go`, `menu_bar*`, `overlay_native*` | Desktop shell: windows, menu bar, native overlay |
+| `main.go`, `app.go`, `menu_bar*`, `overlay_native*`, `overlay_button*` | Desktop shell: windows, menu bar, native overlay |
 | `cmd/ponder` | CLI entry point |
 | `internal/ingest` | Arena log parser |
 | `internal/db` | SQLite schema, migrations, and queries |
 | `internal/api` | HTTP API, plus Scryfall, 17Lands, and update-check clients |
-| `internal/ai` | Claude Code and Codex CLI integration |
 | `internal/appstate` | Runtime config, live tracking, launch at login |
 | `web` | React frontend |
 | `build` | Wails build config, app icon, macOS packaging |

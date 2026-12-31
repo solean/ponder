@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/solean/ponder/internal/api"
+	"github.com/solean/ponder/internal/applog"
 	"github.com/solean/ponder/internal/appstate"
 	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
@@ -38,19 +39,18 @@ const (
 	// Cursor polling drives previews only; the native window never captures input.
 	overlayPointerPollInterval = time.Second / 30
 
+	// A still cursor's position is resent this often anyway, so hover catches
+	// up when rows move under it (a refetched deck list, a resized panel).
+	overlayPointerRefreshInterval = 500 * time.Millisecond
+
 	// mtgaBundleID identifies the MTG Arena client the overlay belongs to. The
 	// overlay is bound to that application: it is only ever on screen while
 	// Arena is frontmost, and never floats above other apps.
 	mtgaBundleID = appstate.ArenaBundleID
-
-	// A live match with no observed game activity for this long is treated as
-	// abandoned (Arena quit mid-match leaves the row in progress forever), so
-	// the overlay and menu bar stop reporting it. Well above any in-game stall:
-	// every GRE message, including mulligans and sideboard submissions, counts.
-	liveMatchActivityWindow = 10 * time.Minute
 )
 
 type App struct {
+	start         func() // startup, replaced in tests.
 	cancel        context.CancelFunc
 	database      *sql.DB
 	staticAssets  fs.FS
@@ -61,21 +61,26 @@ type App struct {
 
 	mu             sync.RWMutex
 	apiHandler     http.Handler
+	recovery       http.Handler // Answers the API after a failed startup, until a retry.
 	startupErr     string
 	shuttingDown   bool
 	runtimeService *appstate.Service
 	store          *db.Store
 	trayCancel     context.CancelFunc
 
-	overlayHidden     bool
-	overlayWake       chan struct{}
-	overlayMenuItem   *application.MenuItem
-	overlayShortcut   string
-	overlayShortcutMu sync.Mutex
+	overlayHidden        bool
+	overlayWake          chan struct{}
+	overlayMenuItem      *application.MenuItem
+	overlayShortcutLabel string // Shown in menus; "" while another app holds the shortcut.
+	overlayShortcut      overlayShortcutBinding
 }
 
 func NewApp(staticAssets fs.FS, logDir string) *App {
-	return &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
+	a := &App{staticAssets: staticAssets, logDir: logDir, overlayWake: make(chan struct{}, 1)}
+	a.overlayShortcut.onPress = a.pressOverlayShortcut
+	a.overlayShortcut.onLabel = a.setOverlayShortcutLabel
+	a.start = a.startup
+	return a
 }
 
 func (a *App) setDesktopRuntime(
@@ -85,12 +90,13 @@ func (a *App) setDesktopRuntime(
 	a.wailsApp = wailsApp
 	a.mainWindow = mainWindow
 	a.overlayWindow = overlayWindow
+	a.overlayShortcut.registrar = wailsApp.GlobalShortcut
 }
 
 // APIMiddleware mounts the backend API on the Wails asset server so the
 // frontend reaches it same-origin: no listening port, no CORS exposure, no
-// port collisions. Until startup finishes (or if it failed), API calls get a
-// 503 carrying the startup error so the UI can render it.
+// port collisions. API calls get a 503 until startup finishes. If it failed,
+// api.StartupRecovery answers them instead.
 func (a *App) APIMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -100,20 +106,16 @@ func (a *App) APIMiddleware(next http.Handler) http.Handler {
 
 		a.mu.RLock()
 		handler := a.apiHandler
-		startupErr := a.startupErr
+		if handler == nil {
+			handler = a.recovery
+		}
 		a.mu.RUnlock()
 
 		if handler == nil {
-			message := startupErr
-			status := "failed"
-			if message == "" {
-				message = "backend is starting"
-				status = "starting"
-			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": message, "status": status})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "backend is starting", "status": "starting"})
 			return
 		}
 		handler.ServeHTTP(w, r)
@@ -143,15 +145,47 @@ func (a *App) showMainWindow() {
 	a.mainWindow.Focus()
 }
 
-// failStartup records a startup error for the API middleware. The
-// ApplicationStarted handler shows it after Wails has finished initialising.
-func (a *App) failStartup(stage string, err error) {
+// failStartup records a startup error, so the window can explain it and offer
+// ways to recover. dbPath is "" when startup failed before choosing one.
+func (a *App) failStartup(stage string, err error, dbPath string) {
 	message := fmt.Sprintf("%s: %v", stage, err)
 	log.Printf("desktop startup failed: %s", message)
 
+	appLogPath := ""
+	if a.logDir != "" {
+		appLogPath = filepath.Join(a.logDir, applog.FileName)
+	}
+	recovery := api.StartupRecovery{
+		Failure: api.DescribeStartupFailure(db.ClassifyOpenFailure(err), message, dbPath, appLogPath),
+		Desktop: a,
+		Retry:   a.retryStartup,
+		Quit: func() {
+			if a.wailsApp != nil {
+				a.wailsApp.Quit()
+			}
+		},
+	}.Handler()
+
 	a.mu.Lock()
 	a.startupErr = message
+	a.recovery = recovery
 	a.mu.Unlock()
+}
+
+// retryStartup runs startup again after it failed, for when the user has fixed
+// the cause. A failed startup has closed everything it opened, so nothing is
+// left over from the last attempt. It does nothing unless startup has failed,
+// so pressing the button twice starts Ponder once.
+func (a *App) retryStartup() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.recovery == nil || a.shuttingDown {
+		return
+	}
+	a.startupErr = ""
+	a.recovery = nil
+	log.Printf("retrying desktop startup")
+	go a.start()
 }
 
 // startHiddenAtLogin reports whether a login launch should keep the main
@@ -163,23 +197,6 @@ func (a *App) startHiddenAtLogin() bool {
 	failed := a.startupErr != ""
 	a.mu.RUnlock()
 	return !failed && runtimeService != nil && runtimeService.Config().StartHiddenAtLogin
-}
-
-func (a *App) showStartupError() {
-	a.mu.RLock()
-	message := a.startupErr
-	a.mu.RUnlock()
-	if message == "" || a.wailsApp == nil {
-		return
-	}
-
-	dialog := a.wailsApp.Dialog.Error().
-		SetTitle(appDisplayName + " failed to start").
-		SetMessage(message + "\n\nThe app will stay open but cannot load data. Fix the issue and restart.")
-	if a.mainWindow != nil {
-		dialog.AttachToWindow(a.mainWindow)
-	}
-	dialog.Show()
 }
 
 // PickLogFile satisfies api.Desktop with a native open dialog. Returns "" if
@@ -278,28 +295,27 @@ func (a *App) OpenURL(rawURL string) error {
 func (a *App) startup() {
 	supportDir, err := appstate.DefaultSupportDir()
 	if err != nil {
-		a.failStartup("resolve support dir", err)
+		a.failStartup("resolve support dir", err, "")
 		return
 	}
-	if err := os.MkdirAll(supportDir, 0o755); err != nil {
-		a.failStartup("create support dir", err)
-		return
-	}
-
 	dbPath := desktopDatabasePath(supportDir)
+	if err := os.MkdirAll(supportDir, 0o755); err != nil {
+		a.failStartup("create support dir", err, dbPath)
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		a.failStartup("create database dir", err)
+		a.failStartup("create database dir", err, dbPath)
 		return
 	}
 	log.Printf("using desktop database: %s", dbPath)
 	database, err := db.Open(dbPath)
 	if err != nil {
-		a.failStartup("open database", err)
+		a.failStartup("open database", err, dbPath)
 		return
 	}
 	if err := db.Init(context.Background(), database); err != nil {
 		_ = database.Close()
-		a.failStartup("initialize database", err)
+		a.failStartup("initialize database", err, dbPath)
 		return
 	}
 
@@ -309,7 +325,7 @@ func (a *App) startup() {
 		Store:                  store,
 		DBPath:                 dbPath,
 		SupportDir:             supportDir,
-		OverlayShortcutChanged: a.updateOverlayShortcut,
+		OverlayShortcutChanged: a.overlayShortcut.change,
 		AppIconChanged:         setAppIcon,
 		LiveDataChanged:        a.wakeOverlayMonitor,
 		DefaultLogPath:         currentLogPath,
@@ -323,7 +339,7 @@ func (a *App) startup() {
 	})
 	if err != nil {
 		_ = database.Close()
-		a.failStartup("initialize runtime state", err)
+		a.failStartup("initialize runtime state", err, dbPath)
 		return
 	}
 
@@ -337,12 +353,11 @@ func (a *App) startup() {
 			log.Printf("restore app icon: %v", err)
 		}
 	}
-	if err := a.updateOverlayShortcut(runtimeService.OverlaySettings().Shortcut); err != nil {
-		log.Printf("overlay shortcut unavailable: %v; use the Overlay menu", err)
-	}
+	a.overlayShortcut.configure(runtimeService.OverlaySettings().Shortcut)
 	server := api.NewServer(store, "", runtimeService)
 	server.SetDesktop(a)
 	server.SetArenaLocator(locateArena)
+	server.SetArenaDeckViewSource(arenaDeckView)
 	// The dev API listener below serves the whole app to a plain browser, so
 	// give it the embedded frontend; deep links fall back to index.html there.
 	server.SetStaticAssets(a.staticAssets)
@@ -369,7 +384,7 @@ func (a *App) startup() {
 	a.mu.Unlock()
 	server.StartUpdateChecker(bgCtx)
 	server.StartCardPreviewSync(bgCtx)
-	a.startOverlayMonitor(bgCtx, store)
+	a.startOverlayMonitor(bgCtx, store, runtimeService.OverlaySettings)
 
 	devAddr := strings.TrimSpace(os.Getenv(devAPIEnvVar))
 	if devAddr == "" && a.wailsApp != nil && a.wailsApp.Env.Info().Debug {
@@ -424,11 +439,14 @@ func runMaintenanceLoop(ctx context.Context, store *db.Store) {
 		case !ran:
 			delay = maintenanceRetryInterval
 		default:
-			if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
-				log.Printf("db maintenance: archived %d replays, recompressed %d archives, pruned %d raw events, refreshed %d analytics records, vacuumed %t",
-					result.ReplaysArchived, result.ArchivesRecompressed, result.RawEventsPruned, result.AnalyticsRefreshed, result.Vacuumed)
+			if result.ReplaysArchived > 0 || result.ArchivesRecompressed > 0 || result.ArchivesConverted > 0 || result.RawEventsPruned > 0 || result.AnalyticsRefreshed > 0 {
+				log.Printf("db maintenance: archived %d replays, recompressed %d archives, converted %d archives, pruned %d raw events, refreshed %d analytics records, vacuumed %t",
+					result.ReplaysArchived, result.ArchivesRecompressed, result.ArchivesConverted, result.RawEventsPruned, result.AnalyticsRefreshed, result.Vacuumed)
 			}
 			delay = maintenanceInterval
+			if result.Paused {
+				delay = maintenanceRetryInterval
+			}
 		}
 	}
 }
@@ -443,6 +461,28 @@ func overlayDraftScript(draft *model.LiveDraft) string {
 	return "window.dispatchEvent(new CustomEvent('ponder:draft-changed',{detail:" + string(detail) + "}))"
 }
 
+// overlayPointerFeed drops pointer events that repeat the last one sent, so a
+// still cursor doesn't make the page hit-test every row 30 times a second.
+// Comparing scripts also folds every off-overlay position into one null event.
+type overlayPointerFeed struct {
+	last   string
+	sentAt time.Time
+}
+
+func (f *overlayPointerFeed) shouldSend(script string, now time.Time) bool {
+	if script == f.last && now.Sub(f.sentAt) < overlayPointerRefreshInterval {
+		return false
+	}
+	f.last, f.sentAt = script, now
+	return true
+}
+
+// reset makes the next position go out even if it is unchanged, for when the
+// page's content or the page itself changed under the cursor.
+func (f *overlayPointerFeed) reset() {
+	f.last = ""
+}
+
 func overlayPointerScript(x, y float64, supported bool) string {
 	detail := "null"
 	if supported && x >= 0 && x < 1 && y >= 0 && y < 1 {
@@ -451,22 +491,27 @@ func overlayPointerScript(x, y float64, supported bool) string {
 	return "window.dispatchEvent(new CustomEvent('ponder:overlay-pointer',{detail:" + detail + "}))"
 }
 
-// overlayMenuLabel names the action performed by the app menu and status item.
+// overlayMenuLabel names the action performed by the app menu.
 // The keystroke is part of the label rather than a menu
-// accelerator: the global shortcut already claims it everywhere, and a key
-// equivalent would fire the same toggle a second time whenever Ponder is
-// focused.
+// accelerator: the shortcut only acts while Arena is in front, and a key
+// equivalent would also toggle the overlay whenever Ponder is focused.
 func overlayMenuLabel(hidden bool) string {
 	return overlayMenuLabelWithShortcut(hidden, "CmdOrCtrl+Shift+O")
 }
 
 func overlayMenuLabelWithShortcut(hidden bool, shortcut string) string {
-	if shortcut == "" {
-		if hidden {
-			return "Show Game Overlay (shortcut unavailable)"
-		}
-		return "Hide Game Overlay (shortcut unavailable)"
+	action := "Hide Game Overlay"
+	if hidden {
+		action = "Show Game Overlay"
 	}
+	if shortcut == "" {
+		return action + " (shortcut unavailable)"
+	}
+	return fmt.Sprintf("%s (%s)", action, overlayShortcutText(shortcut))
+}
+
+// overlayShortcutText spells a saved shortcut the way the platform's menus do.
+func overlayShortcutText(shortcut string) string {
 	if runtime.GOOS == "darwin" {
 		shortcut = strings.ReplaceAll(shortcut, "CmdOrCtrl", "⌘")
 		shortcut = strings.ReplaceAll(shortcut, "Cmd", "⌘")
@@ -478,10 +523,7 @@ func overlayMenuLabelWithShortcut(hidden bool, shortcut string) string {
 	} else {
 		shortcut = strings.ReplaceAll(shortcut, "CmdOrCtrl", "Ctrl")
 	}
-	if hidden {
-		return fmt.Sprintf("Show Game Overlay (%s)", shortcut)
-	}
-	return fmt.Sprintf("Hide Game Overlay (%s)", shortcut)
+	return shortcut
 }
 
 func (a *App) setOverlayMenuItem(item *application.MenuItem) {
@@ -492,12 +534,13 @@ func (a *App) setOverlayMenuItem(item *application.MenuItem) {
 	a.syncOverlayMenuItem(hidden)
 }
 
-// syncOverlayMenuItem keeps the label pointed at the next action. InvokeSync
-// short-circuits when already on the main thread, so a menu click can call it.
+// syncOverlayMenuItem keeps the app menu's label pointed at the next action and
+// the status item's switch on the current state. InvokeSync short-circuits when
+// already on the main thread, so a menu click can call it.
 func (a *App) syncOverlayMenuItem(hidden bool) {
 	a.mu.RLock()
 	item := a.overlayMenuItem
-	shortcut := a.overlayShortcut
+	shortcut := a.overlayShortcutLabel
 	a.mu.RUnlock()
 	if item == nil && !menuBarSupported {
 		return
@@ -507,8 +550,24 @@ func (a *App) syncOverlayMenuItem(hidden bool) {
 		if item != nil {
 			item.SetLabel(label)
 		}
-		menuBarRenderOverlay(label)
+		menuBarRenderOverlay(!hidden, overlayMenuBarStatus(hidden, shortcut))
 	})
+}
+
+func (a *App) setOverlayShortcutLabel(shortcut string) {
+	a.mu.Lock()
+	a.overlayShortcutLabel = shortcut
+	hidden := a.overlayHidden
+	a.mu.Unlock()
+	a.syncOverlayMenuItem(hidden)
+}
+
+// pressOverlayShortcut handles the system-wide shortcut. The monitor can take
+// up to a second to release it after an app switch, so check Arena again here.
+func (a *App) pressOverlayShortcut() {
+	if overlayTargetFrontmost(mtgaBundleID) {
+		a.toggleOverlay()
+	}
 }
 
 func (a *App) toggleOverlay() {
@@ -516,20 +575,32 @@ func (a *App) toggleOverlay() {
 	a.overlayHidden = !a.overlayHidden
 	hidden := a.overlayHidden
 	a.mu.Unlock()
+	a.overlayHiddenChanged(hidden)
+}
+
+// setOverlayHidden is for controls that show the current state: a repeated or
+// late click cannot flip the overlay back.
+func (a *App) setOverlayHidden(hidden bool) {
+	a.mu.Lock()
+	a.overlayHidden = hidden
+	a.mu.Unlock()
+	a.overlayHiddenChanged(hidden)
+}
+
+func (a *App) overlayHiddenChanged(hidden bool) {
 	state := "shown"
 	if hidden {
 		state = "hidden"
 	}
 	log.Printf("overlay %s by user", state)
+	application.InvokeSync(func() {
+		// Read again: a later toggle may have got here first.
+		a.mu.RLock()
+		hidden := a.overlayHidden
+		a.mu.RUnlock()
+		setNativeOverlayHidden(hidden)
+	})
 	a.syncOverlayMenuItem(hidden)
-	a.wakeOverlayMonitor()
-}
-
-func (a *App) hideOverlay() {
-	a.mu.Lock()
-	a.overlayHidden = true
-	a.mu.Unlock()
-	a.syncOverlayMenuItem(true)
 	a.wakeOverlayMonitor()
 }
 
@@ -540,10 +611,41 @@ func (a *App) wakeOverlayMonitor() {
 	}
 }
 
-func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
+type overlayWindowStep int
+
+const (
+	// overlayWindowDetach: nothing to show, or the user hid an overlay that
+	// cannot hide in place.
+	overlayWindowDetach overlayWindowStep = iota
+	// overlayWindowKeep: leave the attached window as it is.
+	overlayWindowKeep
+	// overlayWindowCheck: confirm Arena runs, then sync or attach the window.
+	overlayWindowCheck
+)
+
+// overlayWindowStepFor decides how a state refresh treats the native window.
+// Checking Arena and syncing the window costs two main-thread round trips,
+// one of them a WindowServer window-list query. Log activity changes the data,
+// not the game window: NSWorkspace observers already follow app switches and
+// Spaces, and the periodic tick catches window moves and Arena quitting. So
+// only the tick re-checks an attached window, while detaching and the first
+// attach still happen on any wake.
+func overlayWindowStepFor(isLive, hidden, attached, windowTick bool) overlayWindowStep {
+	switch {
+	case !isLive || hidden:
+		return overlayWindowDetach
+	case attached && !windowTick:
+		return overlayWindowKeep
+	default:
+		return overlayWindowCheck
+	}
+}
+
+func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store, overlaySettings func() appstate.OverlaySettings) {
 	if a.overlayWindow == nil || a.wailsApp == nil {
 		return
 	}
+	overlayButtonClicked = a.setOverlayHidden
 
 	go func() {
 		stateTicker := time.NewTicker(time.Second)
@@ -553,14 +655,21 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 
 		attached := false
 		visible := false
+		wasHidden := false
 		hadReadError := false
 		var previousDraft *model.LiveDraft
+		matchLive, arenaFrontmost := false, false
+
+		var pointerFeed overlayPointerFeed
 
 		setVisible := func(next bool) {
 			if next == visible {
 				return
 			}
 			visible = next
+			// The page has no pointer after a reload, and an old one after a
+			// while off screen.
+			pointerFeed.reset()
 			if next {
 				a.overlayWindow.ExecJS(overlayShownScript)
 			}
@@ -574,9 +683,47 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			setVisible(false)
 			log.Printf("overlay window detached")
 		}
-		updateState := func() {
+		// syncShortcut runs after every state refresh, whether or not the overlay
+		// is attached or hidden: the shortcut has to bring it back. Only the tick
+		// asks for the frontmost app.
+		syncShortcut := func(windowTick bool) {
+			if ctx.Err() != nil {
+				return // Wails releases every shortcut on quit.
+			}
+			hasContent := overlayHasContent(overlaySettings(), matchLive, previousDraft != nil)
+			if !hasContent {
+				arenaFrontmost = false
+			} else if windowTick {
+				arenaFrontmost = overlayTargetFrontmost(mtgaBundleID)
+			}
+			a.overlayShortcut.sync(hasContent, arenaFrontmost)
+		}
+		// syncButton runs after syncShortcut, which settles the shortcut named in
+		// the tooltip. The attached overlay window keeps the button in place.
+		var button overlayButtonState
+		syncButton := func() {
+			if ctx.Err() != nil {
+				return
+			}
+			a.mu.RLock()
+			shortcut := a.overlayShortcutLabel
+			a.mu.RUnlock()
+			next := overlayButtonStateFor(overlaySettings(), matchLive, previousDraft != nil, shortcut)
+			if next == button {
+				return
+			}
+			button = next
+			renderOverlayButton(mtgaBundleID, next)
+		}
+		// windowTick marks the periodic check, as opposed to a wake from log
+		// activity (up to 10/s in a game) or show/hide; see overlayWindowStepFor.
+		updateState := func(windowTick bool) {
+			defer func() {
+				syncShortcut(windowTick)
+				syncButton()
+			}()
 			now := time.Now()
-			_, isLive, err := store.GetLiveMatchIDActiveSince(ctx, now.Add(-liveMatchActivityWindow))
+			_, isLive, err := store.GetLiveMatchID(ctx)
 			// Check drafts even if an old match is still marked live. Send the
 			// committed state directly so completed picks clear stale badges
 			// without waiting for polling or card-name enrichment over HTTP.
@@ -595,15 +742,28 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			if !reflect.DeepEqual(previousDraft, draft) {
 				a.overlayWindow.ExecJS(overlayDraftScript(draft))
 				previousDraft = draft
+				// A new pack renders under a still cursor; hit-test it now.
+				pointerFeed.reset()
 			}
+			matchLive = isLive
 			isLive = isLive || draft != nil
 			a.mu.RLock()
 			hidden := a.overlayHidden
 			a.mu.RUnlock()
 
+			// Showing or hiding changes the window, so it counts as a tick.
+			checkWindow := windowTick || hidden != wasHidden
+			wasHidden = hidden
+			switch overlayWindowStepFor(isLive, hidden && !overlayHidesInPlace, attached, checkWindow) {
+			case overlayWindowDetach:
+				detach()
+				return
+			case overlayWindowKeep:
+				return
+			}
 			// Detaching whenever Arena is gone keeps the accessory activation
 			// policy (and the missing Dock icon) scoped to an actual game.
-			if !isLive || hidden || !overlayTargetRunning(mtgaBundleID) {
+			if !overlayTargetRunning(mtgaBundleID) {
 				detach()
 				return
 			}
@@ -615,7 +775,7 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 			// Hidden webviews may suspend timers. Navigate explicitly: Reload
 			// can cancel the first pending navigation before any URL commits.
 			a.overlayWindow.SetIgnoreMouseEvents(true)
-			a.overlayWindow.SetURL("/overlay")
+			a.overlayWindow.SetURL(overlayPageURL())
 			configured, level, behavior := attachOverlayWindow(a.overlayWindow, mtgaBundleID)
 			if !configured {
 				log.Printf("overlay window did not accept the required overlay configuration (level=%d behavior=%#x)", level, behavior)
@@ -631,18 +791,21 @@ func (a *App) startOverlayMonitor(ctx context.Context, store *db.Store) {
 				return
 			}
 			x, y, supported := overlayPointerPosition(a.overlayWindow)
-			a.overlayWindow.ExecJS(overlayPointerScript(x, y, supported))
+			script := overlayPointerScript(x, y, supported)
+			if pointerFeed.shouldSend(script, time.Now()) {
+				a.overlayWindow.ExecJS(script)
+			}
 		}
 
-		updateState()
+		updateState(true)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-a.overlayWake:
-				updateState()
+				updateState(false)
 			case <-stateTicker.C:
-				updateState()
+				updateState(true)
 			case <-pointerTicker.C:
 				updatePointer()
 			}
@@ -681,37 +844,4 @@ func (a *App) shutdown() {
 	if database != nil {
 		_ = database.Close()
 	}
-}
-
-// updateOverlayShortcut registers the replacement before releasing the previous
-// binding, so a rejected shortcut leaves the current control available.
-func (a *App) updateOverlayShortcut(shortcut string) error {
-	a.overlayShortcutMu.Lock()
-	defer a.overlayShortcutMu.Unlock()
-	a.mu.RLock()
-	previous := a.overlayShortcut
-	a.mu.RUnlock()
-	if shortcut == previous {
-		return nil
-	}
-	if a.wailsApp != nil {
-		if previous != "" && a.wailsApp.GlobalShortcut.IsRegistered(shortcut) {
-			return fmt.Errorf("shortcut is already registered; use the existing shortcut spelling %s", previous)
-		}
-		if err := a.wailsApp.GlobalShortcut.Register(shortcut, a.toggleOverlay); err != nil {
-			return fmt.Errorf("overlay shortcut unavailable: %w", err)
-		}
-		if previous != "" {
-			if err := a.wailsApp.GlobalShortcut.Unregister(previous); err != nil {
-				_ = a.wailsApp.GlobalShortcut.Unregister(shortcut)
-				return fmt.Errorf("replace overlay shortcut: %w", err)
-			}
-		}
-	}
-	a.mu.Lock()
-	a.overlayShortcut = shortcut
-	hidden := a.overlayHidden
-	a.mu.Unlock()
-	a.syncOverlayMenuItem(hidden)
-	return nil
 }

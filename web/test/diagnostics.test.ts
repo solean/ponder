@@ -64,11 +64,42 @@ test("reports problems and missing pieces", () => {
   expect(text).toContain("OS: unknown\n");
   expect(text).toContain("Tracking: stopped\n");
   expect(text).toContain("Last error: open Player.log: permission denied\n");
-  expect(text).toContain("Arena log: /Volumes/Games/Player.log (missing)\n");
+  expect(text).toContain("Arena log: <custom folder>/Player.log (missing)\n");
   expect(text).toContain("Arena log source: custom path\n");
   expect(text).toContain("Detailed logs: unknown\n");
   expect(text).toContain("App log: not written by this build\n");
   expect(text).toContain("Database: not created yet\n");
+});
+
+test.each([
+  [
+    "live parse error for /Users/me/Library/Logs/MTGA/Player.log: open /Users/me/Library/Logs/MTGA/Player.log: permission denied",
+    "live parse error for ~/Library/Logs/MTGA/Player.log: open ~/Library/Logs/MTGA/Player.log: permission denied",
+  ],
+  ['open "/Users/jane.doe-smith": denied', 'open "~": denied'],
+  ["open /Users/Shared/Epic Games/MTGA.app: denied", "open /Users/Shared/Epic Games/MTGA.app: denied"],
+  ["open /Users/sharedfiles/a.db: denied", "open ~/a.db: denied"],
+  ["open /Volumes/Jane's Backup/ponder/a.db: denied", "open /Volumes/<volume>/ponder/a.db: denied"],
+  ["stat /Volumes/Jane: denied", "stat /Volumes/<volume>: denied"],
+])("redacts paths in the last error: %s", (lastError, want) => {
+  expect(buildDiagnostics(status({ lastError }), now)).toContain(`Last error: ${want}\n`);
+});
+
+test("hides the folders of a custom log path", () => {
+  const logPath = "/Users/me/Clients/Acme Merger/Player.log";
+  const text = buildDiagnostics(
+    status({
+      activeLogPath: logPath,
+      lastError: `live parse error for ${logPath}: open ${logPath}: permission denied`,
+      config: { logPath } as RuntimeStatus["config"],
+    }),
+    now,
+  );
+  expect(text).toContain("Arena log: <custom folder>/Player.log (exists)\n");
+  expect(text).toContain(
+    "Last error: live parse error for <custom folder>/Player.log: open <custom folder>/Player.log: permission denied\n",
+  );
+  expect(text).not.toMatch(/Acme|Clients|\/Users\/me/);
 });
 
 test("carries no match data", () => {

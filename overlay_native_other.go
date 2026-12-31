@@ -11,6 +11,9 @@ var overlayAttached bool
 
 func overlayTargetRunning(string) bool { return true }
 
+// The overlay stays up over every app here, so a press is always visible.
+func overlayTargetFrontmost(string) bool { return true }
+
 func attachOverlayWindow(window application.Window, _ string) (configured bool, level int64, behavior uint64) {
 	if window == nil {
 		return false, 0, 0
@@ -33,6 +36,11 @@ func detachOverlayWindow(window application.Window) {
 		window.Hide()
 	}
 }
+
+// Here the monitor hides the overlay by detaching it.
+const overlayHidesInPlace = false
+
+func setNativeOverlayHidden(bool) {}
 
 func overlayPointerPosition(window application.Window) (x, y float64, supported bool) {
 	return 0, 0, false

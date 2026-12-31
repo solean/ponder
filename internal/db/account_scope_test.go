@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 )
 
@@ -131,5 +132,69 @@ func TestWithArenaAccountIgnoresInvalidIDs(t *testing.T) {
 	}
 	if got := accountScope(ctx, "persona_id"); got != "1" {
 		t.Fatalf("scope for invalid persona = %q, want 1", got)
+	}
+}
+
+func TestAccountScopeFiltersDetailsAndStaleLinks(t *testing.T) {
+	conn := openTempSQLiteDB(t)
+	seedTwoArenaAccounts(t, conn)
+	store := NewStore(conn)
+	all := context.Background()
+	alpha := WithArenaAccount(all, "ACCOUNT_A")
+	beta := WithArenaAccount(all, "ACCOUNT_B")
+	// An old link to another player's deck shouldn't contribute to either record.
+	if _, err := conn.Exec(`INSERT INTO match_decks (match_id,deck_id,snapshot_reason,created_at) VALUES (2,2,'test','now')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GetMatchDetail(beta, 1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("other match: %v", err)
+	}
+	if _, err := store.GetDeckDetail(beta, 1, 10); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("other deck: %v", err)
+	}
+	if _, err := store.ListDraftPicks(beta, 1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("other draft: %v", err)
+	}
+	match, err := store.GetMatchDetail(alpha, 2)
+	if err != nil || match.Match.DeckID != nil || match.Match.DeckName != nil {
+		t.Fatalf("match with stale link: %+v, %v", match.Match, err)
+	}
+	deck, err := store.GetDeckDetail(beta, 2, 10)
+	if err != nil || len(deck.Matches) != 1 || deck.Matches[0].ID != 3 {
+		t.Fatalf("deck matches: %+v, %v", deck.Matches, err)
+	}
+	for ctx, want := range map[context.Context]int64{alpha: 0, beta: 1, all: 2} {
+		stats, err := store.GetDeckAnalytics(ctx, 2, 0)
+		if err != nil || stats.Coverage.Matches != want {
+			t.Fatalf("deck coverage = %+v, %v, want %d", stats.Coverage, err, want)
+		}
+	}
+}
+
+func TestAccountScopeRejectsEditsToOtherPlayersRecords(t *testing.T) {
+	conn := openTempSQLiteDB(t)
+	seedTwoArenaAccounts(t, conn)
+	store := NewStore(conn)
+	alpha := WithArenaAccount(context.Background(), "ACCOUNT_A")
+	beta := WithArenaAccount(context.Background(), "ACCOUNT_B")
+	input := DeckNoteInput{Kind: DeckNoteKindGeneral, Title: "Keep"}
+	note, err := store.CreateDeckNote(alpha, 1, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, listErr := store.ListDeckNotes(beta, 1)
+	_, createErr := store.CreateDeckNote(beta, 1, input)
+	_, updateErr := store.UpdateDeckNote(beta, 1, note.ID, input)
+	for action, err := range map[string]error{
+		"list": listErr, "create": createErr, "update": updateErr,
+		"delete":     store.DeleteDeckNote(beta, 1, note.ID),
+		"tags":       store.SetMatchTags(beta, 1, []string{"other"}),
+		"bookmark":   store.SetMatchBookmark(beta, 1, true),
+		"unbookmark": store.SetMatchBookmark(beta, 1, false),
+		"archetype":  store.SetMatchOpponentArchetypeOverride(beta, 1, "aggro"),
+	} {
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("%s: %v, want missing record", action, err)
+		}
 	}
 }

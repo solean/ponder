@@ -29,6 +29,15 @@ func openDataFilesTestStore(t *testing.T) (*sql.DB, *Store, string) {
 	return database, NewStore(database), path
 }
 
+func restoreFrom(ctx context.Context, store *Store, src string) error {
+	prepared, err := store.PrepareRestore(ctx, src)
+	if err != nil {
+		return err
+	}
+	defer prepared.Close()
+	return prepared.Apply(ctx)
+}
+
 func insertTestMatch(t *testing.T, database *sql.DB, arenaID string) {
 	t.Helper()
 	if _, err := database.Exec(`
@@ -119,8 +128,8 @@ func TestRestoreFromReplacesContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RestoreFrom(ctx, backupPath); err != nil {
-		t.Fatalf("RestoreFrom: %v", err)
+	if err := restoreFrom(ctx, store, backupPath); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 	var seen int
 	if err := busy.QueryRowContext(ctx, `SELECT COUNT(*) FROM matches`).Scan(&seen); err != nil {
@@ -168,8 +177,8 @@ func TestRestoreFromUpgradesOlderSchema(t *testing.T) {
 	insertTestMatch(t, old, "from-v1")
 	_ = old.Close()
 
-	if err := store.RestoreFrom(ctx, oldPath); err != nil {
-		t.Fatalf("RestoreFrom(v1): %v", err)
+	if err := restoreFrom(ctx, store, oldPath); err != nil {
+		t.Fatalf("restore v1: %v", err)
 	}
 	version, err := readSchemaVersion(ctx, database)
 	if err != nil {
@@ -230,9 +239,9 @@ func TestRestoreFromRefusesBadFiles(t *testing.T) {
 		{"missing", filepath.Join(dir, "missing.db"), func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
 	}
 	for _, tc := range cases {
-		err := store.RestoreFrom(ctx, tc.path)
+		err := restoreFrom(ctx, store, tc.path)
 		if err == nil || !tc.check(err) {
-			t.Errorf("%s: RestoreFrom error = %v", tc.name, err)
+			t.Errorf("%s: restore error = %v", tc.name, err)
 		}
 	}
 	if got := matchIDs(t, database); len(got) != 1 || got[0] != "precious" {
@@ -302,22 +311,42 @@ func TestDeleteAllDataKeepsCachesAndOffsets(t *testing.T) {
 	}
 }
 
-func TestSafetyBackupKeepsNewestPerReason(t *testing.T) {
+func TestPruneSafetyBackupsKeepsNamedFiles(t *testing.T) {
 	ctx := context.Background()
 	database, store, livePath := openDataFilesTestStore(t)
 	insertTestMatch(t, database, "m")
-	var last string
-	for range 3 {
-		path, err := store.SafetyBackup(ctx, "before-restore")
+	backup := func(reason string) string {
+		t.Helper()
+		path, err := store.SafetyBackup(ctx, reason)
 		if err != nil {
 			t.Fatalf("SafetyBackup: %v", err)
 		}
-		last = path
+		return path
 	}
+	otherReason := backup("before-delete")
+	oldest, middle, last := backup("before-restore"), backup("before-restore"), backup("before-restore")
+	for _, path := range []string{oldest, middle, last} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("SafetyBackup removed an earlier copy: %v", err)
+		}
+	}
+
+	// Name one of the files through a symlinked folder.
 	dir := filepath.Join(filepath.Dir(livePath), "backups")
-	names, _ := filepath.Glob(filepath.Join(dir, "before-restore-*.db"))
-	if len(names) != 1 || filepath.Base(names[0]) != filepath.Base(last) {
-		t.Fatalf("safety backups = %v, want only %s", names, last)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PruneSafetyBackups(ctx, "before-restore", filepath.Join(link, filepath.Base(oldest)), last); err != nil {
+		t.Fatalf("PruneSafetyBackups: %v", err)
+	}
+	if _, err := os.Stat(middle); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unnamed copy still there: %v", err)
+	}
+	for _, path := range []string{oldest, last, otherReason} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("pruning removed %s", filepath.Base(path))
+		}
 	}
 	// The pre-migration pruning ("ponder-" prefix) must not touch it.
 	if err := pruneBackups(dir, "ponder", 0); err != nil {

@@ -62,6 +62,12 @@ describe("deck analytics coverage presentation", () => {
     expect(result.issueSummary).toBe("Opening hands 9/12 · Card data 8/12 · +1 more");
   });
 
+  test("reports only the gaps behind the metrics on screen", () => {
+    const partial = coverage({ gameCount: 12, gamesWithResult: 12, gamesWithOpeningHand: 12, gamesWithPlayDraw: 12, gamesWithCardStats: 8, gamesWithTurnStats: 12 });
+    expect(buildDeckAnalyticsCoveragePresentation(partial, 0, ["card-data"]).issues.map((issue) => issue.key)).toEqual(["card-data"]);
+    expect(buildDeckAnalyticsCoveragePresentation(partial, 0, ["results", "turn-data"]).state).toBe("complete");
+  });
+
   test("reports unversioned matches independently in the all-versions view", () => {
     expect(
       buildDeckAnalyticsCoveragePresentation(coverage({ matchesWithVersion: 3 }), 0).versionNote,

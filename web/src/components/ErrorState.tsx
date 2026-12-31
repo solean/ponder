@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+import { useArenaAccounts } from "../lib/useArenaAccounts";
 import { ApiError } from "../lib/apiError";
 import { isRetryableError } from "../lib/queryClient";
 import type { QueryErrorView } from "../lib/useQueryError";
@@ -188,6 +189,22 @@ export function NotFoundState({
           {backLabel}
         </BackLink>
       }
+    />
+  );
+}
+
+/** A retained history entry may belong to a different Arena account. */
+export function HistoryNotFound({ kind, id }: { kind: "match" | "deck" | "draft"; id: number }) {
+  const { data } = useArenaAccounts();
+  const list = kind === "match" ? "matches" : `${kind}s`;
+  return (
+    <NotFoundState
+      title={data?.activeAccount ? `This ${kind} isn’t available for this account.` : `This ${kind} doesn't exist.`}
+      detail={data?.activeAccount
+        ? "To check another account, change the Arena account in Settings."
+        : `Ponder has no record of ${kind} #${id}. The link may be out of date.`}
+      backTo={`/${list}`}
+      backLabel={`Back to ${list}`}
     />
   );
 }

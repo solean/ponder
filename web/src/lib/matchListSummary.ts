@@ -1,11 +1,8 @@
 import type { Match } from "./types";
 
 /**
- * The one-line count/record header above the match table. It exists as its own
- * module because the count is easy to get subtly wrong: the record is tallied
- * over the rows actually fetched, so whenever the fetch is capped below the
- * server's total the header has to say so instead of passing the limit off as
- * the user's lifetime count.
+ * The one-line count/record header above the match table. The page loads the
+ * whole history, so `total` is every match and the record covers all shown.
  */
 
 export type MatchRecord = {
@@ -36,24 +33,18 @@ export function formatWinRate(record: MatchRecord): string {
 
 export function matchListSummary({
   shown,
-  fetched,
   total,
   filtersActive,
   record,
 }: {
   shown: number;
-  fetched: number;
   total: number;
   filtersActive: boolean;
   record: MatchRecord;
 }): string {
-  const truncated = fetched < total;
-  const scope = filtersActive
-    ? truncated
-      ? `${shown} of ${fetched} shown (${total.toLocaleString()} total)`
-      : `${shown} of ${fetched} matches`
-    : truncated
-      ? `showing ${fetched} of ${total.toLocaleString()} matches`
-      : `${fetched} matches`;
+  // Agrees with the number right before it.
+  const noun = total === 1 ? "match" : "matches";
+  const count = total.toLocaleString();
+  const scope = filtersActive ? `${shown.toLocaleString()} of ${count} ${noun}` : `${count} ${noun}`;
   return `${scope} • ${formatRecord(record)} (${formatWinRate(record)})`;
 }

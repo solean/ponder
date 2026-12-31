@@ -203,84 +203,78 @@ func (s *Store) CompleteDraftSession(ctx context.Context, tx *sql.Tx, eventName 
 func (s *Store) RepairDraftDataFromRawEvents(ctx context.Context) error {
 	now := nowUTC()
 
-	// Picks first: the session pass reads their timestamps.
+	// Picks first: the session pass reads their timestamps. Many old picks miss
+	// a pack no saved event can supply, so they are looked at on every pass.
+	// Reading the events once, rather than once per pick, keeps that cheap.
 	_, err := s.db.ExecContext(ctx, `
 		WITH valid_events AS MATERIALIZED (
-			SELECT * FROM events_raw WHERE json_valid(payload_json)
+			SELECT id, method_name, payload_json, created_at
+			FROM events_raw
+			WHERE kind = 'outgoing'
+			  AND method_name IN ('LogBusinessEvents', 'EventPlayerDraftMakePick')
+			  AND json_valid(payload_json)
+		),
+		pick_events AS MATERIALIZED (
+			SELECT
+				id,
+				1 AS has_pack,
+				json_extract(payload_json, '$.DraftId') AS draft_id,
+				CAST(json_extract(payload_json, '$.PackNumber') AS INTEGER) AS pack_number,
+				CAST(json_extract(payload_json, '$.PickNumber') AS INTEGER) AS pick_number,
+				COALESCE(NULLIF(json_extract(payload_json, '$.EventTime'), ''), created_at) AS pick_ts,
+				json_extract(payload_json, '$.CardsInPack') AS pack_card_ids
+			FROM valid_events
+			WHERE method_name = 'LogBusinessEvents'
+			  AND json_extract(payload_json, '$.EventType') = 24
+			UNION ALL
+			SELECT
+				id,
+				0,
+				json_extract(payload_json, '$.DraftId'),
+				CAST(json_extract(payload_json, '$.Pack') AS INTEGER),
+				CAST(json_extract(payload_json, '$.Pick') AS INTEGER),
+				created_at,
+				NULL
+			FROM valid_events
+			WHERE method_name = 'EventPlayerDraftMakePick'
+		),
+		-- The newest event for each pick, preferring the kind that lists the pack.
+		best_events AS MATERIALIZED (
+			SELECT draft_session_id, pack_number, pick_number, pick_ts, pack_card_ids
+			FROM (
+				SELECT
+					ds.id AS draft_session_id,
+					pe.pack_number,
+					pe.pick_number,
+					pe.pick_ts,
+					pe.pack_card_ids,
+					ROW_NUMBER() OVER (
+						PARTITION BY ds.id, pe.pack_number, pe.pick_number
+						ORDER BY pe.has_pack DESC, pe.id DESC
+					) AS position
+				FROM pick_events pe
+				JOIN draft_sessions ds ON ds.draft_id = pe.draft_id
+			)
+			WHERE position = 1
 		)
 		UPDATE draft_picks
 		SET
-			pick_ts = COALESCE(
-				NULLIF(draft_picks.pick_ts, ''),
-				(
-					SELECT COALESCE(NULLIF(json_extract(er.payload_json, '$.EventTime'), ''), er.created_at)
-					FROM valid_events er
-					JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-					WHERE er.kind = 'outgoing'
-					  AND er.method_name = 'LogBusinessEvents'
-					  AND json_extract(er.payload_json, '$.EventType') = 24
-					  AND ds.id = draft_picks.draft_session_id
-					  AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-					  AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-					ORDER BY er.id DESC
-					LIMIT 1
-				),
-				(
-					SELECT er.created_at
-					FROM valid_events er
-					JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-					WHERE er.kind = 'outgoing'
-					  AND er.method_name = 'EventPlayerDraftMakePick'
-					  AND ds.id = draft_picks.draft_session_id
-					  AND CAST(json_extract(er.payload_json, '$.Pack') AS INTEGER) = draft_picks.pack_number
-					  AND CAST(json_extract(er.payload_json, '$.Pick') AS INTEGER) = draft_picks.pick_number
-					ORDER BY er.id DESC
-					LIMIT 1
-				)
-			),
+			pick_ts = COALESCE(NULLIF(draft_picks.pick_ts, ''), best_events.pick_ts),
 			pack_card_ids = CASE
-				WHEN COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]') THEN COALESCE(
-					(
-						SELECT json_extract(er.payload_json, '$.CardsInPack')
-						FROM valid_events er
-						JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-						WHERE er.kind = 'outgoing'
-						  AND er.method_name = 'LogBusinessEvents'
-						  AND json_extract(er.payload_json, '$.EventType') = 24
-						  AND ds.id = draft_picks.draft_session_id
-						  AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-						  AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-						ORDER BY er.id DESC
-						LIMIT 1
-					),
-					draft_picks.pack_card_ids
-				)
+				WHEN COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
+					THEN COALESCE(best_events.pack_card_ids, draft_picks.pack_card_ids)
 				ELSE draft_picks.pack_card_ids
 			END
-		WHERE (
+		FROM best_events
+		WHERE best_events.draft_session_id = draft_picks.draft_session_id
+		  AND best_events.pack_number = draft_picks.pack_number
+		  AND best_events.pick_number = draft_picks.pick_number
+		  AND (
 			COALESCE(draft_picks.pick_ts, '') = ''
-			OR COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
-		)
-		  AND EXISTS (
-			SELECT 1
-			FROM valid_events er
-			JOIN draft_sessions ds ON ds.draft_id = json_extract(er.payload_json, '$.DraftId')
-			WHERE er.kind = 'outgoing'
-			  AND (
-				(
-					er.method_name = 'LogBusinessEvents'
-					AND json_extract(er.payload_json, '$.EventType') = 24
-					AND ds.id = draft_picks.draft_session_id
-					AND CAST(json_extract(er.payload_json, '$.PackNumber') AS INTEGER) = draft_picks.pack_number
-					AND CAST(json_extract(er.payload_json, '$.PickNumber') AS INTEGER) = draft_picks.pick_number
-				)
-				OR (
-					er.method_name = 'EventPlayerDraftMakePick'
-					AND ds.id = draft_picks.draft_session_id
-					AND CAST(json_extract(er.payload_json, '$.Pack') AS INTEGER) = draft_picks.pack_number
-					AND CAST(json_extract(er.payload_json, '$.Pick') AS INTEGER) = draft_picks.pick_number
-				)
-			  )
+			OR (
+				COALESCE(draft_picks.pack_card_ids, '') IN ('', '[]')
+				AND best_events.pack_card_ids IS NOT NULL
+			)
 		  )
 	`)
 	if err != nil {
@@ -445,9 +439,9 @@ func (s *Store) ListDraftSessions(ctx context.Context) ([]model.DraftSessionRow,
 			END) AS picks
 		FROM draft_sessions ds
 		LEFT JOIN draft_picks dp ON dp.draft_session_id = ds.id
-		LEFT JOIN event_runs er ON er.draft_session_id = ds.id
-		LEFT JOIN event_courses ec ON ec.course_id = er.pay_source_id
-		LEFT JOIN decks d ON d.arena_deck_id = ec.deck_id AND COALESCE(ec.deck_id, '') <> ''
+		LEFT JOIN event_runs er ON er.draft_session_id = ds.id AND `+accountScope(ctx, "er.persona_id")+`
+		LEFT JOIN event_courses ec ON ec.course_id = er.pay_source_id AND `+accountScope(ctx, "ec.persona_id")+`
+		LEFT JOIN decks d ON d.arena_deck_id = ec.deck_id AND COALESCE(ec.deck_id, '') <> '' AND `+accountScope(ctx, "d.persona_id")+`
 		WHERE `+accountScope(ctx, "ds.persona_id")+`
 		GROUP BY ds.id, ds.event_name, ds.draft_id, ds.is_bot_draft, ds.started_at, ds.completed_at, er.id
 		ORDER BY CASE WHEN COALESCE(ds.started_at, '') = '' THEN 1 ELSE 0 END, ds.started_at DESC, ds.id DESC
@@ -510,9 +504,11 @@ func (s *Store) enrichDraftSessionsWithDeckResults(ctx context.Context, sessions
 		}
 	}
 	candidatesByEvent := make(map[string][]draftDeckCandidate)
+	hasCourseRecord := make([]bool, len(sessions))
 	for idx := range sessions {
 		session := &sessions[idx]
-		if session.DeckID != nil && session.Wins != nil && session.Losses != nil {
+		hasCourseRecord[idx] = session.Wins != nil && session.Losses != nil
+		if session.DeckID != nil && hasCourseRecord[idx] {
 			continue
 		}
 		candidates, cached := candidatesByEvent[session.EventName]
@@ -537,7 +533,116 @@ func (s *Store) enrichDraftSessionsWithDeckResults(ctx context.Context, sessions
 			}
 		}
 	}
+
+	// Compare pools last, once every deck with better evidence is claimed.
+	for idx := range sessions {
+		session := &sessions[idx]
+		if session.DeckID != nil {
+			continue
+		}
+		candidate, ok, err := s.draftSessionDeckByPool(ctx, session.ID, unclaimedDraftDecks(candidatesByEvent[session.EventName], claimed))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		claimed[candidate.DeckID] = true
+		session.DeckID = nullableInt64Ptr(candidate.DeckID)
+		if !hasCourseRecord[idx] {
+			session.Wins = nullableInt64Ptr(candidate.Wins)
+			session.Losses = nullableInt64Ptr(candidate.Losses)
+		}
+	}
 	return nil
+}
+
+func unclaimedDraftDecks(candidates []draftDeckCandidate, claimed map[int64]bool) []draftDeckCandidate {
+	var open []draftDeckCandidate
+	for _, candidate := range candidates {
+		if !claimed[candidate.DeckID] {
+			open = append(open, candidate)
+		}
+	}
+	return open
+}
+
+const (
+	// minPoolMatchCards is how many picked cards must be recorded before they
+	// identify a deck. A few early picks could fit another draft of the set.
+	minPoolMatchCards = 20
+	// minPoolMatchPercent is how much of the pool the deck must hold. Arena
+	// lists the whole pool in a draft deck, unplayed cards in the sideboard.
+	minPoolMatchPercent = 90
+)
+
+// draftSessionDeckByPool finds the one deck holding the cards picked in a
+// draft, for sessions whose dates can't place them. It returns nothing when
+// two decks fit equally well.
+func (s *Store) draftSessionDeckByPool(ctx context.Context, sessionID int64, open []draftDeckCandidate) (draftDeckCandidate, bool, error) {
+	if len(open) == 0 {
+		return draftDeckCandidate{}, false, nil
+	}
+	pool, err := s.cardCounts(ctx, `
+		SELECT CAST(card.value AS INTEGER), COUNT(*)
+		FROM draft_picks dp, json_each(dp.picked_card_ids) card
+		WHERE dp.draft_session_id = ? AND json_valid(dp.picked_card_ids)
+		GROUP BY 1
+	`, sessionID)
+	if err != nil {
+		return draftDeckCandidate{}, false, fmt.Errorf("count draft pool: %w", err)
+	}
+	var poolSize int64
+	for _, copies := range pool {
+		poolSize += copies
+	}
+	if poolSize < minPoolMatchCards {
+		return draftDeckCandidate{}, false, nil
+	}
+
+	var best draftDeckCandidate
+	var bestOverlap int64
+	tied := false
+	for _, candidate := range open {
+		deck, err := s.cardCounts(ctx, `
+			SELECT card_id, SUM(quantity) FROM deck_cards WHERE deck_id = ? GROUP BY card_id
+		`, candidate.DeckID)
+		if err != nil {
+			return draftDeckCandidate{}, false, fmt.Errorf("count draft deck cards: %w", err)
+		}
+		var overlap int64
+		for cardID, copies := range pool {
+			overlap += min(copies, deck[cardID])
+		}
+		switch {
+		case overlap > bestOverlap:
+			best, bestOverlap, tied = candidate, overlap, false
+		case overlap == bestOverlap:
+			tied = true
+		}
+	}
+	if tied || bestOverlap*100 < poolSize*minPoolMatchPercent {
+		return draftDeckCandidate{}, false, nil
+	}
+	return best, true, nil
+}
+
+// cardCounts runs a query that returns card IDs and copies for one row's cards.
+func (s *Store) cardCounts(ctx context.Context, query string, id int64) (map[int64]int64, error) {
+	rows, err := s.db.QueryContext(ctx, query, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := make(map[int64]int64)
+	for rows.Next() {
+		var cardID, copies int64
+		if err := rows.Scan(&cardID, &copies); err != nil {
+			return nil, err
+		}
+		counts[cardID] = copies
+	}
+	return counts, rows.Err()
 }
 
 // draftSessionDeckInWindow finds the deck built for sessions[idx]: the first
@@ -551,12 +656,7 @@ func draftSessionDeckInWindow(
 	claimed map[int64]bool,
 ) (draftDeckCandidate, bool) {
 	session := sessions[idx]
-	var open []draftDeckCandidate
-	for _, candidate := range candidates {
-		if !claimed[candidate.DeckID] {
-			open = append(open, candidate)
-		}
-	}
+	open := unclaimedDraftDecks(candidates, claimed)
 
 	var siblings int
 	for _, other := range sessions {
@@ -717,7 +817,7 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 			COALESCE(SUM(CASE WHEN m.result = 'loss' THEN 1 ELSE 0 END), 0)
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
-		LEFT JOIN matches m ON m.id = md.match_id
+		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+`
 		WHERE d.event_name = ?
 		  AND (
 			LOWER(COALESCE(d.format, '')) = 'draft'
@@ -757,6 +857,9 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 }
 
 func (s *Store) ListDraftPicks(ctx context.Context, draftSessionID int64) ([]model.DraftPickRow, error) {
+	if err := s.checkAccountScope(ctx, "draft_sessions", draftSessionID); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, pack_number, pick_number, picked_card_ids, COALESCE(pack_card_ids, '[]'), COALESCE(pick_ts, '')
 		FROM draft_picks

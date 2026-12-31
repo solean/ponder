@@ -1,31 +1,37 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
-import { BackLink, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
+import { BackLink, HistoryNotFound, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { CardPreviewName } from "../components/CardPreviewName";
 import { CardStatLine, CardStatsSource, useDraftCardStats } from "../components/CardStats";
 import { floatingCardPreviewPosition as floatingPopoverPosition } from "../lib/cardPreviewPosition";
 import { DeckAnalyticsPanel } from "../components/DeckAnalyticsPanel";
-import { ContextualLink, useBreadcrumbLabel } from "../components/Breadcrumbs";
-import { DeckColorIdentity } from "../components/MatchDeckColors";
+import { useBreadcrumbLabel } from "../components/Breadcrumbs";
+import { DeckNotesPanel } from "../components/DeckNotesPanel";
 import { DeckPrimerPanel } from "../components/DeckPrimerPanel";
 import { EventLabel } from "../components/EventLabel";
+import { MatchTable } from "../components/MatchTable";
 import { DeckMatchupsPanel, LimitedMatchupsPanel } from "../components/MatchupPanels";
 import { ManaSymbol } from "../components/ManaSymbol";
 import { RarityDot, RARITY_LABELS, RARITY_ORDER } from "../components/RarityDot";
-import { ResultPill } from "../components/ResultPill";
 import { SectionTabs, sectionPanelID, sectionTabID } from "../components/SectionTabs";
 import { StatusMessage } from "../components/StatusMessage";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
+import { useFeatures } from "../lib/useFeatures";
 import { formatArenaDeck } from "../lib/arenaDeck";
 import { copyTextToClipboard } from "../lib/clipboard";
+import {
+  CURVE_CARD_SCALE,
+  readCurveCardScale,
+  storeCurveCardScale,
+} from "../lib/curveCardScale";
 import { deckVersionChangeTotals, deckVersionChanges, type DeckVersionChange } from "../lib/deckVersionChanges";
-import { parseEventName } from "../lib/events";
-import { formatDateTime, formatDuration, formatGameFormat } from "../lib/format";
+import { limitedMatchupKey } from "../lib/events";
+import { formatDateTime, formatGameFormat } from "../lib/format";
 import { fetchCardPreview, type CardPreview, type CardRarity } from "../lib/cardPreviews";
 import type { DeckVersion } from "../lib/types";
 import { useEventSets } from "../lib/useEventSets";
@@ -45,13 +51,46 @@ type FloatingPopoverPosition = {
 };
 type ManaCostPart = { kind: "symbol"; token: string } | { kind: "separator"; value: string };
 type DeckDisplayMode = "list" | "curve" | "visual";
-type DeckSection = "decklist" | "performance" | "guide" | "matches";
+type DeckSection = "decklist" | "performance" | "notes" | "guide" | "matches";
 
 const DECK_SECTIONS: Array<{ id: DeckSection; label: string }> = [
   { id: "decklist", label: "Decklist" },
   { id: "performance", label: "Performance" },
+  { id: "notes", label: "Notes" },
   { id: "guide", label: "Guide" },
   { id: "matches", label: "Matches" },
+];
+
+const DECK_DISPLAY_MODES: Array<{ id: DeckDisplayMode; label: string; icon: ReactNode }> = [
+  {
+    id: "list",
+    label: "List",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <path d="M1 2.5h10M1 6h10M1 9.5h10" />
+      </svg>
+    ),
+  },
+  {
+    id: "curve",
+    label: "Curve",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <path d="M2 11V7M6 11V2M10 11V5" />
+      </svg>
+    ),
+  },
+  {
+    id: "visual",
+    label: "Visual",
+    icon: (
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
+        <rect x="1" y="1.5" width="4" height="5.5" rx="0.5" />
+        <rect x="7" y="1.5" width="4" height="5.5" rx="0.5" />
+        <path d="M1 9.5h4M7 9.5h4" />
+      </svg>
+    ),
+  },
 ];
 type CurveBucketKey = number | "other" | "lands";
 type VisualCategory =
@@ -121,11 +160,6 @@ const VISUAL_CATEGORY_LABELS: Record<VisualCategory, string> = {
   other: "Other",
 };
 const VISUAL_CATEGORY_ORDER = Object.keys(VISUAL_CATEGORY_LABELS) as VisualCategory[];
-const DEFAULT_APP_SHELL_WIDTH = 1280;
-const MAX_CURVE_APP_SHELL_WIDTH = 1520;
-const CURVE_COLUMN_TARGET_WIDTH = 176;
-const CURVE_COLUMN_TARGET_GAP = 14;
-const CURVE_PANEL_CHROME_WIDTH = 120;
 const BASIC_LAND_ORDER: Record<string, number> = {
   island: 0,
   swamp: 1,
@@ -301,15 +335,19 @@ function RaritySummaryGroup({
   label: string;
   cards: Array<{ quantity: number; rarity?: CardRarity }>;
 }) {
-  const counts = countRarities(cards);
-  const entries = RARITY_ORDER.filter((rarity) => counts[rarity] > 0);
-  if (entries.length === 0) {
+  const total = cards.reduce((sum, card) => sum + card.quantity, 0);
+  if (total === 0) {
     return null;
   }
+  const counts = countRarities(cards);
+  const entries = RARITY_ORDER.filter((rarity) => counts[rarity] > 0);
 
   return (
     <span className="deck-rarity-group">
       <span className="deck-rarity-group-label">{label}</span>
+      <span className="deck-rarity-total" aria-label={`${total} cards`}>
+        {total}
+      </span>
       {entries.map((rarity) => (
         <span
           className="deck-rarity-item"
@@ -405,19 +443,6 @@ function buildCurveColumns(cards: MainboardDeckListCard[]): DeckCurveColumn[] {
         cards: sortedCards,
       };
     });
-}
-
-function estimateCurveShellWidth(columnCount: number): number {
-  if (!Number.isFinite(columnCount) || columnCount <= 0) {
-    return DEFAULT_APP_SHELL_WIDTH;
-  }
-
-  const desiredWidth =
-    columnCount * CURVE_COLUMN_TARGET_WIDTH +
-    Math.max(0, columnCount - 1) * CURVE_COLUMN_TARGET_GAP +
-    CURVE_PANEL_CHROME_WIDTH;
-
-  return Math.min(MAX_CURVE_APP_SHELL_WIDTH, Math.max(DEFAULT_APP_SHELL_WIDTH, Math.ceil(desiredWidth)));
 }
 
 function buildCurveCardEntries(columnKey: string, cards: MainboardDeckListCard[]): DeckCurveCardEntry[] {
@@ -1104,9 +1129,9 @@ function DeckDetailSkeleton() {
       </div>
 
       <section className="panel decklist-panel">
-        <div className="panel-head">
-          <span className="skeleton-line skeleton-heading-sm" aria-hidden="true" />
-          <span className="skeleton-line skeleton-link" aria-hidden="true" />
+        <div className="deck-list-toolbar" aria-hidden="true">
+          <span className="skeleton-line skeleton-heading-sm" />
+          <span className="skeleton-line skeleton-link" />
         </div>
         <div className="stack-md">
           <div className="grid-cards deck-mainboard-skeleton-grid">
@@ -1131,6 +1156,8 @@ export function DeckDetailPage() {
   const activeSection: DeckSection = isRequestedSectionValid ? (requestedSection as DeckSection) : "decklist";
   const deckDisplayMode = parseDeckDisplayMode(searchParams.get("view"));
   const sectionTabBaseId = useId();
+  const curveCardScaleId = useId();
+  const [curveCardScale, setCurveCardScale] = useState(readCurveCardScale);
   const [arenaCopyStatus, setArenaCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
 
   const pageQuery = useQuery({
@@ -1140,18 +1167,21 @@ export function DeckDetailPage() {
   });
   const { data, isLoading } = pageQuery;
   const pageError = useQueryError(pageQuery);
+  const features = useFeatures();
   const guideStatusQuery = useQuery({
     queryKey: ["ai-status"],
     queryFn: api.aiStatus,
     staleTime: 1000 * 60 * 10,
+    enabled: features.ai,
   });
   const guidePrimerQuery = useQuery({
     queryKey: ["deck-primer", deckId],
     queryFn: () => api.deckPrimer(deckId),
-    enabled: Number.isFinite(deckId),
+    enabled: features.ai && Number.isFinite(deckId),
   });
-  const isGuideVisible = Boolean(guideStatusQuery.data?.available || guidePrimerQuery.data);
-  const isGuideVisibilityLoading = guideStatusQuery.isLoading || guidePrimerQuery.isLoading;
+  const isGuideVisible = features.ai && Boolean(guideStatusQuery.data?.available || guidePrimerQuery.data);
+  // A ?tab=guide link waits for the build's features before falling back.
+  const isGuideVisibilityLoading = features.isLoading || guideStatusQuery.isLoading || guidePrimerQuery.isLoading;
   const visibleSections = DECK_SECTIONS.filter(
     (section) => section.id !== "guide" || isGuideVisible || (activeSection === "guide" && isGuideVisibilityLoading),
   );
@@ -1164,6 +1194,9 @@ export function DeckDetailPage() {
           next.delete("tab");
         } else {
           next.set("tab", section);
+        }
+        if (section !== "notes") {
+          next.delete("note");
         }
         return next;
       },
@@ -1230,6 +1263,35 @@ export function DeckDetailPage() {
       quantity: card.quantity,
     }));
   }, [data?.cards, selectedVersion]);
+  // Notes link every card the deck has ever held, so a guide naming a cut card still previews it.
+  const noteCards = useMemo(() => {
+    const seen = new Set<number>();
+    const out: Array<{ cardId: number; cardName?: string }> = [];
+    for (const card of [...(data?.cards ?? []), ...(data?.versions ?? []).flatMap((version) => version.cards)]) {
+      if (!seen.has(card.cardId)) {
+        seen.add(card.cardId);
+        out.push({ cardId: card.cardId, cardName: card.cardName });
+      }
+    }
+    return out;
+  }, [data?.cards, data?.versions]);
+  const currentDeckCards = currentVersion?.cards.length ? currentVersion.cards : data?.cards ?? [];
+  const selectedNoteParam = Number(searchParams.get("note"));
+  const selectedNoteId = Number.isInteger(selectedNoteParam) && selectedNoteParam > 0 ? selectedNoteParam : null;
+  const selectNote = (noteId: number | null) => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (noteId == null) {
+          next.delete("note");
+        } else {
+          next.set("note", noteId.toString());
+        }
+        return next;
+      },
+      { replace: true, state: location.state, preventScrollReset: true },
+    );
+  };
   const arenaDeckText = useMemo(() => {
     try {
       return formatArenaDeck(cards);
@@ -1381,35 +1443,6 @@ export function DeckDetailPage() {
     });
   }, [sideboardCards, sideboardMetadataByCardID]);
 
-  const curveShellWidth = useMemo(() => {
-    const maxColumnCount = Math.max(
-      buildCurveColumns(enrichedMainboardCards).length,
-      buildCurveColumns(enrichedSideboardCards).length,
-    );
-    return estimateCurveShellWidth(maxColumnCount);
-  }, [enrichedMainboardCards, enrichedSideboardCards]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-
-    const shouldUseWideCurveShell =
-      activeSection === "decklist" && deckDisplayMode === "curve" && curveShellWidth > DEFAULT_APP_SHELL_WIDTH;
-    document.body.classList.toggle("has-wide-deck-curve", shouldUseWideCurveShell);
-
-    if (shouldUseWideCurveShell) {
-      document.body.style.setProperty("--deck-curve-shell-width", `${curveShellWidth}px`);
-    } else {
-      document.body.style.removeProperty("--deck-curve-shell-width");
-    }
-
-    return () => {
-      document.body.classList.remove("has-wide-deck-curve");
-      document.body.style.removeProperty("--deck-curve-shell-width");
-    };
-  }, [activeSection, curveShellWidth, deckDisplayMode]);
-
   const isMainboardMetadataLoading = mainCardPreviewQueries.some((query) => query.isPending);
   const isSideboardMetadataLoading = sideboardPreviewQueries.some((query) => query.isPending);
   const isCardMetadataLoading = isMainboardMetadataLoading || isSideboardMetadataLoading;
@@ -1508,14 +1541,7 @@ export function DeckDetailPage() {
     return <NotFoundState title="This deck doesn't exist." backTo="/decks" backLabel="Back to decks" />;
   }
   if (isNotFound(pageError.error)) {
-    return (
-      <NotFoundState
-        title="This deck doesn't exist."
-        detail={`Ponder has no record of deck #${deckId}. The link may be out of date.`}
-        backTo="/decks"
-        backLabel="Back to decks"
-      />
-    );
+    return <HistoryNotFound kind="deck" id={deckId} />;
   }
   if (pageError.error) {
     return <QueryErrorState view={pageError} size="page" actions={<BackLink to="/decks">Back to decks</BackLink>} />;
@@ -1533,6 +1559,7 @@ export function DeckDetailPage() {
       (current) => {
         const next = new URLSearchParams(current);
         next.delete("tab");
+        next.delete("note");
         if (version.id === currentVersion?.id) {
           next.delete("version");
         } else {
@@ -1572,11 +1599,7 @@ export function DeckDetailPage() {
     arenaCopyStatus === "copied" ? "Copied for Arena" : arenaCopyStatus === "failed" ? "Copy failed" : "Copy to Arena";
 
   return (
-    <div
-      className={`stack-lg deck-detail-stack ${
-        activeSection === "decklist" && deckDisplayMode !== "list" ? "is-curve-layout" : ""
-      }`}
-    >
+    <div className={`stack-lg deck-detail-stack${activeSection === "matches" ? " is-fill" : ""}`}>
       <section className="panel deck-detail-summary-panel">
         <div className="deck-detail-summary-row">
           <div className="deck-detail-identity">
@@ -1619,28 +1642,64 @@ export function DeckDetailPage() {
           role="tabpanel"
           aria-labelledby={sectionTabID(sectionTabBaseId, "decklist")}
         >
-          <div className="panel-head">
-            <div>
-              <h3>Decklist</h3>
-              {selectedVersion ? (
-                <p className="deck-version-viewing-note">
-                  Viewing version {selectedVersion.versionNumber.toLocaleString()}
-                  {selectedVersion.id === currentVersion?.id ? " (current)" : ""}
-                  {selectedVersion.effectiveAt ? ` · Observed ${formatDateTime(selectedVersion.effectiveAt)}` : ""}
-                </p>
-              ) : null}
-              {!isCardMetadataLoading ? (
-                <div className="deck-rarity-summary">
-                  <RaritySummaryGroup label="Main" cards={enrichedMainboardCards} />
-                  <RaritySummaryGroup label="Side" cards={enrichedSideboardCards} />
+          <div className="deck-list-toolbar">
+            <div className="deck-list-toolbar-group">
+              <div className="tabs tabs--sm deck-view-toggle" role="group" aria-label="Deck display mode">
+                {DECK_DISPLAY_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className={`tab ${deckDisplayMode === mode.id ? "is-active" : ""}`}
+                    aria-pressed={deckDisplayMode === mode.id}
+                    onClick={() => setDeckDisplayMode(mode.id)}
+                  >
+                    {mode.icon}
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              <div className="deck-rarity-summary">
+                <RaritySummaryGroup label="Main" cards={enrichedMainboardCards} />
+                <RaritySummaryGroup label="Side" cards={enrichedSideboardCards} />
+              </div>
+              {deckDisplayMode === "curve" ? (
+                <div className="deck-curve-size">
+                  <label htmlFor={curveCardScaleId}>Card size</label>
+                  <input
+                    id={curveCardScaleId}
+                    type="range"
+                    min={CURVE_CARD_SCALE.min}
+                    max={CURVE_CARD_SCALE.max}
+                    step={CURVE_CARD_SCALE.step}
+                    value={curveCardScale}
+                    aria-valuetext={`${curveCardScale}%`}
+                    onChange={(event) => {
+                      const next = Number(event.target.value);
+                      setCurveCardScale(next);
+                      storeCurveCardScale(next);
+                    }}
+                  />
+                  <span className="deck-curve-size-value" aria-hidden="true">{curveCardScale}%</span>
                 </div>
               ) : null}
             </div>
-            <div className="deck-detail-actions">
-              {selectedVersion && currentVersion && selectedVersion.id !== currentVersion.id ? (
-                <button type="button" className="text-link" onClick={() => selectDeckVersion(currentVersion)}>
-                  Return to current version
-                </button>
+            <div className="deck-list-toolbar-group deck-list-toolbar-group--end">
+              {selectedVersion ? (
+                <p className="deck-version-viewing-note">
+                  v{selectedVersion.versionNumber.toLocaleString()}
+                  {selectedVersion.id === currentVersion?.id ? (
+                    <span className="deck-version-viewing-current"> (current)</span>
+                  ) : null}
+                  {selectedVersion.effectiveAt ? ` · Observed ${formatDateTime(selectedVersion.effectiveAt)}` : ""}
+                  {currentVersion && selectedVersion.id !== currentVersion.id ? (
+                    <>
+                      {" · "}
+                      <button type="button" className="text-link" onClick={() => selectDeckVersion(currentVersion)}>
+                        Return to current
+                      </button>
+                    </>
+                  ) : null}
+                </p>
               ) : null}
               <button
                 type="button"
@@ -1652,39 +1711,20 @@ export function DeckDetailPage() {
                 onClick={() => void copyDeckForArena()}
                 title={arenaDeckText ? "Copy this deck in MTG Arena import format" : "Card names are unavailable for export"}
               >
+                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="7" height="7" rx="1" />
+                  <path d="M1.5 8V2.5a1 1 0 0 1 1-1H8" />
+                </svg>
                 <span aria-live="polite">{arenaCopyLabel}</span>
               </button>
-              <div className="tabs tabs--sm deck-view-toggle" role="group" aria-label="Deck display mode">
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "list" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "list"}
-                  onClick={() => setDeckDisplayMode("list")}
-                >
-                  List
-                </button>
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "curve" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "curve"}
-                  onClick={() => setDeckDisplayMode("curve")}
-                >
-                  Curve
-                </button>
-                <button
-                  type="button"
-                  className={`tab ${deckDisplayMode === "visual" ? "is-active" : ""}`}
-                  aria-pressed={deckDisplayMode === "visual"}
-                  onClick={() => setDeckDisplayMode("visual")}
-                >
-                  Visual
-                </button>
-              </div>
             </div>
           </div>
           <DeckVersionChanges version={selectedVersion} previousVersion={previousVersion} />
 
-        <div className="stack-md">
+        <div
+          className="stack-md"
+          style={{ "--deck-curve-card-scale": curveCardScale / 100 } as CSSProperties}
+        >
           {deckDisplayMode === "curve" ? (
             isMainboardMetadataLoading ? (
               <DeckCurveSkeleton title="Mainboard" />
@@ -1753,10 +1793,28 @@ export function DeckDetailPage() {
         >
           <DeckAnalyticsPanel deckId={deckId} versions={versions} />
           {/draft|sealed|limited/.test(`${data.format} ${data.eventName}`.toLowerCase()) ? (
-            <LimitedMatchupsPanel setCode={parseEventName(data.eventName).setCode ?? ""} />
+            <LimitedMatchupsPanel poolKey={limitedMatchupKey(data.eventName)} />
           ) : (
             <DeckMatchupsPanel deckId={deckId} />
           )}
+        </div>
+      ) : null}
+
+      {activeSection === "notes" ? (
+        <div
+          id={sectionPanelID(sectionTabBaseId, "notes")}
+          role="tabpanel"
+          aria-labelledby={sectionTabID(sectionTabBaseId, "notes")}
+        >
+          <DeckNotesPanel
+            key={deckId}
+            deckId={deckId}
+            cards={noteCards}
+            currentCards={currentDeckCards}
+            currentVersion={currentVersion?.versionNumber}
+            selectedNoteId={selectedNoteId}
+            onSelectNote={selectNote}
+          />
         </div>
       ) : null}
 
@@ -1777,65 +1835,26 @@ export function DeckDetailPage() {
       ) : null}
 
       {activeSection === "matches" ? (
-        <section
+        <div
           id={sectionPanelID(sectionTabBaseId, "matches")}
-          className="panel"
+          className="deck-matches"
           role="tabpanel"
           aria-labelledby={sectionTabID(sectionTabBaseId, "matches")}
         >
-        <div className="panel-head">
-          <h3>Matches with this deck</h3>
-          <p>{matches.length} matches</p>
+          <section className="panel deck-matches-panel">
+            <div className="panel-head">
+              <h3>Matches with this deck</h3>
+              <p>
+                {matches.length.toLocaleString()} {matches.length === 1 ? "match" : "matches"}
+              </p>
+            </div>
+            {matches.length === 0 ? (
+              <StatusMessage>No matches recorded with this deck yet.</StatusMessage>
+            ) : (
+              <MatchTable matches={matches} setLookup={setLookup} singleDeck />
+            )}
+          </section>
         </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Started</th>
-                <th>Event</th>
-                <th>Opponent</th>
-                <th>Result</th>
-                <th>Turns</th>
-                <th>Duration</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((match) => (
-                <tr key={match.id}>
-                  <td>{formatDateTime(match.startedAt)}</td>
-                  <td>
-                    <EventLabel eventName={match.eventName} lookup={setLookup} />
-                  </td>
-                  <td>
-                    <div className="deck-match-opponent-cell">
-                      <span>{match.opponent || "-"}</span>
-                      <DeckColorIdentity
-                        className="deck-match-opponent-colors"
-                        colors={match.opponentDeckColors}
-                        known={match.opponentDeckColorsKnown}
-                      />
-                    </div>
-                  </td>
-                  <td>
-                    <ResultPill result={match.result} />
-                  </td>
-                  <td>{match.turnCount ?? "-"}</td>
-                  <td>{formatDuration(match.secondsCount ?? undefined)}</td>
-                  <td>
-                    <ContextualLink
-                      className="text-link"
-                      to={`/matches/${match.id}`}
-                    >
-                      View
-                    </ContextualLink>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </section>
       ) : null}
     </div>
   );

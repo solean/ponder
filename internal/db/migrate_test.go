@@ -343,3 +343,61 @@ func TestVersion2DatabaseGainsCardPreviewColorIdentity(t *testing.T) {
 		t.Fatalf("synced_at after upgrade = %v, %v; want cleared", syncedAt, err)
 	}
 }
+
+func TestVersion5DatabaseSyncsCardPreviewsAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database, _ := openMigrationTestDB(t)
+	if err := migrateTo(ctx, database, migrations[:5]); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(database)
+	if err := store.UpsertCardPreviews(ctx, []CardPreview{{ArenaID: 101, Name: "Island", ImageURL: "island"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCardPreviewsSyncedAt(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	if syncedAt, err := store.CardPreviewsSyncedAt(ctx); err != nil || !syncedAt.IsZero() {
+		t.Fatalf("synced_at after upgrade = %v, %v; want cleared", syncedAt, err)
+	}
+	// Previews keep working until the download finishes.
+	if stored, err := store.LookupCardPreviews(ctx, []int64{101}); err != nil || len(stored) != 1 {
+		t.Fatalf("stored previews after upgrade = %v, %v; want the row kept", stored, err)
+	}
+}
+
+func TestVersion4DatabaseDerivesLandStatsAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database, _ := openMigrationTestDB(t)
+	if err := migrateTo(ctx, database, migrations[:4]); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, database, `INSERT INTO matches (id, arena_match_id, created_at, updated_at)
+		VALUES (1, 'kept-match', '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`)
+	mustExec(t, database, `INSERT INTO match_analytics_coverage (match_id, derived_at) VALUES (1, '2026-07-19T00:00:00Z')`)
+
+	if err := Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	version := func() (got int) {
+		if err := database.QueryRow(`SELECT land_stats_version FROM match_analytics_coverage WHERE match_id = 1`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := version(); got != 0 {
+		t.Fatalf("land stats version after upgrade = %d, want 0", got)
+	}
+	if err := NewStore(database).EnsureMatchAnalytics(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != landStatsVersion {
+		t.Fatalf("land stats version once opened = %d, want %d", got, landStatsVersion)
+	}
+}

@@ -1,13 +1,17 @@
+import { useRef, type CSSProperties } from "react";
 import { LoadingMessage } from "../LoadingMessage";
 import { clearReplayKind, readReplayKind, saveReplayGame } from "../../lib/replay/position";
 import { Link } from "react-router-dom";
 import type { useMatchReplay } from "../../lib/replay/useMatchReplay";
 import type { MatchReplayView } from "../../lib/replay/useMatchReplayView";
+import { useFitToViewport } from "../../lib/replay/useFitToViewport";
+import { usePreloadedArt } from "../../lib/replay/usePreloadedArt";
 import { replayRecordingCoverage } from "../../lib/replay/recordingCoverage";
 import type { Match } from "../../lib/types";
 import { ErrorState } from "../ErrorState";
 import { StatusMessage } from "../StatusMessage";
 import type { MatchGameTabState } from "./MatchGameTabs";
+import type { ReplayTurnRequest } from "./types";
 import { MatchGameTabs } from "./MatchGameTabs";
 import { MatchReplayFrameBoard } from "./MatchReplayFrameBoard";
 import { MatchSideboardChangesPanel } from "./MatchSideboardChangesPanel";
@@ -20,7 +24,16 @@ export function MatchReplayPanel({
   timelineError,
   view,
   gameTabs,
+  opponentName,
+  gameResults,
+  openTurn,
+  onOpenTurnUsed,
 }: {
+  /** A turn picked on another tab, for the replay to open on once it loads. */
+  openTurn?: ReplayTurnRequest | null;
+  onOpenTurnUsed?: () => void;
+  opponentName?: string;
+  gameResults?: ReadonlyMap<number, "win" | "loss" | "draw" | "unknown">;
   matchId: number;
   bestOf: Match["bestOf"];
   replayQuery: ReturnType<typeof useMatchReplay>;
@@ -46,6 +59,7 @@ export function MatchReplayPanel({
     boardPreviewByCardID,
     isBoardCardPreviewLoading,
   } = view;
+  const startTurn = openTurn?.gameNumber === activeTimelineGameNumber ? openTurn?.arenaTurn : undefined;
   const rawGameFrames = replayFrames.filter(frame => (frame.gameNumber && frame.gameNumber > 0 ? frame.gameNumber : 1) === (activeTimelineGameNumber ?? 1));
   const hasPlayableReplay = (activeReplayGroup?.frames.length ?? 0) > 0;
   const hasFallback = (activeTimelineGroup?.[1].length ?? 0) > 0;
@@ -66,6 +80,11 @@ export function MatchReplayPanel({
     hasPlayableReplay &&
     Boolean(activeReplayGroup) &&
     selectedKind !== "observed";
+  usePreloadedArt(boardPreviewByCardID);
+  // Measured here rather than in the board, which is rebuilt for each game, so
+  // the height carries over when the game changes.
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const fitHeight = useFitToViewport(boardRef, { min: 480, enabled: showsFrameBoard });
   const gameTabsNode =
     showTimelineGameTabs && activeTimelineGameNumber !== null ? (
       <MatchGameTabs
@@ -75,6 +94,16 @@ export function MatchReplayPanel({
         ariaLabel="Replay game selector"
         onSelect={setSelectedTimelineGameNumber}
         onKeyDown={handleTimelineGameTabKeyDown}
+        results={gameResults}
+      />
+    ) : null;
+  const sideboardNode =
+    bestOf === "bo3" &&
+    activeTimelineGameNumber !== null &&
+    activeTimelineGameNumber > 1 ? (
+      <MatchSideboardChangesPanel
+        gameNumber={activeTimelineGameNumber}
+        changes={activeTimelineGameAnalytics?.sideboardChanges}
       />
     ) : null;
   const recordingNode =
@@ -87,23 +116,26 @@ export function MatchReplayPanel({
   return (
     <section className="panel match-replay-panel">
       {showsFrameBoard ? (
-        <h3 className="visually-hidden">Game replay</h3>
+        <>
+          <h3 className="visually-hidden">Game replay</h3>
+          {gameTabsNode || sideboardNode ? (
+            <div className="match-replay-gamebar">
+              {gameTabsNode}
+              {sideboardNode}
+            </div>
+          ) : null}
+        </>
       ) : (
-        <div className="panel-head match-timeline-toolbar">
-          <div className="match-timeline-heading">
-            <h3>Game replay</h3>
+        <>
+          <div className="panel-head match-timeline-toolbar">
+            <div className="match-timeline-heading">
+              <h3>Game replay</h3>
+            </div>
+            {gameTabsNode}
           </div>
-          {gameTabsNode}
-        </div>
+          {sideboardNode}
+        </>
       )}
-      {bestOf === "bo3" &&
-      activeTimelineGameNumber !== null &&
-      activeTimelineGameNumber > 1 ? (
-        <MatchSideboardChangesPanel
-          gameNumber={activeTimelineGameNumber}
-          changes={activeTimelineGameAnalytics?.sideboardChanges}
-        />
-      ) : null}
       <div className="stack-md">
         {replayQuery.error || timelineError ? (
           <div className="match-replay-recording-error">
@@ -134,6 +166,8 @@ export function MatchReplayPanel({
           <LoadingMessage>Checking replay recording…</LoadingMessage>
         ) : (
           <div
+            ref={boardRef}
+            style={fitHeight ? ({ "--replay-fit-height": `${fitHeight}px` } as CSSProperties) : undefined}
             id={showTimelineGameTabs ? activeTimelineGamePanelID : undefined}
             role={showTimelineGameTabs ? "tabpanel" : undefined}
             aria-labelledby={showTimelineGameTabs ? activeTimelineGameTabID : undefined}
@@ -147,8 +181,10 @@ export function MatchReplayPanel({
                 frames={activeReplayGroup.frames}
                 gameSummary={activeReplayGroup.summary}
                 previewByCardID={boardPreviewByCardID}
-                gameTabs={gameTabsNode}
                 recordingNotice={recordingNode}
+                opponentName={opponentName}
+                startTurn={startTurn}
+                onStartTurnUsed={onOpenTurnUsed}
               />
             ) : hasFallback && activeTimelineGroup ? (
               <>
@@ -159,6 +195,8 @@ export function MatchReplayPanel({
                   gameNumber={activeTimelineGroup[0]}
                   plays={activeTimelineGroup[1]}
                   previewByCardID={boardPreviewByCardID}
+                  startTurn={startTurn}
+                  onStartTurnUsed={onOpenTurnUsed}
                 />
               </>
             ) : rawGameFrames.length > 0 ? (
@@ -166,7 +204,9 @@ export function MatchReplayPanel({
             ) : null}
           </div>
         )}
-        {isBoardCardPreviewLoading ? (
+        {/* The board shows card names until art arrives; a line here would only
+            resize it. */}
+        {isBoardCardPreviewLoading && !showsFrameBoard ? (
           <LoadingMessage>Loading replay card art…</LoadingMessage>
         ) : null}
       </div>

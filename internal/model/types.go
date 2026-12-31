@@ -3,6 +3,9 @@ package model
 import "time"
 
 type ParseStats struct {
+	// HistoryChanged covers committed history only, excluding replay-only
+	// traffic and cursor updates. A later batch can still fail.
+	HistoryChanged   bool
 	LogPath          string
 	LinesRead        int64
 	BytesRead        int64
@@ -48,8 +51,20 @@ type MatchTagUsage struct {
 	Count int64  `json:"count"`
 }
 
-// MatchListResponse carries the total alongside the page so the UI can say
-// "showing N of M" instead of presenting the limit as the user's total.
+// MatchIndexEntry is the part of a match that search looks through.
+type MatchIndexEntry struct {
+	ID        int64    `json:"id"`
+	Opponent  string   `json:"opponent"`
+	EventName string   `json:"eventName"`
+	Format    string   `json:"format"`
+	DeckName  string   `json:"deckName"`
+	StartedAt string   `json:"startedAt"`
+	Result    string   `json:"result"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// MatchListResponse carries the total alongside the page, so a caller knows
+// whether older matches remain and never takes the limit for the user's total.
 type MatchListResponse struct {
 	Matches []MatchRow `json:"matches"`
 	Total   int64      `json:"total"`
@@ -97,8 +112,8 @@ type MatchReplayChangeRow struct {
 }
 
 type MatchReplayFrameObjectRow struct {
-	ID                   int64  `json:"id"`
-	FrameID              int64  `json:"frameId"`
+	ID                   int64  `json:"-"` // Row identity, 0 for archived frames; the web app keys on instanceId.
+	FrameID              int64  `json:"-"`
 	InstanceID           int64  `json:"instanceId"`
 	CardID               int64  `json:"cardId"`
 	CardName             string `json:"cardName,omitempty"`
@@ -144,7 +159,7 @@ type MatchReplayFrameRow struct {
 	WinningPlayerSide string                      `json:"winningPlayerSide,omitempty"`
 	WinReason         string                      `json:"winReason,omitempty"`
 	RecordedAt        string                      `json:"recordedAt,omitempty"`
-	ActionsJSON       string                      `json:"actionsJson,omitempty"`
+	ActionsJSON       string                      `json:"-"` // Large, and read only on the server (game reviews).
 	AnnotationsJSON   string                      `json:"annotationsJson,omitempty"`
 	Objects           []MatchReplayFrameObjectRow `json:"objects,omitempty"`
 	Changes           []MatchReplayChangeRow      `json:"changes,omitempty"`
@@ -212,10 +227,18 @@ type GameRow struct {
 	OpeningHandSource     string                   `json:"openingHandSource,omitempty"`
 	OpeningHandConfidence string                   `json:"openingHandConfidence"`
 	OpeningHands          []OpeningHandRow         `json:"openingHands"`
+	OpeningLibrary        *GameOpeningLibrary      `json:"openingLibrary,omitempty"`
 	LandAnalytics         *GameLandAnalytics       `json:"landAnalytics,omitempty"`
 	TurnStats             []GameTurnStatRow        `json:"turnStats"`
 	Flags                 []GameFlagRow            `json:"flags"`
 	SideboardChanges      *GameSideboardChangesRow `json:"sideboardChanges,omitempty"`
+}
+
+// GameOpeningLibrary is what was left to draw once the opening hand was kept.
+// Cards put on the bottom are left out, since normal draws never reach them.
+type GameOpeningLibrary struct {
+	Cards int64 `json:"cards"`
+	Lands int64 `json:"lands"`
 }
 
 // GameLandAnalytics describes only observed gameplay draw events and land opportunities.
@@ -483,6 +506,9 @@ type LimitedMatchupColorGroup struct {
 // opponent color pair (Archetype is blank on limited rows), and ColorGroups
 // split the same matches by your own deck's color identity.
 type LimitedMatchupSet struct {
+	// PoolKey selects drill-downs by expansion code or by Cube category.
+	// SetCode stays empty for Cube so it never triggers a set lookup.
+	PoolKey     string                     `json:"poolKey"`
 	SetCode     string                     `json:"setCode"`
 	Matches     RecordAgg                  `json:"matches"`
 	DeckCount   int64                      `json:"deckCount"`
@@ -588,6 +614,20 @@ type DeckPrimer struct {
 	Stale     bool   `json:"stale"`
 }
 
+// DeckNote is a note the user wrote about a deck, in markdown. Kind is
+// "primer", "sideboard" or "general". DeckVersion is the deck's newest version
+// number when the note was last edited, 0 when the deck had no versions.
+type DeckNote struct {
+	ID          int64  `json:"id"`
+	DeckID      int64  `json:"deckId"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	Content     string `json:"content"`
+	DeckVersion int64  `json:"deckVersion"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
+}
+
 // GameReview is a cached AI coaching review for one game in a match. Stale is
 // computed at read time from the review prompt's replay and analytics input.
 type GameReview struct {
@@ -653,6 +693,8 @@ type LiveDraft struct {
 	Pack    []DraftPickCard `json:"pack"`
 	// DisplayPack follows Arena visual order when every card has local sort metadata.
 	DisplayPack []DraftPickCard `json:"displayPack,omitempty"`
+	// DeckView is "column" or "list", or empty when Arena's choice isn't known.
+	DeckView string `json:"deckView,omitempty"`
 }
 
 type LiveMatch struct {
@@ -731,6 +773,8 @@ type CardStatsResponse struct {
 	// GIH win rate across all cards, weighted by GIH games: the format baseline.
 	MeanGIHWinRate *float64   `json:"meanGihWinRate,omitempty"`
 	Cards          []CardStat `json:"cards"`
+	// Equivalent Arena printing ID → rated ID. Aliases do not count as extra games.
+	PrintingAliases map[int64]int64 `json:"printingAliases,omitempty"`
 }
 
 // ArenaAccount is one MTG Arena account whose data this database holds.

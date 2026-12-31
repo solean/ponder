@@ -8,6 +8,7 @@ export type BreadcrumbParent = BreadcrumbItem & {
 };
 
 export type BreadcrumbNavigationState = {
+  account?: string;
   breadcrumbParents: BreadcrumbParent[];
 };
 
@@ -51,10 +52,11 @@ function isSection(value: string | undefined): value is Section {
   return Object.prototype.hasOwnProperty.call(sectionLabels, value);
 }
 
-export function breadcrumbParentsFromState(state: unknown): BreadcrumbParent[] {
+export function breadcrumbParentsFromState(state: unknown, account = ""): BreadcrumbParent[] {
   if (!state || typeof state !== "object") return [];
 
-  const parents = (state as Partial<BreadcrumbNavigationState>).breadcrumbParents;
+  const { account: source = "", breadcrumbParents: parents } = state as Partial<BreadcrumbNavigationState>;
+  if (source !== account) return [];
   if (!Array.isArray(parents)) return [];
 
   return parents.flatMap((parent) => {

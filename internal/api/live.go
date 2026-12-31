@@ -11,6 +11,9 @@ import (
 	"github.com/solean/ponder/internal/model"
 )
 
+// projectLiveDeck adds remaining-library counts to a decklist and totals them.
+// Face-down cards outside the library lower only the total, because nothing
+// says which card they are. The per-card counts can then add up to more.
 func projectLiveDeck(
 	cards []model.DeckCardRow,
 	knownOutsideLibrary map[int64]int64,
@@ -49,7 +52,13 @@ func projectLiveDeck(
 	if !stateAvailable || deckTotal == 0 {
 		return deck, deckTotal, nil
 	}
+	libraryCount = max(int64(0), libraryCount-knownOutsideLibrary[model.FaceDownCardID])
 	return deck, deckTotal, &libraryCount
+}
+
+type liveResponse struct {
+	Live            *model.LiveMatch `json:"live"`
+	HistoryRevision uint64           `json:"historyRevision,omitempty"`
 }
 
 // handleLive returns the match currently in progress with the current
@@ -61,6 +70,10 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var out liveResponse
+	if s.appState != nil && r.URL.Query().Get("view") == "titlebar" {
+		out.HistoryRevision = s.appState.LiveHistoryRevision()
+	}
 	ctx := r.Context()
 	id, ok, err := s.store.GetLiveMatchID(ctx)
 	if err != nil {
@@ -68,13 +81,13 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 
-	detail, err := s.store.GetMatchDetail(ctx, id)
+	match, opponentCards, err := s.store.GetMatchOverview(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusOK, map[string]any{"live": nil})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	if err != nil {
@@ -82,11 +95,10 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.enrichOpponentObservedCardNames(ctx, detail.OpponentObservedCards)
-	matchRows := []model.MatchRow{detail.Match}
+	s.enrichOpponentObservedCardNames(ctx, opponentCards)
+	matchRows := []model.MatchRow{match}
 	s.enrichMatchDeckColors(ctx, matchRows)
 
-	opponentCards := detail.OpponentObservedCards
 	if opponentCards == nil {
 		opponentCards = []model.OpponentObservedCardRow{}
 	}
@@ -109,8 +121,8 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 	deckSource := "submitted"
 	if !submitted {
 		deckSource = "unavailable"
-		if detail.Match.DeckID != nil && *detail.Match.DeckID > 0 {
-			deckCards, err = s.store.ListDeckCards(ctx, *detail.Match.DeckID)
+		if match.DeckID != nil && *match.DeckID > 0 {
+			deckCards, err = s.store.ListDeckCards(ctx, *match.DeckID)
 			if err != nil {
 				writeInternalError(w, "load the live match", err)
 				return
@@ -140,7 +152,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		mana = projectLiveMana(objects, pool, poolKnown, liveManaAbilities(ctx, objects))
 	}
 
-	live := model.LiveMatch{
+	out.Live = &model.LiveMatch{
 		Mana:                  mana,
 		Match:                 matchRows[0],
 		OpponentObservedCards: opponentCards,
@@ -151,7 +163,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		GameNumber:            game,
 		TurnNumber:            model.ArenaTurnToFullTurn(arenaTurn),
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"live": live})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleLiveDraft returns the pack Arena is showing in a draft in progress.
@@ -181,5 +193,6 @@ func (s *Server) handleLiveDraft(w http.ResponseWriter, r *http.Request) {
 		draft.Pack[i].CardName = names[draft.Pack[i].CardID]
 	}
 	draft.DisplayPack = draftDisplayPack(ctx, draft.Pack)
+	draft.DeckView = string(s.liveArenaDeckView())
 	writeJSON(w, http.StatusOK, map[string]any{"draft": draft})
 }

@@ -83,7 +83,8 @@ tasks:
       - "**/*"
       - exclude: node_modules/**/*
     generates:
-      - dist/**/*
+      # Not dist/**/*, which the checked-in placeholder would satisfy.
+      - dist/index.html
     deps:
       - task: install:frontend:deps
       - task: generate:bindings

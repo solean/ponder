@@ -142,11 +142,20 @@ test("a panel that fails keeps its heading and shows the panel-size error", asyn
   expect(alert?.textContent).toContain("Couldn't load matchups.");
 });
 
-test("the draft pool says the deck failed to load, not that Arena never sent one", async () => {
-  failures.set("/api/decks", { status: 500, error: "Couldn't load decks." });
+test("the draft pool says the deck failed to load, not that there isn't one", async () => {
+  failures.set("/api/decks/5", { status: 500, error: "Couldn't load the deck." });
   const pick = { id: 1, packNumber: 1, pickNumber: 1, pickedCardIds: "101", packCardIds: "101", pickTs: "2026-11-01T00:00:00Z" };
-  await renderAt("/drafts/1", "/drafts/:draftId", <DraftPoolPanel eventName="PremierDraft_TST" picks={[pick]} />);
+  await renderAt("/drafts/1", "/drafts/:draftId", <DraftPoolPanel deckId={5} picks={[pick]} />);
 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load the submitted deck.");
-  expect(container.textContent).not.toContain("has not reported a submitted deck");
+  expect(container.textContent).not.toContain("No submitted deck");
+});
+
+test("the draft pool doesn't look for a deck the server didn't link", async () => {
+  const pick = { id: 1, packNumber: 1, pickNumber: 1, pickedCardIds: "101", packCardIds: "101", pickTs: "2026-11-01T00:00:00Z" };
+  await renderAt("/drafts/1", "/drafts/:draftId", <DraftPoolPanel deckId={null} picks={[pick]} />);
+
+  expect(container.textContent).toContain("No submitted deck found for this draft yet.");
+  expect(container.querySelector("a")).toBeNull();
+  expect(requests.filter((path) => path.startsWith("/api/decks"))).toEqual([]);
 });

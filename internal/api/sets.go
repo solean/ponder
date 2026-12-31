@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -55,7 +54,7 @@ func parseSetCodes(raw string) []string {
 func (s *Server) resolveSets(ctx context.Context, codes []string) map[string]model.SetInfo {
 	resolved, err := s.store.LookupSets(ctx, codes)
 	if err != nil {
-		log.Printf("set lookup failed: %v", err)
+		logRequestError("set lookup failed: %v", err)
 		resolved = map[string]model.SetInfo{}
 	}
 
@@ -78,7 +77,7 @@ func (s *Server) resolveSets(ctx context.Context, codes []string) map[string]mod
 
 	if len(newlyResolved) > 0 {
 		if err := s.store.UpsertSets(ctx, newlyResolved); err != nil {
-			log.Printf("set cache upsert failed: %v", err)
+			logRequestError("set cache upsert failed: %v", err)
 		}
 	}
 

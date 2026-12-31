@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import {
   MODE_STORAGE_KEY,
@@ -15,6 +15,7 @@ import {
 } from "../lib/theme";
 import { APP_NAME } from "../lib/branding";
 import { useArenaAccountRefresh } from "../lib/useArenaAccounts";
+import { useScrollRestoration } from "../lib/useScrollRestoration";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
 import { CommandPalette } from "./CommandPalette";
 import { ConfigResetNotice } from "./ConfigResetNotice";
@@ -22,6 +23,7 @@ import { DetailedLogsNotice } from "./DetailedLogsNotice";
 import { AppErrorFallback, ErrorBoundary } from "./ErrorBoundary";
 import { LiveStatus } from "./LiveStatus";
 import { Plasma } from "./Plasma";
+import { UnsavedDeckNotesNotice } from "./UnsavedDeckNotesNotice";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { OrbLogo } from "./OrbLogo";
 
@@ -36,12 +38,19 @@ const tabs = [
 
 // Temporary kill switch while investigating frontend jank from the fixed WebGL background.
 const ENABLE_BACKGROUND_ANIMATION = false;
-const scrollPositions = new Map<string, number>();
+
+/* Matches is locked to the window's height; Drafts and a deck's Matches tab
+   fill it but can outgrow it. */
+function shellLayoutClass(pathname: string, search: string): string {
+  if (pathname === "/matches") return " is-viewport-page";
+  if (pathname === "/drafts") return " is-fill-page";
+  if (pathname.startsWith("/decks/") && new URLSearchParams(search).get("tab") === "matches") return " is-fill-page";
+  return "";
+}
 
 export function Layout() {
-  useArenaAccountRefresh();
+  const account = useArenaAccountRefresh();
   const location = useLocation();
-  const navigationType = useNavigationType();
   // The content pane, not the document, scrolls so the titlebar and scrollbar
   // never overlap.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -80,21 +89,11 @@ export function Layout() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    return () => {
-      if (scroller) scrollPositions.set(location.key, scroller.scrollTop);
-    };
-  }, [location.key]);
-
-  useEffect(() => {
-    const top = navigationType === "POP" ? (scrollPositions.get(location.key) ?? 0) : 0;
-    scrollRef.current?.scrollTo({ top, left: 0, behavior: "auto" });
-  }, [location.key, navigationType]);
+  useScrollRestoration(scrollRef);
 
   return (
     <ThemeContext.Provider value={themeContextValue}>
-      <BreadcrumbProvider>
+      <BreadcrumbProvider account={account}>
         {ENABLE_BACKGROUND_ANIMATION ? (
           <div className="plasma-bg" aria-hidden="true">
             <Plasma
@@ -127,7 +126,7 @@ export function Layout() {
             </nav>
             <div className="topbar-controls">
               <ErrorBoundary label="CommandPalette" fallback={() => null}>
-                <CommandPalette />
+                <CommandPalette key={account} />
               </ErrorBoundary>
               <ErrorBoundary label="UpdateIndicator" fallback={() => null}>
                 <UpdateIndicator />
@@ -139,7 +138,7 @@ export function Layout() {
             </div>
           </header>
           <div ref={scrollRef} className="app-scroll">
-            <div className={`app-shell${location.pathname === "/matches" ? " is-viewport-page" : ""}`}>
+            <div className={`app-shell${shellLayoutClass(location.pathname, location.search)}`}>
               <main id="main-content" className="content">
                 <div className="page-context-bar">
                   <Breadcrumbs />
@@ -147,11 +146,14 @@ export function Layout() {
                 <ErrorBoundary label="ConfigResetNotice" fallback={() => null}>
                   <ConfigResetNotice />
                 </ErrorBoundary>
+                <ErrorBoundary label="UnsavedDeckNotesNotice" fallback={() => null}>
+                  <UnsavedDeckNotesNotice />
+                </ErrorBoundary>
                 <ErrorBoundary label="DetailedLogsNotice" fallback={() => null}>
                   <DetailedLogsNotice onOverview={location.pathname === "/"} />
                 </ErrorBoundary>
                 <ErrorBoundary
-                  key={location.pathname}
+                  key={location.pathname === "/settings" ? location.pathname : `${account}:${location.pathname}`}
                   label="page"
                   fallback={(error, reset) => <AppErrorFallback error={error} onRetry={reset} scope="page" />}
                 >

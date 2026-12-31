@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import { api } from "../lib/api";
+import { liveHistoryRefresh } from "../lib/refreshData";
 import { formatRelativeTime } from "../lib/format";
 import { parseEventName } from "../lib/events";
 import type { RuntimeStatus } from "../lib/types";
@@ -67,8 +68,8 @@ export function trackerSummary(status: RuntimeStatus | undefined, isError: boole
 export function LiveStatus() {
   const queryClient = useQueryClient();
   const { data } = useQuery({
-    queryKey: ["live"],
-    queryFn: api.live,
+    queryKey: ["live", "titlebar"],
+    queryFn: api.titlebarLive,
     refetchInterval: (query) => (query.state.data?.live ? 2000 : 5000),
     refetchIntervalInBackground: false,
   });
@@ -83,18 +84,10 @@ export function LiveStatus() {
   });
 
   const live = data?.live ?? null;
-  const liveMatchId = live?.match.id ?? null;
-
-  // When a match starts or ends, nudge the rest of the app to refresh so the
-  // Matches/Overview views reflect it without a manual reload.
-  const previousMatchId = useRef<number | null>(null);
+  const refresh = useMemo(() => liveHistoryRefresh(queryClient), [queryClient]);
   useEffect(() => {
-    if (previousMatchId.current !== liveMatchId) {
-      previousMatchId.current = liveMatchId;
-      queryClient.invalidateQueries({ queryKey: ["matches"] });
-      queryClient.invalidateQueries({ queryKey: ["overview"] });
-    }
-  }, [liveMatchId, queryClient]);
+    if (data) void refresh(data.historyRevision ?? 0, data.live?.match.id ?? null);
+  }, [data, refresh]);
 
   // A tracking problem outranks the match in progress, as in the menu bar.
   const statusProblem =

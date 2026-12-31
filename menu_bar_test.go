@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/solean/ponder/internal/appstate"
+	"github.com/solean/ponder/internal/db"
 )
 
 func TestTrackingMenuBarStatus(t *testing.T) {
@@ -88,5 +91,40 @@ func TestUpdateMenuLabel(t *testing.T) {
 				t.Fatalf("label = %q; want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadMenuBarLiveMatchSkipsAbandonedMatch(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+	if err := db.Init(ctx, database); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	store := db.NewStore(database)
+	startMatch := func(arenaID string, ago time.Duration) {
+		t.Helper()
+		tx, err := store.BeginTx(ctx)
+		if err != nil {
+			t.Fatalf("begin tx: %v", err)
+		}
+		if _, err := store.UpsertMatchStart(ctx, tx, arenaID, "Ladder", 1, time.Now().Add(-ago).UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatalf("upsert match: %v", err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+	}
+
+	startMatch("abandoned", 30*time.Minute)
+	if live, err := loadMenuBarLiveMatch(ctx, store); err != nil || live != nil {
+		t.Fatalf("abandoned match = %+v, %v; want none", live, err)
+	}
+	startMatch("playing", time.Minute)
+	if live, err := loadMenuBarLiveMatch(ctx, store); err != nil || live == nil {
+		t.Fatalf("active match = %+v, %v; want a live match", live, err)
 	}
 }

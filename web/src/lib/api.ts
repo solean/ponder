@@ -1,8 +1,11 @@
 import { ApiError, BACKEND_UNREACHABLE_MESSAGE, apiErrorFromResponse, requestJSON } from "./apiError";
+import { MATCH_PAGE_SIZE, fetchMatchHistory } from "./matchHistory";
 import type { OverlaySettings } from "./overlaySettings";
-import { waitForBackend } from "./startup";
+import { expandCompactReplay, type CompactReplay } from "./replay/compact";
+import { waitForBackend, type StartupTarget } from "./startup";
 import type {
   AiStatus,
+  Features,
   ActivityDayBoundary,
   ArenaAccounts,
   ArenaStatus,
@@ -15,6 +18,8 @@ import type {
   DeckAnalyticsGameRef,
   DeckAnalyticsGamesParams,
   DeckDetail,
+  DeckNote,
+  DeckNoteInput,
   DeckPrimer,
   DeckSummary,
   DraftAnalyticsResponse,
@@ -29,6 +34,7 @@ import type {
   GameReview,
   MatchCardPlay,
   MatchDetail,
+  MatchIndexEntry,
   MatchList,
   MatchReplayFrame,
   MatchReplayStatus,
@@ -106,16 +112,23 @@ function analyticsGamesSearch(params: DeckAnalyticsGamesParams): URLSearchParams
 
 export const api = {
   waitForStartup: (signal: AbortSignal) => waitForBackend(`${API_BASE}/api/health`, signal),
+  // These three exist only while startup has failed.
+  retryStartup: () => postJSON<{ status: string }>("/api/startup/retry"),
+  quitFromStartup: () => postJSON<{ status: string }>("/api/startup/quit"),
+  openFromStartup: (target: StartupTarget) => postJSON<{ ok: boolean }>("/api/startup/open", { target }),
   overview: () => getJSON<Overview>("/api/overview"),
   dailyActivity: (days: ActivityDayBoundary[]) =>
     postJSON<DailyActivityTotals[]>("/api/activity", { days }),
   rankHistory: () => getJSON<RankHistoryPoint[]>("/api/rank-history"),
   economy: () => getJSON<EconomyHistory>("/api/economy"),
-  matches: (limit = 500) => getJSON<MatchList>(`/api/matches?limit=${limit}`),
+  recentMatches: (limit: number) => getJSON<MatchList>(`/api/matches?limit=${limit}`),
+  allMatches: () =>
+    fetchMatchHistory((before) => getJSON<MatchList>(`/api/matches?limit=${MATCH_PAGE_SIZE}${before ? `&before=${before}` : ""}`)),
+  matchIndex: () => getJSON<MatchIndexEntry[]>("/api/matches/index"),
   matchDetail: (matchId: number) => getJSON<MatchDetail>(`/api/matches/${matchId}`),
   matchTimeline: (matchId: number) => getJSON<MatchCardPlay[]>(`/api/matches/${matchId}/timeline`),
-  matchReplay: (matchId: number, signal?: AbortSignal) =>
-    getJSON<MatchReplayFrame[]>(`/api/matches/${matchId}/replay`, signal),
+  matchReplay: async (matchId: number, signal?: AbortSignal): Promise<MatchReplayFrame[]> =>
+    expandCompactReplay(await getJSON<CompactReplay>(`/api/matches/${matchId}/replay`, signal)),
   matchReplayStatus: (matchId: number, signal?: AbortSignal) =>
     getJSON<MatchReplayStatus>(`/api/matches/${matchId}/replay-status`, signal),
   gameReview: (matchId: number, gameNumber: number) =>
@@ -144,8 +157,8 @@ export const api = {
     if (format) search.set("format", format);
     return getJSON<LimitedMatchupsResponse>(`/api/limited/matchups?${search.toString()}`);
   },
-  limitedMatchupRefs: (setCode: string, colorsKey: string, group: string | null, format: string | null = null) => {
-    const search = new URLSearchParams({ set: setCode, colors: colorsKey });
+  limitedMatchupRefs: (poolKey: string, colorsKey: string, group: string | null, format: string | null = null) => {
+    const search = new URLSearchParams({ set: poolKey, colors: colorsKey });
     // Absent group = the set-level rows; an empty group is the unknown-own-colors bucket.
     if (group != null) search.set("group", group);
     if (format) search.set("format", format);
@@ -180,6 +193,7 @@ export const api = {
   cardStats: (eventName: string) =>
     getJSON<CardStatsResponse>(`/api/card-stats?event=${encodeURIComponent(eventName)}`),
   live: () => getJSON<{ live: LiveMatch | null }>("/api/live"),
+  titlebarLive: () => getJSON<{ live: LiveMatch | null; historyRevision?: number }>("/api/live?view=titlebar"),
   liveDraft: (signal?: AbortSignal) => getJSON<{ draft: LiveDraft | null }>("/api/live/draft", signal),
   overlaySettings: () => getJSON<OverlaySettings>("/api/overlay/settings"),
   saveOverlaySettings: (settings: OverlaySettings) => postJSON<OverlaySettings>("/api/overlay/settings", settings),
@@ -206,8 +220,15 @@ export const api = {
   /** A plain download link, for browsers without the desktop app's save dialog. */
   exportDataURL: (dataset: DataExportDataset, format: DataExportFormat) =>
     `${API_BASE}/api/runtime/data/export?${new URLSearchParams({ dataset, format })}`,
+  features: () => getJSON<Features>("/api/features"),
   aiStatus: () => getJSON<AiStatus>("/api/ai/status"),
   deckPrimer: (deckId: number) => getJSONOrNull<DeckPrimer>(`/api/decks/${deckId}/primer`),
+  deckNotes: (deckId: number) => getJSON<DeckNote[]>(`/api/decks/${deckId}/notes`),
+  createDeckNote: (deckId: number, note: DeckNoteInput) => postJSON<DeckNote>(`/api/decks/${deckId}/notes`, note),
+  updateDeckNote: (deckId: number, noteId: number, note: DeckNoteInput) =>
+    postJSON<DeckNote>(`/api/decks/${deckId}/notes/${noteId}`, note),
+  deleteDeckNote: (deckId: number, noteId: number) =>
+    postJSON<{ deleted: boolean }>(`/api/decks/${deckId}/notes/${noteId}/delete`),
 };
 
 export type AIStreamHandlers<T> = {

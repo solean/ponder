@@ -25,6 +25,15 @@ type ArenaStatus struct {
 // backed by Launch Services; LocateArena is the portable fallback.
 type ArenaLocator func() ArenaStatus
 
+// ArenaDeckView is how Arena shows the deck being drafted, which decides where
+// it puts the pack. It is empty when Arena's choice isn't known.
+type ArenaDeckView string
+
+const (
+	ArenaDeckViewColumn ArenaDeckView = "column"
+	ArenaDeckViewList   ArenaDeckView = "list"
+)
+
 // arenaAppPaths lists where the Wizards, Epic, and Steam installers put Arena.
 func arenaAppPaths(home string) []string {
 	paths := []string{

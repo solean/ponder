@@ -20,6 +20,13 @@ func TestEventCategory(t *testing.T) {
 		"Play":                       "Play",
 		"Some_New_Event":             "Some New Event",
 		"":                           "Unknown",
+
+		"CubeDraft_Powered_20261215":          "Powered Cube Draft",
+		"CubeDraft_Power":                     "Powered Cube Draft",
+		"CubeDraft_PowerTraditional_20261215": "Traditional Powered Cube Draft",
+		"CubeDraft_PoweredTraditional":        "Traditional Powered Cube Draft",
+		"CubeDraft_Powered_PickTwo":           "Pick Two Powered Cube Draft",
+		"CubeDraft_Arena":                     "Cube Draft",
 	}
 	for eventName, want := range cases {
 		if got := EventCategory(eventName); got != want {

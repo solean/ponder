@@ -107,6 +107,14 @@ describe("breadcrumbsForPath", () => {
     });
   });
 
+  test("ignores deck names from a different account in browser history", () => {
+    const parents = [{ label: "Azorius Control", to: "/decks/42" }];
+    const state = { account: "PLAYER_A", breadcrumbParents: parents };
+    expect(breadcrumbParentsFromState(state, "PLAYER_A")).toEqual(parents);
+    expect(breadcrumbParentsFromState(state, "PLAYER_B")).toEqual([]);
+    expect(breadcrumbParentsFromState({ breadcrumbParents: parents }, "PLAYER_B")).toEqual([]);
+  });
+
   test("accepts only valid internal breadcrumb parents from navigation state", () => {
     expect(
       breadcrumbParentsFromState({

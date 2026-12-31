@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -50,14 +49,17 @@ func (s *Server) handleArenaAccounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// withArenaAccount limits every API request's lists and stats to the active
-// Arena account. Runtime controls and the account list itself read all data.
+// withArenaAccount scopes history, including the title bar's match link.
+// The overlay follows the game and draft being played even while browsing
+// another account. Runtime controls and the account list also read all data.
 func (s *Server) withArenaAccount(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Without runtime settings there is no selection: show everything.
 		if s.appState == nil || s.store == nil ||
 			!strings.HasPrefix(r.URL.Path, "/api/") ||
 			strings.HasPrefix(r.URL.Path, "/api/runtime/") ||
+			r.URL.Path == "/api/live/draft" ||
+			(r.URL.Path == "/api/live" && r.URL.Query().Get("view") != "titlebar") ||
 			r.URL.Path == "/api/arena-accounts" {
 			next.ServeHTTP(w, r)
 			return
@@ -116,7 +118,7 @@ func (s *Server) knownArenaAccounts(ctx context.Context) []model.ArenaAccount {
 	}
 	accounts, err := s.store.ListArenaAccounts(ctx)
 	if err != nil {
-		log.Printf("list arena accounts: %v", err)
+		logRequestError("list arena accounts: %v", err)
 		return cached
 	}
 	s.cacheArenaAccounts(accounts)

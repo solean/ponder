@@ -26,10 +26,15 @@ export function useDraftCardStats(eventName: string): DraftCardStats {
     staleTime: 1000 * 60 * 60,
     retry: 1,
   });
-  const byId = useMemo(
-    () => new Map((query.data?.cards ?? []).map((card) => [card.arenaId, card])),
-    [query.data],
-  );
+  const byId = useMemo(() => {
+    const ratings = new Map((query.data?.cards ?? []).map((card) => [card.arenaId, card]));
+    for (const [printing, ratedId] of Object.entries(query.data?.printingAliases ?? {})) {
+      const stat = ratings.get(ratedId);
+      const arenaId = Number(printing);
+      if (stat && !ratings.has(arenaId)) ratings.set(arenaId, { ...stat, arenaId });
+    }
+    return ratings;
+  }, [query.data]);
   return { query, byId, mean: query.data?.meanGihWinRate ?? null };
 }
 

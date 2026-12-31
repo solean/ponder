@@ -4,6 +4,23 @@ import type { RankHistoryPoint, RankState } from "./types";
 export type Ladder = "constructed" | "limited";
 export type SeasonView = "current" | "previous" | "all";
 
+/** The season picker's choices; "previous" only when there is one. */
+export function seasonViewOptions(
+  currentOrdinal: number | null | undefined,
+  previousOrdinal: number | null | undefined,
+): Array<{ value: SeasonView; label: string; dividerBefore?: boolean }> {
+  const options: Array<{ value: SeasonView; label: string; dividerBefore?: boolean }> = [
+    { value: "all", label: "All seasons" },
+    {
+      value: "current",
+      label: currentOrdinal == null ? "Current season" : `Season ${currentOrdinal}`,
+      dividerBefore: true,
+    },
+  ];
+  if (previousOrdinal != null) options.push({ value: "previous", label: `Season ${previousOrdinal}` });
+  return options;
+}
+
 type LadderConfig = {
   label: string;
   tiers: string[];

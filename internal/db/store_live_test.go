@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
@@ -27,15 +28,15 @@ func TestGetLiveMatchID(t *testing.T) {
 	}
 
 	// A completed match should never count as live.
-	if _, err := store.UpsertMatchStart(ctx, tx, "match-done", "Traditional_Ladder", 1, "2026-03-12T19:06:52Z"); err != nil {
+	if _, err := store.UpsertMatchStart(ctx, tx, "match-done", "Traditional_Ladder", 1, utcTimestamp(time.Now().Add(-9*time.Minute))); err != nil {
 		t.Fatalf("UpsertMatchStart(match-done): %v", err)
 	}
-	if _, _, _, err := store.UpdateMatchEnd(ctx, tx, "match-done", 1, 1, 9, 420, "Game", "2026-03-12T19:13:52Z"); err != nil {
+	if _, _, _, err := store.UpdateMatchEnd(ctx, tx, "match-done", 1, 1, 9, 420, "Game", utcTimestamp(time.Now().Add(-2*time.Minute))); err != nil {
 		t.Fatalf("UpdateMatchEnd(match-done): %v", err)
 	}
 
 	// An in-progress match (no result/ended_at) is the live one.
-	liveID, err := store.UpsertMatchStart(ctx, tx, "match-live", "Traditional_Ladder", 1, "2026-03-12T20:06:52Z")
+	liveID, err := store.UpsertMatchStart(ctx, tx, "match-live", "Traditional_Ladder", 1, utcTimestamp(time.Now().Add(-time.Minute)))
 	if err != nil {
 		t.Fatalf("UpsertMatchStart(match-live): %v", err)
 	}
@@ -60,7 +61,7 @@ func TestGetLiveMatchID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginTx: %v", err)
 	}
-	if _, _, _, err := store.UpdateMatchEnd(ctx, tx2, "match-live", 1, 1, 5, 300, "Game", "2026-03-12T20:11:52Z"); err != nil {
+	if _, _, _, err := store.UpdateMatchEnd(ctx, tx2, "match-live", 1, 1, 5, 300, "Game", utcTimestamp(time.Now())); err != nil {
 		t.Fatalf("UpdateMatchEnd(match-live): %v", err)
 	}
 	if err := tx2.Commit(); err != nil {
@@ -74,175 +75,128 @@ func TestGetLiveMatchID(t *testing.T) {
 	}
 }
 
-func TestGetLiveMatchIDExcludesStale(t *testing.T) {
-	t.Parallel()
-
+// insertLiveTestMatch adds a match with no result that started startedAgo, has
+// one replay frame per entry in framesAgo, and was last touched touchedAgo.
+func insertLiveTestMatch(t *testing.T, store *Store, arenaID string, startedAgo, touchedAgo time.Duration, framesAgo ...time.Duration) int64 {
+	t.Helper()
 	ctx := context.Background()
-	database := openTempSQLiteDB(t)
-	if err := Init(ctx, database); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-
-	store := NewStore(database)
-	tx, err := store.BeginTx(ctx)
+	now := time.Now()
+	tx := mustBeginTx(t, store)
+	id, err := store.UpsertMatchStart(ctx, tx, arenaID, "Traditional_Ladder", 1, utcTimestamp(now.Add(-startedAgo)))
 	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
+		t.Fatalf("UpsertMatchStart(%s): %v", arenaID, err)
 	}
-	if _, err := store.UpsertMatchStart(ctx, tx, "match-abandoned", "Traditional_Ladder", 1, "2026-01-01T10:00:00Z"); err != nil {
-		t.Fatalf("UpsertMatchStart(match-abandoned): %v", err)
+	for i, ago := range framesAgo {
+		insertLiveTestFrame(t, store, tx, arenaID, int64(i+1), now.Add(-ago))
 	}
-	// Backdate updated_at so the recency window excludes this abandoned game.
-	if _, err := tx.ExecContext(ctx, `UPDATE matches SET updated_at = datetime('now', '-2 days') WHERE arena_match_id = ?`, "match-abandoned"); err != nil {
-		t.Fatalf("backdate updated_at: %v", err)
+	if _, err := tx.ExecContext(ctx, `UPDATE matches SET updated_at = ? WHERE id = ?`, utcTimestamp(now.Add(-touchedAgo)), id); err != nil {
+		t.Fatalf("set updated_at(%s): %v", arenaID, err)
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-
-	if _, ok, err := store.GetLiveMatchID(ctx); err != nil {
-		t.Fatalf("GetLiveMatchID: %v", err)
-	} else if ok {
-		t.Fatalf("GetLiveMatchID: expected stale in-progress match to be excluded")
-	}
+	mustCommit(t, tx)
+	return id
 }
 
-// An abandoned match whose updated_at is on the same UTC day but older than the
-// recency window must not count as live. Comparing against SQLite's
-// datetime('now', ...) (a space-separated string) instead of a stored-format
-// timestamp made every same-day row pass, because 'T' sorts after ' '.
-func TestGetLiveMatchIDExcludesStaleWithinSameDay(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	database := openTempSQLiteDB(t)
-	if err := Init(ctx, database); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-
-	store := NewStore(database)
-	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	if _, err := store.UpsertMatchStart(ctx, tx, "match-abandoned", "Traditional_Ladder", 1, utcTimestamp(time.Now().Add(-7*time.Hour))); err != nil {
-		t.Fatalf("UpsertMatchStart(match-abandoned): %v", err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE matches SET updated_at = ? WHERE arena_match_id = ?`,
-		utcTimestamp(time.Now().Add(-7*time.Hour)), "match-abandoned",
-	); err != nil {
-		t.Fatalf("backdate updated_at: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-
-	if _, ok, err := store.GetLiveMatchID(ctx); err != nil {
-		t.Fatalf("GetLiveMatchID: %v", err)
-	} else if ok {
-		t.Fatalf("GetLiveMatchID: expected a match untouched for 7 hours to be excluded")
-	}
-}
-
-func TestGetLiveMatchIDActiveSince(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	database := openTempSQLiteDB(t)
-	if err := Init(ctx, database); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-
-	store := NewStore(database)
-	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	// Arena was quit 30 minutes into this match: the row stays in progress and
-	// recent enough for GetLiveMatchID, but nothing has happened since.
-	abandonedID, err := store.UpsertMatchStart(ctx, tx, "match-abandoned", "Traditional_Ladder", 1, utcTimestamp(time.Now().Add(-30*time.Minute)))
-	if err != nil {
-		t.Fatalf("UpsertMatchStart(match-abandoned): %v", err)
-	}
+func insertLiveTestFrame(t *testing.T, store *Store, tx *sql.Tx, arenaID string, stateID int64, at time.Time) {
+	t.Helper()
 	if _, err := store.ReplaceMatchReplayFrame(
-		ctx, tx, "match-abandoned",
-		1, 10, 0, 3,
+		context.Background(), tx, arenaID, 1, stateID, stateID-1, 3,
 		"GameStateType_Diff", "GameStage_Start", "Phase_Main1", "", "",
-		utcTimestamp(time.Now().Add(-29*time.Minute)), "gre_full",
-		nil, nil, nil, nil,
+		utcTimestamp(at), "gre_full", nil, nil, nil, nil,
 	); err != nil {
-		t.Fatalf("ReplaceMatchReplayFrame(match-abandoned): %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-
-	notBefore := time.Now().Add(-10 * time.Minute)
-	if id, ok, err := store.GetLiveMatchIDActiveSince(ctx, notBefore); err != nil {
-		t.Fatalf("GetLiveMatchIDActiveSince: %v", err)
-	} else if ok {
-		t.Fatalf("GetLiveMatchIDActiveSince = %d, want no match for an abandoned game", id)
-	}
-	if _, ok, err := store.GetLiveMatchID(ctx); err != nil {
-		t.Fatalf("GetLiveMatchID: %v", err)
-	} else if !ok {
-		t.Fatalf("GetLiveMatchID: expected the abandoned match to remain within the recency window")
-	}
-
-	// A fresh frame on the same match makes it active again (Arena reconnected
-	// into the game, or the player simply resumed playing).
-	tx2, err := store.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	if _, err := store.ReplaceMatchReplayFrame(
-		ctx, tx2, "match-abandoned",
-		1, 11, 10, 4,
-		"GameStateType_Diff", "GameStage_Start", "Phase_Main1", "", "",
-		utcTimestamp(time.Now().Add(-time.Minute)), "gre_full",
-		nil, nil, nil, nil,
-	); err != nil {
-		t.Fatalf("ReplaceMatchReplayFrame(resumed): %v", err)
-	}
-	if err := tx2.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-
-	if id, ok, err := store.GetLiveMatchIDActiveSince(ctx, notBefore); err != nil {
-		t.Fatalf("GetLiveMatchIDActiveSince (resumed): %v", err)
-	} else if !ok || id != abandonedID {
-		t.Fatalf("GetLiveMatchIDActiveSince (resumed) = %d, %v, want %d, true", id, ok, abandonedID)
+		t.Fatalf("ReplaceMatchReplayFrame(%s): %v", arenaID, err)
 	}
 }
 
-// A match that just started has no replay frames yet (mulligans and sideboard
-// submissions precede the first game state), so its start time is the activity.
-func TestGetLiveMatchIDActiveSinceUsesStartBeforeFirstFrame(t *testing.T) {
+func requireLiveMatch(t *testing.T, store *Store, want int64) {
+	t.Helper()
+	id, ok, err := store.GetLiveMatchID(context.Background())
+	if err != nil {
+		t.Fatalf("GetLiveMatchID: %v", err)
+	}
+	if ok != (want != 0) || id != want {
+		t.Fatalf("GetLiveMatchID = %d, %v, want %d (0 means none)", id, ok, want)
+	}
+}
+
+func TestGetLiveMatchIDFollowsActivity(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
-	database := openTempSQLiteDB(t)
-	if err := Init(ctx, database); err != nil {
-		t.Fatalf("Init: %v", err)
+	tests := []struct {
+		name                   string
+		startedAgo, touchedAgo time.Duration
+		framesAgo              []time.Duration
+		live                   bool
+	}{
+		// Mulligans and sideboard submissions precede the first game state, so
+		// the start time is the activity until a frame arrives.
+		{name: "just started, no frame yet", startedAgo: 30 * time.Second, live: true},
+		{name: "never got a frame", startedAgo: 11 * time.Minute},
+		{name: "long but active", startedAgo: 7 * time.Hour, touchedAgo: 7 * time.Hour, framesAgo: []time.Duration{6 * time.Hour, time.Minute}, live: true},
+		{name: "quiet for less than the window", startedAgo: 30 * time.Minute, framesAgo: []time.Duration{9 * time.Minute}, live: true},
+		// The row was touched just now, yet nothing has happened in the game.
+		{name: "quiet for longer than the window", startedAgo: 30 * time.Minute, framesAgo: []time.Duration{29 * time.Minute, 11 * time.Minute}},
+		{name: "abandoned days ago", startedAgo: 48 * time.Hour, touchedAgo: 48 * time.Hour, framesAgo: []time.Duration{47 * time.Hour}},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := newReplayArchiveTestStore(t)
+			id := insertLiveTestMatch(t, store, "match", tt.startedAgo, tt.touchedAgo, tt.framesAgo...)
+			if !tt.live {
+				id = 0
+			}
+			requireLiveMatch(t, store, id)
+		})
+	}
+}
 
-	store := NewStore(database)
-	tx, err := store.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	startedID, err := store.UpsertMatchStart(ctx, tx, "match-starting", "Traditional_Ladder", 1, utcTimestamp(time.Now().Add(-30*time.Second)))
-	if err != nil {
-		t.Fatalf("UpsertMatchStart(match-starting): %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+func TestGetLiveMatchIDResumesAfterPause(t *testing.T) {
+	t.Parallel()
 
-	if id, ok, err := store.GetLiveMatchIDActiveSince(ctx, time.Now().Add(-10*time.Minute)); err != nil {
-		t.Fatalf("GetLiveMatchIDActiveSince: %v", err)
-	} else if !ok || id != startedID {
-		t.Fatalf("GetLiveMatchIDActiveSince = %d, %v, want %d, true", id, ok, startedID)
+	store := newReplayArchiveTestStore(t)
+	id := insertLiveTestMatch(t, store, "match", 40*time.Minute, 0, 30*time.Minute)
+	requireLiveMatch(t, store, 0)
+
+	// Arena reconnected into the game, or the player simply resumed playing.
+	tx := mustBeginTx(t, store)
+	insertLiveTestFrame(t, store, tx, "match", 2, time.Now())
+	mustCommit(t, tx)
+	requireLiveMatch(t, store, id)
+}
+
+// Maintenance keeps waiting for a quiet match long after it stops being live.
+func TestHasRecentUnfinishedMatchOutlastsLiveMatch(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name       string
+		touchedAgo time.Duration
+		want       bool
+	}{
+		{name: "quiet for an hour", touchedAgo: time.Hour, want: true},
+		// Within the same UTC day this caught a comparison against SQLite's
+		// space-separated datetime(), which let every same-day row through.
+		{name: "untouched for 7 hours", touchedAgo: 7 * time.Hour},
+		{name: "untouched for 2 days", touchedAgo: 48 * time.Hour},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := newReplayArchiveTestStore(t)
+			insertLiveTestMatch(t, store, "match", tt.touchedAgo, tt.touchedAgo, tt.touchedAgo)
+			requireLiveMatch(t, store, 0)
+			got, err := store.hasRecentUnfinishedMatch(context.Background())
+			if err != nil {
+				t.Fatalf("hasRecentUnfinishedMatch: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("hasRecentUnfinishedMatch = %v, want %v", got, tt.want)
+			}
+			if _, ran, err := store.RunMaintenanceIfIdle(context.Background()); err != nil {
+				t.Fatalf("RunMaintenanceIfIdle: %v", err)
+			} else if ran == tt.want {
+				t.Fatalf("maintenance ran = %v, want %v", ran, !tt.want)
+			}
+		})
 	}
 }
 

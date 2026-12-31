@@ -59,7 +59,7 @@ export function DraftDetailPage() {
   return (
     <div className="stack-lg">
       <DraftSessionOverview session={session} picks={picks} />
-      <DraftPoolPanel eventName={session.eventName} picks={picks} />
+      <DraftPoolPanel deckId={session.deckId ?? null} picks={picks} />
       <DraftPickLog picks={picks} cardStats={cardStats} />
     </div>
   );

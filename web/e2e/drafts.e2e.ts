@@ -57,6 +57,22 @@ test.describe("draft detail", () => {
     await expect(page).toHaveURL("/decks/5");
   });
 
+  test("opens the same deck as the list when a later run submits an identical one", async ({ page }) => {
+    await page.route("**/api/decks?scope=draft", async (route) => {
+      const response = await route.fetch();
+      const decks = await response.json();
+      const linked = decks.find((deck: { deckId: number }) => deck.deckId === 5);
+      await route.fulfill({ response, json: [{ ...linked, deckId: 777, lastUpdatedAt: "2099-01-01T00:00:00Z" }, ...decks] });
+    });
+    await page.route("**/api/decks/777", async (route) => {
+      const response = await route.fetch({ url: route.request().url().replace("777", "5") });
+      await route.fulfill({ response, json: { ...(await response.json()), deckId: 777 } });
+    });
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Draft deck" }).getByRole("list", { name: "1 mana", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "View deck" })).toHaveAttribute("href", "/decks/5");
+  });
+
   test("the draft deck shows every card by cost, as a curve or by type", async ({ page }) => {
     const deck = page.getByRole("region", { name: "Draft deck" });
     const oneDrops = deck.getByRole("list", { name: "1 mana", exact: true });

@@ -510,9 +510,11 @@ func (s *Store) enrichDraftSessionsWithDeckResults(ctx context.Context, sessions
 		}
 	}
 	candidatesByEvent := make(map[string][]draftDeckCandidate)
+	hasCourseRecord := make([]bool, len(sessions))
 	for idx := range sessions {
 		session := &sessions[idx]
-		if session.DeckID != nil && session.Wins != nil && session.Losses != nil {
+		hasCourseRecord[idx] = session.Wins != nil && session.Losses != nil
+		if session.DeckID != nil && hasCourseRecord[idx] {
 			continue
 		}
 		candidates, cached := candidatesByEvent[session.EventName]
@@ -537,7 +539,116 @@ func (s *Store) enrichDraftSessionsWithDeckResults(ctx context.Context, sessions
 			}
 		}
 	}
+
+	// Compare pools last, once every deck with better evidence is claimed.
+	for idx := range sessions {
+		session := &sessions[idx]
+		if session.DeckID != nil {
+			continue
+		}
+		candidate, ok, err := s.draftSessionDeckByPool(ctx, session.ID, unclaimedDraftDecks(candidatesByEvent[session.EventName], claimed))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		claimed[candidate.DeckID] = true
+		session.DeckID = nullableInt64Ptr(candidate.DeckID)
+		if !hasCourseRecord[idx] {
+			session.Wins = nullableInt64Ptr(candidate.Wins)
+			session.Losses = nullableInt64Ptr(candidate.Losses)
+		}
+	}
 	return nil
+}
+
+func unclaimedDraftDecks(candidates []draftDeckCandidate, claimed map[int64]bool) []draftDeckCandidate {
+	var open []draftDeckCandidate
+	for _, candidate := range candidates {
+		if !claimed[candidate.DeckID] {
+			open = append(open, candidate)
+		}
+	}
+	return open
+}
+
+const (
+	// minPoolMatchCards is how many picked cards must be recorded before they
+	// identify a deck. A few early picks could fit another draft of the set.
+	minPoolMatchCards = 20
+	// minPoolMatchPercent is how much of the pool the deck must hold. Arena
+	// lists the whole pool in a draft deck, unplayed cards in the sideboard.
+	minPoolMatchPercent = 90
+)
+
+// draftSessionDeckByPool finds the one deck holding the cards picked in a
+// draft, for sessions whose dates can't place them. It returns nothing when
+// two decks fit equally well.
+func (s *Store) draftSessionDeckByPool(ctx context.Context, sessionID int64, open []draftDeckCandidate) (draftDeckCandidate, bool, error) {
+	if len(open) == 0 {
+		return draftDeckCandidate{}, false, nil
+	}
+	pool, err := s.cardCounts(ctx, `
+		SELECT CAST(card.value AS INTEGER), COUNT(*)
+		FROM draft_picks dp, json_each(dp.picked_card_ids) card
+		WHERE dp.draft_session_id = ? AND json_valid(dp.picked_card_ids)
+		GROUP BY 1
+	`, sessionID)
+	if err != nil {
+		return draftDeckCandidate{}, false, fmt.Errorf("count draft pool: %w", err)
+	}
+	var poolSize int64
+	for _, copies := range pool {
+		poolSize += copies
+	}
+	if poolSize < minPoolMatchCards {
+		return draftDeckCandidate{}, false, nil
+	}
+
+	var best draftDeckCandidate
+	var bestOverlap int64
+	tied := false
+	for _, candidate := range open {
+		deck, err := s.cardCounts(ctx, `
+			SELECT card_id, SUM(quantity) FROM deck_cards WHERE deck_id = ? GROUP BY card_id
+		`, candidate.DeckID)
+		if err != nil {
+			return draftDeckCandidate{}, false, fmt.Errorf("count draft deck cards: %w", err)
+		}
+		var overlap int64
+		for cardID, copies := range pool {
+			overlap += min(copies, deck[cardID])
+		}
+		switch {
+		case overlap > bestOverlap:
+			best, bestOverlap, tied = candidate, overlap, false
+		case overlap == bestOverlap:
+			tied = true
+		}
+	}
+	if tied || bestOverlap*100 < poolSize*minPoolMatchPercent {
+		return draftDeckCandidate{}, false, nil
+	}
+	return best, true, nil
+}
+
+// cardCounts runs a query that returns card IDs and copies for one row's cards.
+func (s *Store) cardCounts(ctx context.Context, query string, id int64) (map[int64]int64, error) {
+	rows, err := s.db.QueryContext(ctx, query, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := make(map[int64]int64)
+	for rows.Next() {
+		var cardID, copies int64
+		if err := rows.Scan(&cardID, &copies); err != nil {
+			return nil, err
+		}
+		counts[cardID] = copies
+	}
+	return counts, rows.Err()
 }
 
 // draftSessionDeckInWindow finds the deck built for sessions[idx]: the first
@@ -551,12 +662,7 @@ func draftSessionDeckInWindow(
 	claimed map[int64]bool,
 ) (draftDeckCandidate, bool) {
 	session := sessions[idx]
-	var open []draftDeckCandidate
-	for _, candidate := range candidates {
-		if !claimed[candidate.DeckID] {
-			open = append(open, candidate)
-		}
-	}
+	open := unclaimedDraftDecks(candidates, claimed)
 
 	var siblings int
 	for _, other := range sessions {

@@ -23,9 +23,10 @@ import (
 // loginAgentPlistName is the agent bundled at
 // Ponder.app/Contents/Library/LaunchAgents. Its BundleProgram is relative to
 // the bundle, so the login item survives the app being moved or renamed, and
-// the system drops it when the app is deleted. It needs a Developer ID
-// signature: the system pins an ad-hoc signature's hash at first registration,
-// so every later build fails with a launch constraint violation.
+// the system drops it when the app is deleted. Only scripts/sign-macos.sh adds
+// it, because it needs a Developer ID signature: the system pins an ad-hoc
+// signature's hash at first registration, so every later build fails with a
+// launch constraint violation.
 const loginAgentPlistName = "dev.ixianlabs.ponder.login.plist"
 
 // legacyAgentLabel names the LaunchAgent that older builds wrote to
@@ -42,9 +43,9 @@ const (
 	loginItemEnabled          loginItemState = 1
 	loginItemRequiresApproval loginItemState = 2
 	// loginItemUnavailable means this build has no bundled agent: `go run`,
-	// tests, and dev bundles. SMAppService reports its "not found" status for
-	// a bundled agent too until it is first registered, so serviceAgent
-	// checks the bundle itself.
+	// tests, and every bundle without a Developer ID signature. SMAppService
+	// reports its "not found" status for a bundled agent too until it is first
+	// registered, so serviceAgent checks the bundle itself.
 	loginItemUnavailable loginItemState = 3
 )
 
@@ -118,7 +119,7 @@ func autostartStatus(item loginItem) AutostartStatus {
 	case loginItemNotRegistered:
 		return AutostartStatus{Supported: true}
 	default:
-		return AutostartStatus{Note: "launch at login works in the installed app"}
+		return AutostartStatus{Note: "launch at login works in release builds"}
 	}
 }
 
@@ -138,7 +139,7 @@ func SetAutostart(enabled bool) (AutostartStatus, error) {
 func setAutostart(item loginItem, enabled bool) error {
 	state := item.status()
 	if state == loginItemUnavailable {
-		return errors.New("launch at login works in the installed app")
+		return errors.New("launch at login works in release builds")
 	}
 	if !enabled {
 		if state == loginItemNotRegistered {
@@ -183,7 +184,7 @@ func repairLegacyAgent(item loginItem, agentPath, exe string) error {
 	switch item.status() {
 	case loginItemUnavailable:
 		// This build cannot hold a login item, so leave the agent for the
-		// installed app to move.
+		// signed app to move.
 		return nil
 	case loginItemNotRegistered:
 		if err := item.register(); err != nil {

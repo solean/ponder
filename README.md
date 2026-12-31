@@ -257,7 +257,8 @@ and the hardened runtime, then notarizes and staples the app and the DMG. It
 needs the Developer ID certificate in your keychain and a notarytool profile
 named `ponder-notary` (`xcrun notarytool store-credentials ponder-notary`).
 `wails3 task darwin:sign` signs without notarizing, which is quicker for local
-testing. See `scripts/sign-macos.sh`.
+testing. Launch at login only works in builds signed with a Developer ID. See
+`scripts/sign-macos.sh`.
 
 Product metadata (name, bundle ID, version) lives in `build/config.yml`. To
 release a new version, change `info.version` there and nowhere else. The build

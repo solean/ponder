@@ -11,12 +11,12 @@ import { api } from "../lib/api";
 import { APP_NAME } from "../lib/branding";
 import { DEFAULT_OVERLAY_SETTINGS, overlayShortcutLabel } from "../lib/overlaySettings";
 import { currentSetupStep, setupSteps, type SetupAction, type SetupStep, type SetupStepState } from "../lib/setupChecklist";
+import { useAutostart } from "../lib/useAutostart";
 
 const SETUP_POLL_MS = 3_000;
 // How long "Waiting for Arena to start…" shows after Open Arena if Arena never
 // reports running.
 const ARENA_LAUNCH_WAIT_MS = 60_000;
-const autostartKey = ["autostart-status"] as const;
 
 const STATE_LABELS: Record<SetupStepState, string> = {
   done: "Done",
@@ -175,37 +175,29 @@ function ProgressMeter({ steps }: { steps: SetupStep[] }) {
 }
 
 function LaunchAtLoginRow() {
-  const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: autostartKey, queryFn: api.autostartStatus });
-  const mutation = useMutation({
-    mutationFn: (enabled: boolean) => api.setAutostart(enabled),
-    onSuccess: (status) => queryClient.setQueryData(autostartKey, status),
-  });
-  const status = query.data;
-  const enabled = mutation.isPending ? Boolean(mutation.variables) : Boolean(status?.enabled);
-  const unavailable = !status?.supported;
+  const autostart = useAutostart();
 
   return (
     <li className="setup-extra">
       <div className="setup-extra-copy">
         <h3 id="setup-launch-at-login">Launch at login</h3>
         <p>
-          {query.isPending
+          {autostart.isChecking
             ? "Checking…"
-            : unavailable
-              ? "Works in the installed app."
-              : status?.requiresApproval && status.note
-                ? status.note
+            : !autostart.available
+              ? "Works in release builds."
+              : autostart.status?.note
+                ? autostart.status.note
                 : `${APP_NAME} starts quietly in the menu bar, so every match is caught.`}
         </p>
-        {mutation.error ? (
-          <ErrorState size="inline" title="Couldn’t change launch at login" detail={rejectionReason(mutation.error)} />
+        {autostart.error ? (
+          <ErrorState size="inline" title="Couldn’t change launch at login" detail={rejectionReason(autostart.error)} />
         ) : null}
       </div>
       <SettingToggle
-        checked={enabled}
-        onChange={(next) => mutation.mutate(next)}
-        disabled={unavailable || mutation.isPending}
+        checked={autostart.enabled}
+        onChange={autostart.setEnabled}
+        disabled={!autostart.available || autostart.isSaving}
         aria-label="Launch Ponder at login"
       />
     </li>

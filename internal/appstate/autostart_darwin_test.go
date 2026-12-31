@@ -84,7 +84,7 @@ func TestAutostartStatus(t *testing.T) {
 		{loginItemEnabled, AutostartStatus{Supported: true, Enabled: true}},
 		{loginItemNotRegistered, AutostartStatus{Supported: true}},
 		{loginItemRequiresApproval, AutostartStatus{Supported: true, RequiresApproval: true, Note: approvalNote}},
-		{loginItemUnavailable, AutostartStatus{Note: "launch at login works in the installed app"}},
+		{loginItemUnavailable, AutostartStatus{Note: "launch at login works in release builds"}},
 	}
 	for _, tc := range cases {
 		if got := autostartStatus(&fakeLoginItem{state: tc.state}); got != tc.want {

@@ -5,7 +5,7 @@ import { StaticRouter } from "react-router-dom";
 
 import { SetupChecklist } from "../src/components/SetupChecklist";
 import { currentSetupStep, setupSteps } from "../src/lib/setupChecklist";
-import type { ArenaStatus, RuntimeStatus } from "../src/lib/types";
+import type { ArenaStatus, AutostartStatus, RuntimeStatus } from "../src/lib/types";
 
 function status(overrides: Partial<RuntimeStatus> = {}): RuntimeStatus {
   return {
@@ -84,11 +84,15 @@ test("no data yet means checking, not failure", () => {
   expect(states(undefined, undefined)).toEqual(["checking", "checking", "checking", "checking"]);
 });
 
-async function render(runtime: RuntimeStatus, arena: ArenaStatus) {
+async function render(
+  runtime: RuntimeStatus,
+  arena: ArenaStatus,
+  autostart: AutostartStatus = { supported: true, enabled: false },
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["runtime-status"], runtime);
   client.setQueryData(["arena-status"], arena);
-  client.setQueryData(["autostart-status"], { supported: true, enabled: false });
+  client.setQueryData(["autostart-status"], autostart);
   client.setQueryData(["overlay-settings"], { shortcut: "CmdOrCtrl+Shift+O" });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -106,6 +110,14 @@ test("checklist shows progress and the next thing to do", async () => {
   expect(html).toContain('aria-current="step"');
   expect(html).toContain("Restart Arena.");
   expect(html).toContain("Launch at login");
+});
+
+test("launch at login says when it needs System Settings, and when it can't work", async () => {
+  const note = "Turn on Ponder in System Settings.";
+  const blocked = await render(status(), installed, { supported: true, enabled: false, requiresApproval: true, note });
+  expect(blocked).toContain(note);
+  const unsigned = await render(status(), installed, { supported: false, enabled: false });
+  expect(unsigned).toContain("Works in release builds.");
 });
 
 test("checklist celebrates a finished setup", async () => {

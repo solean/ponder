@@ -55,6 +55,8 @@ export const test = base.extend<Options & Fixtures>({
       route.fulfill({ json: { installed: true, appPath: "/Applications/MTGA.app", canLaunch: true, running: true } }),
     );
     await use(context);
+    // A refetch can still be inside a test's stub, which fails once the context closes.
+    await Promise.all(context.pages().map((page) => page.unrouteAll({ behavior: "ignoreErrors" })));
   },
 
   // Any uncaught exception or console error fails the test that caused it.

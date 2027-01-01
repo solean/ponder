@@ -182,7 +182,8 @@ so after a crash, reopen it before you copy the logs.
 ### Uninstalling
 
 1. If you turned on launch at login, turn it off in Ponder's Settings first.
-   macOS also drops the login item once the app is gone.
+   Otherwise Ponder stays listed in System Settings → General → Login Items
+   until you empty the Trash.
 2. Quit Ponder and drag it from Applications to the Trash.
 3. To remove your data too, delete `~/Library/Application Support/ponder/`.
 4. To remove Ponder's logs, delete `~/Library/Logs/Ponder/`.

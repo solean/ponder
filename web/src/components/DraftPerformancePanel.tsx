@@ -243,8 +243,26 @@ export function DraftPerformancePanel({
   const winRate = performance.wins + performance.losses > 0
     ? performance.wins / (performance.wins + performance.losses)
     : null;
-  const lastTen = latest?.rolling[10] ?? null;
-  const lastFifty = latest?.rolling[50] ?? null;
+  const rates = [
+    { label: "Last 10 events", rate: latest?.rolling[10] ?? null },
+    { label: "Last 50 events", rate: latest?.rolling[50] ?? null },
+    { label: "All events", rate: winRate },
+  ];
+  // The most recent rate there is leads the row; windows without enough events
+  // yet go last.
+  const leadingRate = rates.find(({ rate }) => rate != null);
+  const rateChips = (known: boolean) =>
+    rates
+      .filter(({ rate }) => (rate != null) === known)
+      .map((item) => (
+        <div
+          key={item.label}
+          className={`rank-chip${item === leadingRate ? " rank-chip--selected" : ""}${known ? "" : " is-empty"}`}
+        >
+          <span>{item.label}</span>
+          <strong>{item.rate == null ? "—" : pct(item.rate)}</strong>
+        </div>
+      ));
 
   return (
     <section className="panel" aria-labelledby={headingId}>
@@ -255,19 +273,8 @@ export function DraftPerformancePanel({
       </div>
 
       {points.length > 0 ? (
-        <div className="rank-summary">
-          <div className="rank-chip rank-chip--selected">
-            <span>Last 10 events</span>
-            <strong>{lastTen == null ? "—" : pct(lastTen)}</strong>
-          </div>
-          <div className="rank-chip">
-            <span>Last 50 events</span>
-            <strong>{lastFifty == null ? "—" : pct(lastFifty)}</strong>
-          </div>
-          <div className="rank-chip">
-            <span>All events</span>
-            <strong>{winRate == null ? "—" : pct(winRate)}</strong>
-          </div>
+        <div className="rank-summary draft-rate-summary">
+          {rateChips(true)}
           <div className="rank-chip">
             <span>Match record</span>
             <strong>{recordLabel(performance.wins, performance.losses)}</strong>
@@ -282,6 +289,7 @@ export function DraftPerformancePanel({
               {performance.trophies} · {pct(performance.trophies / points.length)}
             </strong>
           </div>
+          {rateChips(false)}
         </div>
       ) : null}
 

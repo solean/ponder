@@ -16,14 +16,23 @@ function needsAttention(status: RuntimeStatus | undefined) {
   return Boolean(status?.lastError);
 }
 
-type TrackerSummary = { state: string; detail: string; dotClass: string; title?: string; attention?: boolean };
+/** `short*` are what the titlebar shows when the window is narrow. */
+type TrackerSummary = {
+  state: string;
+  shortState?: string;
+  detail: string;
+  shortDetail?: string;
+  dotClass: string;
+  title?: string;
+  attention?: boolean;
+};
 
 /**
  * Mirrors trackingMenuBarStatus in menu_bar.go so the titlebar and the menu
  * bar agree; keep the order of the checks in step with it.
  */
 export function trackerSummary(status: RuntimeStatus | undefined, isError: boolean): TrackerSummary {
-  if (isError) return { state: "live tracker unknown", detail: "", dotClass: "sync-dot is-unknown" };
+  if (isError) return { state: "live tracker unknown", shortState: "tracker unknown", detail: "", dotClass: "sync-dot is-unknown" };
   if (!status) return { state: "checking status", detail: "", dotClass: "sync-dot" };
   if (status.lastError) {
     return {
@@ -44,20 +53,36 @@ export function trackerSummary(status: RuntimeStatus | undefined, isError: boole
     .pop();
 
   if (status.detailedLogs === "disabled") {
-    return { state: "detailed logs off", detail: "setup needed", dotClass: "sync-dot is-warning" };
+    return { state: "detailed logs off", shortState: "logs off", detail: "setup needed", dotClass: "sync-dot is-warning" };
   }
+  const lastSynced = lastSyncedAt ? formatRelativeTime(lastSyncedAt) : "";
   if (status.liveRunning) {
     return {
       state: "live tracker on",
-      detail: lastSyncedAt ? formatRelativeTime(lastSyncedAt) : "waiting for activity",
+      shortState: "tracker on",
+      detail: lastSynced || "waiting for activity",
+      shortDetail: lastSynced || "waiting",
       dotClass: "sync-dot is-live",
     };
   }
   return {
     state: "live tracker off",
-    detail: lastSyncedAt ? `synced ${formatRelativeTime(lastSyncedAt)}` : "never synced",
+    shortState: "tracker off",
+    detail: lastSynced ? `synced ${lastSynced}` : "never synced",
+    shortDetail: lastSynced || "never synced",
     dotClass: "sync-dot",
   };
+}
+
+/** Text that swaps to a shorter form in a narrow window, for the eye only. */
+function StatusText({ text, short }: { text: string; short?: string }) {
+  if (!short || short === text) return <>{text}</>;
+  return (
+    <>
+      <span className="live-status-full">{text}</span>
+      <span className="live-status-short" aria-hidden="true">{short}</span>
+    </>
+  );
 }
 
 /**
@@ -95,19 +120,24 @@ export function LiveStatus() {
   if (live && !statusProblem) {
     const { match } = live;
     const opponent = match.opponent || "Unknown";
-    const context = [parseEventName(match.eventName).kindLabel, match.deckName].filter(Boolean).join(" · ");
+    const game = Math.max(live.gameNumber, 1);
+    const turn = Math.max(live.turnNumber, 0);
+    const progress = `Game ${game} · Turn ${turn}`;
+    const context = [`vs ${opponent}`, progress, parseEventName(match.eventName).kindLabel, match.deckName]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <Link
         className="live-status is-match"
         to={`/matches/${match.id}`}
         aria-label={`Open live match against ${opponent}`}
-        title={context || undefined}
+        title={context}
       >
         <span className="sync-dot is-live" aria-hidden="true" />
         <strong className="live-status-badge">Live</strong>
         <span className="live-status-main">vs {opponent}</span>
         <span className="live-status-detail">
-          Game {Math.max(live.gameNumber, 1)} · Turn {Math.max(live.turnNumber, 0)}
+          <StatusText text={progress} short={`G${game} · T${turn}`} />
         </span>
         {match.deckName ? <span className="live-status-deck">{match.deckName}</span> : null}
       </Link>
@@ -116,16 +146,23 @@ export function LiveStatus() {
 
   const tracker = trackerSummary(statusQuery.data, statusQuery.isError);
   const playerName = overviewQuery.data?.playerName;
+  const summary = [playerName, tracker.state, tracker.detail].filter(Boolean).join(" · ");
   return (
     <Link
       className={`live-status${tracker.attention ? " is-attention" : ""}`}
       to="/settings"
-      title={tracker.title ?? "Open tracking settings"}
+      title={tracker.title ?? `${summary} — open tracking settings`}
     >
       <span className={tracker.dotClass} aria-hidden="true" />
       {playerName ? <span className="live-status-name">{playerName}</span> : null}
-      <span className="live-status-main">{tracker.state}</span>
-      {tracker.detail ? <span className="live-status-detail">{tracker.detail}</span> : null}
+      <span className="live-status-main">
+        <StatusText text={tracker.state} short={tracker.shortState} />
+      </span>
+      {tracker.detail ? (
+        <span className="live-status-detail">
+          <StatusText text={tracker.detail} short={tracker.shortDetail} />
+        </span>
+      ) : null}
     </Link>
   );
 }

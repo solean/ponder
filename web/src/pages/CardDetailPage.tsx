@@ -173,7 +173,7 @@ function CardUsageTable({
                 </th>
               )}
               <th className="deck-list-num" title="Matches played on a version that included the card">
-                Record with it
+                Record
               </th>
               <th className="deck-list-num">Win Rate</th>
               <th title="Last match on a version that included the card">Last Played</th>

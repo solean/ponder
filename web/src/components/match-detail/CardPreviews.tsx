@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { CardImage } from "../CardImage";
 import { LoadingMessage } from "../LoadingMessage";
 import { formatDateTime } from "../../lib/format";
 import {
@@ -235,10 +236,10 @@ export function CardPreviewName({ card }: { card: PreviewCard }) {
               {previewQuery.isLoading ? (
                 <LoadingMessage className="card-preview-status">Loading preview…</LoadingMessage>
               ) : previewQuery.data ? (
-                <img
+                <CardImage
                   src={previewQuery.data.imageUrl}
+                  name={previewQuery.data.name}
                   alt={previewQuery.data.name}
-                  loading="lazy"
                 />
               ) : (
                 <p className="card-preview-status">Preview unavailable.</p>
@@ -295,7 +296,7 @@ export function ReplayCardPreviewAnchor({
               style={popoverStyle}
               role="tooltip"
             >
-              <img src={preview.imageUrl} alt="" width={336} height={468} />
+              <CardImage src={preview.imageUrl} name={preview.name} alt="" />
             </div>,
             document.body,
           )

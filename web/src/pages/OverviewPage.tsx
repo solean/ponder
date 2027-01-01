@@ -164,11 +164,12 @@ function activityDayLabel(day: DailyActivity): string {
   const count = `${activityNumberFormatter.format(day.count)} match${day.count === 1 ? "" : "es"}`;
   if (day.count === 0) return `${activityFullDate(day.date)}: no matches played`;
 
-  const record = `${activityNumberFormatter.format(day.wins)} wins, ${activityNumberFormatter.format(day.losses)} losses`;
+  const wins = `${activityNumberFormatter.format(day.wins)} win${day.wins === 1 ? "" : "s"}`;
+  const losses = `${activityNumberFormatter.format(day.losses)} loss${day.losses === 1 ? "" : "es"}`;
   const unresolved = day.unknown > 0
     ? `, ${activityNumberFormatter.format(day.unknown)} unresolved`
     : "";
-  return `${activityFullDate(day.date)}: ${count}, ${record}${unresolved}`;
+  return `${activityFullDate(day.date)}: ${count}, ${wins}, ${losses}${unresolved}`;
 }
 
 type ActivityColorMode = "matches" | "winRate";
@@ -203,6 +204,9 @@ function ActivityGraph({
   const firstDate = new Date(`${activity[0]?.date}T00:00:00`);
   const firstWeekday = Number.isNaN(firstDate.getTime()) ? 0 : firstDate.getDay();
   const weekCount = Math.ceil((firstWeekday + activity.length) / 7);
+  const weekdayRows = Array.from({ length: 7 }, (_, row) =>
+    activity.flatMap((_, index) => ((firstWeekday + index) % 7 === row ? [index] : [])),
+  );
   const maxCount = Math.max(...activity.map((day) => day.count), 1);
   const gridColumns = `repeat(${weekCount}, minmax(11px, 1fr))`;
   const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "short" });
@@ -377,50 +381,51 @@ function ActivityGraph({
               if (!event.currentTarget.contains(event.relatedTarget)) hideDay();
             }}
           >
-            {activity.map((day, index) => {
-              const level = colorMode === "winRate"
-                ? activityWinRateLevel(day)
-                : day.count === 0 ? 0 : Math.max(1, Math.ceil((day.count / maxCount) * 4));
-              const positionInGrid = firstWeekday + index;
-              const row = positionInGrid % 7;
-              const column = Math.floor(positionInGrid / 7);
-              return (
-                <button
-                  type="button"
-                  role="gridcell"
-                  key={day.date}
-                  data-activity-index={index}
-                  className={`activity-cell activity-cell--${level}${day.count > 0 ? " is-linked" : ""}`}
-                  style={{
-                    gridColumn: column + 1,
-                    gridRow: row + 1,
-                  }}
-                  tabIndex={focusedIndex === index ? 0 : -1}
-                  aria-label={activityDayLabel(day)}
-                  aria-describedby={visibleIndex === index ? tooltipId : undefined}
-                  onMouseEnter={(event) => showHoveredDay(index, event.currentTarget)}
-                  onClick={() => {
-                    if (day.count === 0) return;
-                    navigate(`/matches?from=${day.date}&to=${day.date}`);
-                  }}
-                  onFocus={(event) => {
-                    setFocusedIndex(index);
-                    showDay(index, event.currentTarget);
-                  }}
-                  onKeyDown={(event) => {
-                    let nextIndex = index;
-                    if (event.key === "ArrowLeft" && index >= 7) nextIndex = index - 7;
-                    else if (event.key === "ArrowRight" && index + 7 < activity.length) nextIndex = index + 7;
-                    else if (event.key === "ArrowUp" && row > 0 && index > 0) nextIndex = index - 1;
-                    else if (event.key === "ArrowDown" && row < 6 && index + 1 < activity.length) nextIndex = index + 1;
-                    else return;
+            {weekdayRows.map((days, row) => (
+              <div key={row} className="activity-row" role="row" aria-rowindex={row + 1}>
+                {days.map((index) => {
+                  const day = activity[index]!;
+                  const level = colorMode === "winRate"
+                    ? activityWinRateLevel(day)
+                    : day.count === 0 ? 0 : Math.max(1, Math.ceil((day.count / maxCount) * 4));
+                  const column = Math.floor((firstWeekday + index) / 7);
+                  return (
+                    <button
+                      type="button"
+                      role="gridcell"
+                      key={day.date}
+                      data-activity-index={index}
+                      className={`activity-cell activity-cell--${level}${day.count > 0 ? " is-linked" : ""}`}
+                      style={{ gridColumn: column + 1 }}
+                      aria-colindex={column + 1}
+                      tabIndex={focusedIndex === index ? 0 : -1}
+                      aria-label={activityDayLabel(day)}
+                      aria-describedby={visibleIndex === index ? tooltipId : undefined}
+                      onMouseEnter={(event) => showHoveredDay(index, event.currentTarget)}
+                      onClick={() => {
+                        if (day.count === 0) return;
+                        navigate(`/matches?from=${day.date}&to=${day.date}`);
+                      }}
+                      onFocus={(event) => {
+                        setFocusedIndex(index);
+                        showDay(index, event.currentTarget);
+                      }}
+                      onKeyDown={(event) => {
+                        let nextIndex = index;
+                        if (event.key === "ArrowLeft" && index >= 7) nextIndex = index - 7;
+                        else if (event.key === "ArrowRight" && index + 7 < activity.length) nextIndex = index + 7;
+                        else if (event.key === "ArrowUp" && row > 0 && index > 0) nextIndex = index - 1;
+                        else if (event.key === "ArrowDown" && row < 6 && index + 1 < activity.length) nextIndex = index + 1;
+                        else return;
 
-                    event.preventDefault();
-                    focusDay(nextIndex);
-                  }}
-                />
-              );
-            })}
+                        event.preventDefault();
+                        focusDay(nextIndex);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
       </div>

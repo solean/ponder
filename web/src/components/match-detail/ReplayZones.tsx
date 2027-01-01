@@ -13,6 +13,7 @@ import {
 } from "../../lib/replay";
 import type { CardPreview } from "../../lib/cardPreviews";
 import type { MatchCardPlay, MatchReplayFrameObject } from "../../lib/types";
+import { useScrollTabStop } from "../../lib/useScrollTabStop";
 import { MatchReplayCard, MatchReplayObjectCard } from "./CardPreviews";
 import type { MatchReplayZoneDialogState } from "./types";
 
@@ -253,6 +254,8 @@ export function MatchReplayFrameSideSummary({
     () => summarizeReplayFrameZones(sideObjects),
     [sideObjects],
   );
+  const railRef = useRef<HTMLElement | null>(null);
+  const isRailTabStop = useScrollTabStop(railRef);
 
   if (variant === "rail") {
     // Hand, graveyard and exile always show, so the panel keeps its shape
@@ -272,6 +275,8 @@ export function MatchReplayFrameSideSummary({
 
     return (
       <section
+        ref={railRef}
+        tabIndex={isRailTabStop ? 0 : undefined}
         className={`match-replay-zonerail is-${side} ${attackSummary ? "is-under-attack" : ""} ${relationshipTargeted ? "is-targeted" : ""}`}
         aria-label={`${timelinePlayerLabel(side)} off-board zones`}
       >

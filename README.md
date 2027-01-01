@@ -320,9 +320,14 @@ E2E_BROWSER=webkit E2E_PRODUCTION=1 bun run test:e2e
 To check that a packaged app starts, quit Ponder and run
 `scripts/smoke-test-app.sh bin/Ponder.app`. It uses a temporary home folder.
 
-GitHub Actions runs all of these on every pull request and every push to
-`master`, plus `go vet`, the race detector, the production build tags and
-`wails3 package`. See `.github/workflows/ci.yml`. It doesn't publish anything.
+GitHub Actions checks every pull request on Linux: formatting, `go vet`, the Go
+tests with the race detector, the web checks and the Chromium browser tests. See
+`.github/workflows/ci.yml`.
+
+The checks that need a Mac run after each push to `master`: all the Go tests, the
+WebKit browser tests and `wails3 package`. See `.github/workflows/mac.yml`. Run
+that workflow on a branch from the Actions tab to check it before merging.
+Neither workflow publishes anything.
 
 ### Project layout
 

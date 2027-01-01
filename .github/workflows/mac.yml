@@ -1,0 +1,124 @@
+# The checks that need macOS. Mac runners are scarce, and a job that can't get
+# one in time is cancelled, so these don't run on pull requests. To check a
+# branch before merging it, run this workflow on it from the Actions tab.
+name: Mac
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+
+env:
+  # The runner's default Xcode is too old to compile the layered app icon.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+jobs:
+  go:
+    name: Go
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Vet (production)
+        run: go vet -tags production,private_mac_apis ./...
+      - name: Test with the race detector
+        run: go test -race ./...
+      - name: Test (production)
+        run: go test -tags production,private_mac_apis ./...
+
+  # What ships: the app's own engine, with production features.
+  browser:
+    name: Browser (WebKit, production)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      E2E_BROWSER: webkit
+      E2E_PRODUCTION: "1"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: web/package.json
+      - run: bun install --frozen-lockfile
+      - run: node node_modules/@playwright/test/cli.js install webkit
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-report-webkit
+          path: web/e2e/.tmp/report
+          retention-days: 7
+
+  package:
+    name: Package
+    # Xcode's icon compiler usually crashes on GitHub's macOS 15 runners.
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: web/package.json
+      - name: Install the Wails CLI at the version in go.mod
+        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - name: Package the app
+        run: wails3 package
+      - name: Check the build changed no tracked files
+        run: git diff --exit-code
+      - name: Start the packaged app
+        run: bash scripts/smoke-test-app.sh bin/Ponder.app
+      # Last, so a missing icon can't hide an app that doesn't start.
+      - name: Check the layered icon was compiled
+        run: test -f bin/Ponder.app/Contents/Resources/Assets.car
+      # Uploaded files lose their executable bit, so send an archive.
+      - run: tar -czf Ponder.app.tar.gz -C bin Ponder.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-app
+          path: Ponder.app.tar.gz
+          retention-days: 1
+
+  # The oldest macOS Ponder supports.
+  start-on-macos-15:
+    name: Start on macOS 15
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packaged-app
+      - run: tar -xzf Ponder.app.tar.gz
+      - name: Start the packaged app
+        run: bash scripts/smoke-test-app.sh Ponder.app

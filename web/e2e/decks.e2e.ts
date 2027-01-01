@@ -1,3 +1,4 @@
+import { recordCopies } from "./support/clipboard";
 import { expect, test, type Page } from "./support/test";
 import { choose, columnTexts, openTab, tile } from "./support/ui";
 
@@ -115,12 +116,11 @@ test.describe("deck detail", () => {
     await expect(panel.getByRole("link", { name: /Flame Scholar/ })).toHaveCount(0);
   });
 
-  test("copies the list in Arena's import format", async ({ page, context, browserName }) => {
-    test.fixme(browserName === "webkit", "IXN-239: WebKit has no clipboard permission to grant");
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("copies the list in Arena's import format", async ({ page }) => {
+    const lastCopy = await recordCopies(page);
     await page.getByRole("button", { name: "Copy to Arena" }).click();
     await expect(page.getByRole("button", { name: "Copied for Arena" })).toBeVisible();
-    const text = await page.evaluate(() => navigator.clipboard.readText());
+    const text = await lastCopy();
     expect(text).toMatch(/^Deck$/m);
     expect(text).toMatch(/^4 Cinder Hound/m);
     expect(text).toMatch(/^24 Mountain/m);

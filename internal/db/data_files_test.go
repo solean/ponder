@@ -225,6 +225,29 @@ func TestRestoreFromRefusesBadFiles(t *testing.T) {
 	}
 	_ = newerDB.Close()
 
+	intact := filepath.Join(dir, "intact.db")
+	if err := store.BackupTo(ctx, intact); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(intact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pageSize = 4096
+	overwritten := func(name string, from, to int) string {
+		damaged := bytes.Clone(contents)
+		copy(damaged[from:to], bytes.Repeat([]byte{0xff}, to-from))
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, damaged, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// SQLite reports damage to one page as the check's result, but gives up on
+	// the check itself when it can't read enough of the file.
+	onePage := overwritten("one-page.db", len(contents)-pageSize, len(contents))
+	secondHalf := overwritten("second-half.db", len(contents)/2, len(contents))
+
 	var newerErr *NewerSchemaError
 	cases := []struct {
 		name  string
@@ -234,6 +257,8 @@ func TestRestoreFromRefusesBadFiles(t *testing.T) {
 		{"text file", text, func(err error) bool { return errors.Is(err, ErrNotPonderBackup) }},
 		{"other sqlite", other, func(err error) bool { return errors.Is(err, ErrNotPonderBackup) }},
 		{"directory", dir, func(err error) bool { return errors.Is(err, ErrNotPonderBackup) }},
+		{"one page overwritten", onePage, func(err error) bool { return errors.Is(err, ErrBackupDamaged) }},
+		{"second half overwritten", secondHalf, func(err error) bool { return errors.Is(err, ErrBackupDamaged) }},
 		{"newer schema", newer, func(err error) bool { return errors.As(err, &newerErr) }},
 		{"live database", livePath, func(err error) bool { return errors.Is(err, ErrSameFileAsDatabase) }},
 		{"missing", filepath.Join(dir, "missing.db"), func(err error) bool { return errors.Is(err, os.ErrNotExist) }},

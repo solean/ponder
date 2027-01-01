@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./support/test";
+import { expectFullyVisible } from "./support/ui";
 
 // Short enough that every page here scrolls.
 test.use({ viewport: { width: 1280, height: 500 } });
@@ -12,15 +13,20 @@ const scrollTop = (page: Page, selector: string) =>
 async function wheelTo(page: Page, selector: string, distance: number): Promise<number> {
   await page.locator(selector).hover();
   await page.mouse.wheel(0, distance);
-  await expect.poll(() => scrollTop(page, selector)).toBeGreaterThan(distance / 2);
+  // Some browsers animate the wheel, so wait for where it ends up.
+  const stopped = () =>
+    page.locator(selector).evaluate((element, distance) => {
+      const end = Math.min(distance, element.scrollHeight - element.clientHeight);
+      return Math.abs(end - element.scrollTop) < 1;
+    }, distance);
+  await expect.poll(stopped).toBe(true);
   return scrollTop(page, selector);
 }
 
 const openSection = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true }).click();
 
-test("Back and Forward return to where Overview and Decks were left", async ({ page, browserName }) => {
-  test.fixme(browserName === "webkit", "IXN-239: Forward lands at the top of Decks");
+test("Back and Forward return to where Overview and Decks were left", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Testmage#12345" })).toBeVisible();
   const overview = await wheelTo(page, PANE, 400);
@@ -35,6 +41,29 @@ test("Back and Forward return to where Overview and Decks were left", async ({ p
   await page.goForward();
   await expect.poll(() => scrollTop(page, PANE)).toBe(decks);
 });
+
+// WebKit can leave a page before it sends the scroll event for the last
+// movement. Scrolling and leaving in one task always does.
+for (const { section, selector, ready } of [
+  { section: "Decks", selector: PANE, ready: (page: Page) => page.getByRole("table") },
+  { section: "Matches", selector: MATCH_TABLE, ready: (page: Page) => page.getByText("14 matches • 9-5 (64%)") },
+]) {
+  test(`Forward returns to where ${section} was left right after scrolling`, async ({ page }) => {
+    const overview = page.getByRole("heading", { name: "Testmage#12345" });
+    await page.goto("/");
+    await expect(overview).toBeVisible();
+    await openSection(page, section);
+    await expect(ready(page)).toBeVisible();
+    await page.locator(selector).evaluate((element) => {
+      element.scrollTop = 100;
+      history.back();
+    });
+    await expect(overview).toBeVisible();
+    await page.goForward();
+    await expect(ready(page)).toBeVisible();
+    await expect.poll(() => scrollTop(page, selector)).toBe(100);
+  });
+}
 
 test("Back waits for a page that has to load again", async ({ page }) => {
   await page.clock.install();
@@ -75,8 +104,7 @@ test("scrolling after Back is not undone", async ({ page }) => {
   expect(await scrollTop(page, PANE)).toBeLessThan(overview - 100);
 });
 
-test("Back returns to the same rows of the match table", async ({ page, browserName }) => {
-  test.fixme(browserName === "webkit", "IXN-239: the row measures 99.97% visible");
+test("Back returns to the same rows of the match table", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/matches");
   await expect(page.getByText("14 matches • 9-5 (64%)")).toBeVisible();
@@ -90,7 +118,7 @@ test("Back returns to the same rows of the match table", async ({ page, browserN
       const top = element.closest(selector)!.getBoundingClientRect().top;
       return Math.round(element.getBoundingClientRect().top - top);
     }, MATCH_TABLE);
-  await expect(row).toBeInViewport({ ratio: 1 });
+  await expectFullyVisible(row);
   const before = await rowTop();
 
   await row.getByText("Foxglove").click();

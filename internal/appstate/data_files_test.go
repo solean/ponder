@@ -202,6 +202,9 @@ func TestRefusedRestoreKeepsSafetyBackup(t *testing.T) {
 				t.Fatal("restore succeeded")
 			}
 			t.Logf("refused: %v", err)
+			if path == damaged && !errors.Is(err, db.ErrBackupDamaged) {
+				t.Errorf("error = %v, want %v", err, db.ErrBackupDamaged)
+			}
 			if result.SafetyBackupPath != "" {
 				t.Errorf("refused restore reported safety backup %s", result.SafetyBackupPath)
 			}

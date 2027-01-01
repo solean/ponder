@@ -84,6 +84,86 @@ test.describe("replay", () => {
     await expect(playByPlay(page).getByRole("searchbox")).toBeVisible();
   });
 
+  test("key moments are separate controls after the slider", async ({ page, browserName }) => {
+    const slider = page.getByRole("slider", { name: "Replay step position" });
+    const pins = page.getByRole("group", { name: "Key moments" }).getByRole("button");
+    await expect(pins).toHaveCount(1);
+    await expect(slider.locator("button, a, [tabindex]")).toHaveCount(0);
+
+    await slider.focus();
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", /^step 2 of 19 — .*you 20 life, opponent 20 life$/);
+
+    // WebKit on macOS skips buttons on Tab unless Option is held.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(pins).toBeFocused();
+    await expect(pins).toHaveAccessibleName("Jump to Opponent hit 0 life");
+    await page.keyboard.press("Enter");
+    await expect(slider).toHaveAttribute("aria-valuenow", "19");
+    // A pin keeps focus without costing the replay its arrow keys.
+    await page.keyboard.press("ArrowLeft");
+    await expect(slider).toHaveAttribute("aria-valuenow", "18");
+    await page.keyboard.press("Space");
+    await expect(slider).toHaveAttribute("aria-valuenow", "19");
+    await page.keyboard.press("Shift+Tab");
+    await expect(slider).toBeFocused();
+  });
+
+  test("the pointer scrubs, previews and picks key moments", async ({ page }) => {
+    const slider = page.getByRole("slider", { name: "Replay step position" });
+    const pin = page.getByRole("button", { name: "Jump to Opponent hit 0 life" });
+    const preview = page.locator(".match-replay-scrubber-tooltip");
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+
+    await pin.hover();
+    await expect(preview).toContainText("Step 19/19");
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+
+    // Pressed just under the pin, then dragged to the middle and back onto it.
+    const box = (await slider.boundingBox())!;
+    const pinBox = (await pin.boundingBox())!;
+    const pinX = pinBox.x + pinBox.width / 2;
+    await page.mouse.move(pinX - 2, pinBox.y + pinBox.height + 4);
+    await page.mouse.down();
+    await expect(slider).toHaveAttribute("aria-valuenow", "19");
+    await expect(preview).toHaveCount(0);
+    await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 4 });
+    await expect(slider).toHaveAttribute("aria-valuenow", "10");
+    await page.mouse.move(pinX, pinBox.y + pinBox.height / 2, { steps: 4 });
+    await expect(slider).toHaveAttribute("aria-valuenow", "19");
+    await page.mouse.move(box.x + 1, box.y + 20, { steps: 4 });
+    await page.mouse.up();
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+
+    // Released, moving only previews again.
+    await page.mouse.move(box.x + box.width / 2, box.y + 20);
+    await expect(preview).toContainText("Step 10/19");
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+
+    await pin.click();
+    await expect(slider).toHaveAttribute("aria-valuenow", "19");
+    await page.mouse.move(5, 5);
+    await expect(preview).toHaveCount(0);
+  });
+
+  test("the zone panel takes focus only when its zones are cut off", async ({ page }) => {
+    const rail = page.getByRole("region", { name: "Opponent off-board zones" });
+    const overflow = () => rail.evaluate((element) => element.scrollHeight - element.clientHeight);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await expect.poll(overflow).toBe(0);
+    await expect(rail).not.toHaveAttribute("tabindex");
+
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await expect.poll(overflow).toBeGreaterThan(0);
+    await expect(rail).toHaveAttribute("tabindex", "0");
+    await rail.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(() => rail.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  });
+
   test("plays through to the end by itself", async ({ page }) => {
     await page.getByRole("group", { name: "Playback speed" }).getByRole("button", { name: "4×" }).click();
     await page.keyboard.press("Home");

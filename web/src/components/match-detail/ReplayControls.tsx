@@ -269,27 +269,6 @@ export function MatchReplayScrubber({
       <div
         ref={trackRef}
         className={`match-replay-scrubber-track ${isScrubbing ? "is-scrubbing" : ""}`}
-        role="slider"
-        tabIndex={0}
-        aria-label={`Replay ${itemLabel} position`}
-        aria-valuemin={1}
-        aria-valuemax={Math.max(length, 1)}
-        aria-valuenow={index + 1}
-        aria-valuetext={`${itemLabel} ${index + 1} of ${length}${
-          currentSnapshot
-            ? ` — ${scrubberSnapshotAriaText(currentSnapshot)}`
-            : ""
-        }`}
-        onPointerDown={(event) => {
-          event.preventDefault();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // pointer capture is best-effort
-          }
-          setIsScrubbing(true);
-          seekFromClientX(event.clientX);
-        }}
         onPointerMove={(event) => {
           if (isScrubbing) {
             seekFromClientX(event.clientX);
@@ -298,15 +277,6 @@ export function MatchReplayScrubber({
             setHoverIndex(indexFromClientX(event.clientX));
           }
         }}
-        onPointerUp={(event) => {
-          setIsScrubbing(false);
-          try {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          } catch {
-            // pointer capture may already be released
-          }
-        }}
-        onPointerCancel={() => setIsScrubbing(false)}
         onPointerLeave={() => setHoverIndex(null)}
       >
         <svg
@@ -385,18 +355,55 @@ export function MatchReplayScrubber({
           ))}
         </div>
 
-        {keyMoments?.map((moment) => (
-          <button
-            key={`moment-${moment.index}`}
-            type="button"
-            className={`match-replay-scrubber-pin is-${moment.kind}`}
-            style={{ left: `${pctOf(moment.index)}%` }}
-            title={moment.label}
-            aria-label={`Jump to ${moment.label}`}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => onSeek(moment.index)}
-          />
-        ))}
+        <div
+          className="match-replay-scrubber-slider"
+          role="slider"
+          tabIndex={0}
+          aria-label={`Replay ${itemLabel} position`}
+          aria-valuemin={1}
+          aria-valuemax={Math.max(length, 1)}
+          aria-valuenow={index + 1}
+          aria-valuetext={`${itemLabel} ${index + 1} of ${length}${
+            currentSnapshot
+              ? ` — ${scrubberSnapshotAriaText(currentSnapshot)}`
+              : ""
+          }`}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              // pointer capture is best-effort
+            }
+            setIsScrubbing(true);
+            seekFromClientX(event.clientX);
+          }}
+          onPointerUp={(event) => {
+            setIsScrubbing(false);
+            try {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            } catch {
+              // pointer capture may already be released
+            }
+          }}
+          onPointerCancel={() => setIsScrubbing(false)}
+        />
+
+        {keyMoments && keyMoments.length > 0 ? (
+          <div className="match-replay-scrubber-pins" role="group" aria-label="Key moments">
+            {keyMoments.map((moment) => (
+              <button
+                key={`moment-${moment.index}`}
+                type="button"
+                className={`match-replay-scrubber-pin is-${moment.kind}`}
+                style={{ left: `${pctOf(moment.index)}%` }}
+                title={moment.label}
+                aria-label={`Jump to ${moment.label}`}
+                onClick={() => onSeek(moment.index)}
+              />
+            ))}
+          </div>
+        ) : null}
 
         <div
           className="match-replay-scrubber-head"

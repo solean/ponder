@@ -1,3 +1,4 @@
+import { recordCopies } from "./support/clipboard";
 import { expect, test, type Page } from "./support/test";
 
 // `ponder serve` exits when it can't start, so these stand in for the desktop
@@ -80,17 +81,16 @@ test("the data folder, backups and log can be opened", async ({ page }) => {
   await expect(page.getByText("Couldn’t open that.")).toBeVisible();
 });
 
-test("diagnostics can be copied without the account name", async ({ page, context, browserName }) => {
-  test.fixme(browserName === "webkit", "IXN-239: WebKit has no clipboard permission to grant");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("diagnostics can be copied without the account name", async ({ page }) => {
   await failStartup(page, {
     kind: "storage",
     message: "create support dir: mkdir /Users/testmage/Library/Application Support/ponder: file exists",
   });
   await page.goto("/");
+  const lastCopy = await recordCopies(page);
   await page.getByRole("button", { name: "Copy diagnostics" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const copied = await lastCopy();
   expect(copied).toContain("Startup: failed (storage)");
   expect(copied).toContain("Error: create support dir: mkdir ~/Library/Application Support/ponder: file exists");
   expect(copied).not.toContain("testmage");

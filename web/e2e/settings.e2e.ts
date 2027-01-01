@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+import { recordCopies } from "./support/clipboard";
 import { expect, test, type Page } from "./support/test";
 import type { PonderServer } from "./support/server";
 import { logHeader, matchWon } from "./support/arenaLog";
@@ -190,13 +191,12 @@ test.describe("diagnostics", () => {
   // A folder can't be tracked, so startup fails with an error that names it.
   test.use({ serverOptions: { config: { autoStartLive: true, logPath: "/usr/share" } } });
 
-  test("leave out a custom log folder that Settings still shows", async ({ page, context, browserName }) => {
-    test.fixme(browserName === "webkit", "IXN-239: WebKit has no clipboard permission to grant");
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("leave out a custom log folder that Settings still shows", async ({ page }) => {
+    const lastCopy = await recordCopies(page);
     await expect(page.getByLabel("Tracking", { exact: true }).getByText("log path is a directory: /usr/share")).toBeVisible();
     await page.getByRole("button", { name: "Copy diagnostics" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const copied = await lastCopy();
     expect(copied).toContain("Last error: log path is a directory: <custom folder>/share\n");
     expect(copied).toContain("Arena log: <custom folder>/share (");
     expect(copied).not.toContain("/usr");
@@ -223,6 +223,7 @@ test("appearance changes at once and is remembered", async ({ page }) => {
 });
 
 test("opening at login adds a login item, and unlocks starting hidden", async ({ page, server }) => {
+  test.skip(process.platform !== "darwin", "Ponder opens at login only on macOS; the WebKit CI job covers this.");
   const atLogin = page.getByRole("switch", { name: "Open Ponder at login" });
   const hidden = page.getByRole("switch", { name: "Start hidden in the menu bar" });
   const agents = () => {

@@ -50,3 +50,12 @@ export async function columnTexts(table: Locator, column: number): Promise<strin
     column,
   );
 }
+
+/**
+ * Passes when at most one pixel is out of view. WebKit measures clipping in
+ * whole pixels, so a row that fits exactly can miss a fraction of one.
+ */
+export async function expectFullyVisible(locator: Locator): Promise<void> {
+  const height = await locator.evaluate((element) => element.getBoundingClientRect().height);
+  await expect(locator).toBeInViewport({ ratio: 1 - 1 / height });
+}

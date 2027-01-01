@@ -931,6 +931,11 @@ body::before {
   outline: none;
 }
 
+/* These clip, or sit at the edge of a box that does, so their ring goes inside. */
+:is(.app-scroll, .table-wrap, .match-replay-zonerail):focus-visible {
+  outline-offset: -2px;
+}
+
 a,
 button {
   touch-action: manipulation;
@@ -6755,8 +6760,17 @@ button.match-replay-zonechip.is-button {
   border-color: var(--tab-active-border);
 }
 
-.match-replay-scrubber-track:focus-visible {
+/* Covers the track's border too, so the whole box scrubs. */
+.match-replay-scrubber-slider {
+  position: absolute;
+  inset: -1px;
+}
+
+.match-replay-scrubber-slider:focus-visible {
   outline: none;
+}
+
+.match-replay-scrubber-track:has(> .match-replay-scrubber-slider:focus-visible) {
   border-color: var(--tab-active-border);
   box-shadow:
     0 0 0 1px var(--accent-soft) inset,
@@ -6853,12 +6867,20 @@ button.match-replay-zonechip.is-button {
   transform: translateX(-50%);
 }
 
+/* Lies over the slider; only the pins themselves take the pointer. */
+.match-replay-scrubber-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 /* The button is the hit area and the diamond is drawn inside it, centered on
    the track's top edge. Diamonds stack above every hit area, so where pins
    crowd together a click on one still lands on it: keep the button itself free
    of anything that makes a stacking context. */
 .match-replay-scrubber-pin {
   position: absolute;
+  pointer-events: auto;
   top: -8px;
   width: 24px;
   height: 24px;
@@ -9043,6 +9065,40 @@ button.match-replay-zonechip.is-button {
   background: var(--popover-card-bg);
 }
 
+/* Stands in for a card image that can't load, in the same box. */
+.card-image-fallback {
+  display: grid;
+  align-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  padding: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 4.75% / 3.5%;
+  background: var(--popover-card-bg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.card-image-fallback strong {
+  font-size: var(--text-base);
+}
+
+.card-image-fallback span {
+  color: var(--muted-strong);
+}
+
+.card-preview-popover .card-image-fallback {
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 15px;
+}
+
 .card-preview-status {
   margin: 0;
   color: var(--muted);
@@ -11169,9 +11225,14 @@ button.match-replay-zonechip.is-button {
   display: grid;
   flex: 1 0 739px;
   grid-template-rows: repeat(7, minmax(11px, 1fr));
-  grid-auto-flow: column;
   gap: 3px;
   width: auto;
+}
+
+.activity-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template: 1fr / subgrid;
 }
 
 .activity-cell {
@@ -16765,6 +16826,10 @@ h4.settings-group-label.has-rule {
   background: var(--accent-soft);
 }
 
+.settings-choice.is-active .settings-tag.is-neutral {
+  color: var(--muted-strong);
+}
+
 .settings-choice-mark {
   flex: none;
   display: grid;
@@ -17429,15 +17494,14 @@ h4.settings-group-label.has-rule {
   box-shadow: 0 10px 22px rgb(0 0 0 / 30%);
 }
 
-.card-printing-image img,
-.card-printing-image .card-detail-art-placeholder {
+.card-printing-image img {
   display: block;
   width: 100%;
   aspect-ratio: 488 / 680;
   border-radius: 4.75% / 3.5%;
 }
 
-.card-printing.is-yours .card-printing-image img {
+.card-printing.is-yours .card-printing-image :is(img, .card-image-fallback) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

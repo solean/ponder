@@ -223,6 +223,7 @@ test("appearance changes at once and is remembered", async ({ page }) => {
 });
 
 test("opening at login adds a login item, and unlocks starting hidden", async ({ page, server }) => {
+  test.skip(process.platform !== "darwin", "Ponder opens at login only on macOS; the WebKit CI job covers this.");
   const atLogin = page.getByRole("switch", { name: "Open Ponder at login" });
   const hidden = page.getByRole("switch", { name: "Start hidden in the menu bar" });
   const agents = () => {

@@ -8991,6 +8991,40 @@ button.match-replay-zonechip.is-button {
   background: var(--popover-card-bg);
 }
 
+/* Stands in for a card image that can't load, in the same box. */
+.card-image-fallback {
+  display: grid;
+  align-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  padding: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 4.75% / 3.5%;
+  background: var(--popover-card-bg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.card-image-fallback strong {
+  font-size: var(--text-base);
+}
+
+.card-image-fallback span {
+  color: var(--muted-strong);
+}
+
+.card-preview-popover .card-image-fallback {
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 15px;
+}
+
 .card-preview-status {
   margin: 0;
   color: var(--muted);
@@ -17303,15 +17337,14 @@ h4.settings-group-label.has-rule {
   box-shadow: 0 10px 22px rgb(0 0 0 / 30%);
 }
 
-.card-printing-image img,
-.card-printing-image .card-detail-art-placeholder {
+.card-printing-image img {
   display: block;
   width: 100%;
   aspect-ratio: 488 / 680;
   border-radius: 4.75% / 3.5%;
 }
 
-.card-printing.is-yours .card-printing-image img {
+.card-printing.is-yours .card-printing-image :is(img, .card-image-fallback) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

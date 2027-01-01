@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import { useBreadcrumbNavigationState } from "./Breadcrumbs";
+import { CardImage } from "./CardImage";
 import { LoadingMessage } from "./LoadingMessage";
 import { fetchCardPreview, type CardPreview } from "../lib/cardPreviews";
 
@@ -88,7 +89,7 @@ function CardPreviewPopover({
       {previewQuery.isLoading ? (
         <LoadingMessage className="card-preview-status">Loading preview…</LoadingMessage>
       ) : previewQuery.data ? (
-        <img src={previewQuery.data.imageUrl} alt={previewQuery.data.name} loading="lazy" />
+        <CardImage src={previewQuery.data.imageUrl} name={previewQuery.data.name} alt={previewQuery.data.name} />
       ) : (
         <p className="card-preview-status">Preview unavailable.</p>
       )}

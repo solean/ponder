@@ -3,19 +3,20 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
+	"time"
 
+	"github.com/solean/ponder/internal/db"
 	"github.com/solean/ponder/internal/model"
-	"github.com/solean/ponder/internal/version"
 )
 
 const rawCardLookupBatchMax = 900
 const deckColorSplashThreshold = int64(2)
+
+// cardColorFailureRetryInterval is how long colors stay unknown after Scryfall
+// couldn't be reached, rather than making every page wait to find out again.
+const cardColorFailureRetryInterval = 5 * time.Minute
 
 var deckColorOrder = []string{"W", "U", "B", "R", "G"}
 
@@ -177,14 +178,8 @@ func (s *Server) resolveCardColorIdentities(ctx context.Context, cardIDs []int64
 		unresolved = unresolvedCardIDs(unresolved, resolved)
 	}
 
-	if len(unresolved) > 0 {
-		fetchedColors, fetchErr := s.fetchCardColorIdentitiesFromScryfall(ctx, unresolved)
-		if fetchErr != nil {
-			logScryfallError("scryfall card color lookup failed: %v", fetchErr)
-		}
-		for cardID, colors := range fetchedColors {
-			resolved[cardID] = colors
-		}
+	for cardID, colors := range s.fetchUnstoredCardColors(ctx, unresolved) {
+		resolved[cardID] = colors
 	}
 
 	return resolved
@@ -255,121 +250,63 @@ func (s *Server) fetchCardColorIdentitiesFromMTGARaw(ctx context.Context, cardID
 	return out, nil
 }
 
-func (s *Server) fetchCardColorIdentitiesFromScryfall(ctx context.Context, cardIDs []int64) (map[int64][]string, error) {
-	out := make(map[int64][]string, len(cardIDs))
-	if len(cardIDs) == 0 {
-		return out, nil
+// fetchUnstoredCardColors asks Scryfall about cards no local source knows. The
+// page waits for it, so it stores the cards it finds as previews, remembers the
+// ones Scryfall doesn't have, and after a failure stops asking for a while.
+func (s *Server) fetchUnstoredCardColors(ctx context.Context, cardIDs []int64) map[int64][]string {
+	out := make(map[int64][]string)
+	ask := make([]int64, 0, len(cardIDs))
+	for _, cardID := range cardIDs {
+		if !s.cardPreviewMissedRecently(fmt.Sprintf("id:%d", cardID)) {
+			ask = append(ask, cardID)
+		}
 	}
 
-	var firstErr error
-	for start := 0; start < len(cardIDs); start += scryfallSearchBatchMax {
-		end := min(start+scryfallSearchBatchMax, len(cardIDs))
-		batchColors, err := s.fetchCardColorBatch(ctx, cardIDs[start:end])
+	for start := 0; start < len(ask) && !s.cardColorsFailedRecently(); start += scryfallSearchBatchMax {
+		batch := ask[start:min(start+scryfallSearchBatchMax, len(ask))]
+		found, _, err := s.fetchCardPreviewsByArenaID(ctx, batch)
 		if err != nil {
-			if firstErr == nil {
-				firstErr = err
+			logScryfallError("scryfall card color lookup failed: %v", err)
+			// A page that was closed says nothing about Scryfall.
+			if ctx.Err() == nil {
+				s.recordCardColorFailure()
 			}
-			continue
 		}
-		for cardID, colors := range batchColors {
-			out[cardID] = colors
+
+		previews := make([]db.CardPreview, 0, len(found))
+		for _, cardID := range batch {
+			preview, ok := found[cardID]
+			if ok {
+				previews = append(previews, preview)
+			}
+			if ok && preview.ColorIdentity != nil {
+				out[cardID] = parseCachedColorIdentity(*preview.ColorIdentity)
+			} else if err == nil {
+				s.recordCardPreviewMiss(fmt.Sprintf("id:%d", cardID))
+			}
+		}
+		if len(previews) > 0 {
+			if err := s.store.UpsertCardPreviews(ctx, previews); err != nil {
+				logRequestError("card color cache upsert failed: %v", err)
+			}
+		}
+		if err != nil {
+			break
 		}
 	}
-
-	return out, firstErr
+	return out
 }
 
-func (s *Server) fetchCardColorBatch(ctx context.Context, cardIDs []int64) (map[int64][]string, error) {
-	type responseCard struct {
-		ArenaID       int64    `json:"arena_id"`
-		ColorIdentity []string `json:"color_identity"`
-	}
-	type responsePayload struct {
-		Data     []responseCard `json:"data"`
-		HasMore  bool           `json:"has_more"`
-		NextPage string         `json:"next_page"`
-	}
+func (s *Server) cardColorsFailedRecently() bool {
+	s.cardPreviewMissMu.Lock()
+	defer s.cardPreviewMissMu.Unlock()
+	return time.Since(s.cardColorsFailedAt) < cardColorFailureRetryInterval
+}
 
-	out := make(map[int64][]string, len(cardIDs))
-	if len(cardIDs) == 0 {
-		return out, nil
-	}
-
-	terms := make([]string, 0, len(cardIDs))
-	for _, cardID := range cardIDs {
-		terms = append(terms, fmt.Sprintf("arenaid:%d", cardID))
-	}
-
-	query := strings.Join(terms, " or ")
-	searchURL := fmt.Sprintf("%s?q=%s&unique=cards", scryfallSearchURL, url.QueryEscape(query))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build scryfall color request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", version.UserAgent("local tracker"))
-
-	res, err := s.doScryfallRequest(req)
-	if err != nil {
-		return nil, fmt.Errorf("request scryfall colors: %w", err)
-	}
-	defer res.Body.Close()
-
-	if res.StatusCode == http.StatusNotFound {
-		return out, nil
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
-		return nil, fmt.Errorf("scryfall color status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var decoded responsePayload
-	if err := json.NewDecoder(res.Body).Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("decode scryfall color response: %w", err)
-	}
-
-	addCards := func(cards []responseCard) {
-		for _, card := range cards {
-			if card.ArenaID <= 0 {
-				continue
-			}
-			out[card.ArenaID] = normalizeDeckColors(card.ColorIdentity)
-		}
-	}
-	addCards(decoded.Data)
-
-	nextPage := decoded.NextPage
-	for decoded.HasMore && strings.TrimSpace(nextPage) != "" {
-		nextReq, err := http.NewRequestWithContext(ctx, http.MethodGet, nextPage, nil)
-		if err != nil {
-			return out, fmt.Errorf("build scryfall color next page request: %w", err)
-		}
-		nextReq.Header.Set("Accept", "application/json")
-		nextReq.Header.Set("User-Agent", version.UserAgent("local tracker"))
-
-		nextRes, err := s.doScryfallRequest(nextReq)
-		if err != nil {
-			return out, fmt.Errorf("request scryfall color next page: %w", err)
-		}
-
-		var nextDecoded responsePayload
-		if nextRes.StatusCode >= 200 && nextRes.StatusCode < 300 {
-			err = json.NewDecoder(nextRes.Body).Decode(&nextDecoded)
-		} else {
-			body, _ := io.ReadAll(io.LimitReader(nextRes.Body, 1024))
-			err = fmt.Errorf("scryfall color next page status %d: %s", nextRes.StatusCode, strings.TrimSpace(string(body)))
-		}
-		nextRes.Body.Close()
-		if err != nil {
-			return out, err
-		}
-
-		addCards(nextDecoded.Data)
-		decoded = nextDecoded
-		nextPage = nextDecoded.NextPage
-	}
-
-	return out, nil
+func (s *Server) recordCardColorFailure() {
+	s.cardPreviewMissMu.Lock()
+	defer s.cardPreviewMissMu.Unlock()
+	s.cardColorsFailedAt = time.Now()
 }
 
 func parseMTGARawColorIdentity(raw string) []string {

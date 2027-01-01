@@ -44,23 +44,43 @@ export async function textContrast(page: Page, selector = "body *"): Promise<Tex
       return (light + 0.05) / (dark + 0.05);
     };
 
-    /** Lowest contrast of the last element's text, painting the chain from the page up. */
-    const paint = (chain: CSSStyleDeclaration[], backdrop: Color): { text: Color; ground: Color }[] => {
-      const [style, ...rest] = chain;
-      // Background layers are listed top first. Only the darkest and lightest
-      // result of each can be the worst one, so the rest are dropped.
-      const layers = style.backgroundImage.split(/,\s*(?=[a-z-]*gradient\(|url\()/).filter((layer) => layer.includes("gradient("));
-      let grounds = [over(parse(style.backgroundColor), backdrop)];
-      for (const layer of layers.reverse()) {
-        const stops = (layer.match(COLOR) ?? []).map(parse);
-        const painted = grounds.flatMap((ground) => stops.map((stop) => over(stop, ground)));
-        painted.sort((a, b) => luminance(a) - luminance(b));
-        if (painted.length > 0) grounds = [painted[0], painted[painted.length - 1]];
-      }
+    /** What an element's text sits on, and how a color painted there ends up looking once faded by `opacity`. */
+    type Surface = { ground: Color; seen: (color: Color) => Color };
+    const surfaces = new Map<Element, Surface[]>();
+    // Of all the possible grounds only the darkest and the lightest can be the
+    // worst one, so the rest are dropped.
+    const extremes = <T>(items: T[], color: (item: T) => Color) => {
+      if (items.length < 2) return items;
+      const sorted = items.sort((a, b) => luminance(color(a)) - luminance(color(b)));
+      return [sorted[0], sorted[sorted.length - 1]];
+    };
+    const surfacesOf = (element: Element | null): Surface[] => {
+      if (!element) return [{ ground: [255, 255, 255, 1], seen: (color) => color }];
+      const known = surfaces.get(element);
+      if (known) return known;
+      const style = getComputedStyle(element);
+      const background = parse(style.backgroundColor);
       const opacity = Number(style.opacity);
-      return grounds
-        .flatMap((ground) => (rest.length > 0 ? paint(rest, ground) : [{ text: over(parse(style.color), ground), ground }]))
-        .map(({ text, ground }) => ({ text: mix(backdrop, text, opacity), ground: mix(backdrop, ground, opacity) }));
+      // Background layers are listed top first.
+      const gradients = style.backgroundImage
+        .split(/,\s*(?=[a-z-]*gradient\(|url\()/)
+        .filter((layer) => layer.includes("gradient("))
+        .map((layer) => (layer.match(COLOR) ?? []).map(parse))
+        .filter((stops) => stops.length > 0)
+        .reverse();
+      const painted = surfacesOf(element.parentElement).flatMap(({ ground: backdrop, seen }) => {
+        let grounds = [over(background, backdrop)];
+        for (const stops of gradients) {
+          grounds = extremes(grounds.flatMap((ground) => stops.map((stop) => over(stop, ground))), (ground) => ground);
+        }
+        return grounds.map((ground) => ({
+          ground,
+          seen: opacity < 1 ? (color: Color) => seen(mix(backdrop, color, opacity)) : seen,
+        }));
+      });
+      const result = extremes(painted, ({ ground, seen }) => seen(ground));
+      surfaces.set(element, result);
+      return result;
     };
 
     const results: TextContrast[] = [];
@@ -75,12 +95,11 @@ export async function textContrast(page: Page, selector = "body *"): Promise<Tex
       if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       if (element.closest(":disabled, [aria-disabled='true']")) continue;
 
-      const chain: CSSStyleDeclaration[] = [];
-      for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(getComputedStyle(node));
-      const style = chain[chain.length - 1];
+      const style = getComputedStyle(element);
       const size = parseFloat(style.fontSize);
       const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-      const worst = Math.min(...paint(chain, [255, 255, 255, 1]).map(({ text, ground }) => ratio(text, ground)));
+      const color = parse(style.color);
+      const worst = Math.min(...surfacesOf(element).map(({ ground, seen }) => ratio(seen(over(color, ground)), seen(ground))));
       results.push({
         element: [element.tagName.toLowerCase(), ...element.classList].join("."),
         text: text.slice(0, 40),

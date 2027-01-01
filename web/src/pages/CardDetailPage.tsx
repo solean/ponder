@@ -3,6 +3,7 @@ import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { ContextualLink, useBreadcrumbLabel, useBreadcrumbNavigationState } from "../components/Breadcrumbs";
+import { CardImage } from "../components/CardImage";
 import { BackLink, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { EventLabel } from "../components/EventLabel";
 import { ExternalLink } from "../components/ExternalLink";
@@ -173,7 +174,7 @@ function CardUsageTable({
                 </th>
               )}
               <th className="deck-list-num" title="Matches played on a version that included the card">
-                Record with it
+                Record
               </th>
               <th className="deck-list-num">Win Rate</th>
               <th title="Last match on a version that included the card">Last Played</th>
@@ -205,11 +206,13 @@ function PrintingTile({ printing, inYourDecks }: { printing: CardPrinting; inYou
   return (
     <li className={`card-printing${inYourDecks ? " is-yours" : ""}`}>
       <ExternalLink className="card-printing-image" href={printing.scryfallUrl}>
-        {printing.imageUrl ? (
-          <img src={printing.imageUrl} alt={`${printing.name} (${printing.setName})`} loading="lazy" decoding="async" />
-        ) : (
-          <span className="card-detail-art-placeholder">No image</span>
-        )}
+        <CardImage
+          src={printing.imageUrl}
+          name={printing.name}
+          alt={`${printing.name} (${printing.setName})`}
+          loading="lazy"
+          decoding="async"
+        />
       </ExternalLink>
       <div className="card-printing-body">
         <p className="card-printing-set" title={printing.setName}>
@@ -369,10 +372,10 @@ function DecksSection({
   return (
     <div className="card-detail-layout">
       <aside className="card-detail-art" aria-label="Card image">
-        {previewImage ? (
-          <img src={previewImage} alt={label} loading="lazy" />
+        {previewLoading ? (
+          <div className="card-detail-art-placeholder">Loading image…</div>
         ) : (
-          <div className="card-detail-art-placeholder">{previewLoading ? "Loading image…" : "No image"}</div>
+          <CardImage src={previewImage} name={label} alt={label} loading="lazy" />
         )}
         {typeLine ? <p className="card-detail-type">{typeLine}</p> : null}
         {printings > 1 ? (

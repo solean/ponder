@@ -18,6 +18,44 @@ test.describe("economy", () => {
     await expect(runs.getByRole("row", { name: /Premier Draft.*−1,500 gems \+1,000 gems — −500/ })).toBeVisible();
   });
 
+  test.describe("in a short window", () => {
+    test.use({ viewport: { width: 1280, height: 500 } });
+
+    test("the keyboard can scroll the page, which has no controls", async ({ page }) => {
+      await page.goto("/economy");
+      await expect(page.getByText("6 snapshots tracked")).toBeVisible();
+      const main = page.getByRole("main", { name: "Page content" });
+      await expect(main).toHaveAttribute("tabindex", "0");
+      await main.focus();
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+      // Every other page has something in it to focus.
+      await page.getByRole("link", { name: "Overview", exact: true }).click();
+      await expect(page.getByRole("grid")).toBeVisible();
+      await expect(page.getByRole("main")).not.toHaveAttribute("tabindex");
+    });
+  });
+
+  test("a long list of runs can be scrolled from the keyboard", async ({ page }) => {
+    await page.goto("/economy");
+    const scroller = page.getByRole("group", { name: "Individual runs" });
+    await expect(page.getByRole("region", { name: "Individual runs" }).getByRole("row")).toHaveCount(3);
+    await expect(scroller).toHaveCount(0);
+
+    await page.route("**/api/economy", async (route) => {
+      const history = await (await route.fetch()).json();
+      const eventRuns = Array.from({ length: 40 }, (_, index) => ({ ...history.eventRuns[0], id: index + 1 }));
+      await route.fulfill({ json: { ...history, eventRuns } });
+    });
+    await page.reload();
+    await expect(scroller).toHaveAttribute("tabindex", "0");
+    await expect(page.getByRole("main", { name: "Page content" })).toHaveAttribute("tabindex", "0");
+    await scroller.focus();
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  });
+
   test.describe("before any snapshot", () => {
     test.use({ serverOptions: { scenario: "empty" } });
 

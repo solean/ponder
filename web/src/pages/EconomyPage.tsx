@@ -7,6 +7,7 @@ import { LoadingMessage } from "../components/LoadingMessage";
 import { EventLabel } from "../components/EventLabel";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { ScrollRegion } from "../components/ScrollRegion";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
 import {
@@ -278,7 +279,7 @@ export function EconomyPage() {
             {eventGroups.length > 1 || (eventGroups.length === 1 && eventGroups[0].runs > 1) ? (
               <section aria-labelledby="event-totals-heading">
                 <h4 id="event-totals-heading">Totals by event</h4>
-                <div className="table-wrap">
+                <ScrollRegion className="table-wrap" labelledBy="event-totals-heading">
                   <table className="data-table compact">
                     <thead>
                       <tr>
@@ -313,12 +314,12 @@ export function EconomyPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </section>
             ) : null}
             <section aria-labelledby="event-runs-heading">
               <h4 id="event-runs-heading">Individual runs</h4>
-              <div className="table-wrap economy-runs-scroll">
+              <ScrollRegion className="table-wrap economy-runs-scroll" labelledBy="event-runs-heading">
                 <table className="data-table compact economy-runs-table">
                   <thead>
                     <tr>
@@ -349,7 +350,7 @@ export function EconomyPage() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             </section>
           </div>
         ) : (

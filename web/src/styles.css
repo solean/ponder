@@ -931,6 +931,11 @@ body::before {
   outline: none;
 }
 
+/* These clip, or sit at the edge of a box that does, so their ring goes inside. */
+:is(.app-scroll, .table-wrap, .match-replay-zonerail):focus-visible {
+  outline-offset: -2px;
+}
+
 a,
 button {
   touch-action: manipulation;
@@ -6723,8 +6728,17 @@ button.match-replay-zonechip.is-button {
   border-color: var(--tab-active-border);
 }
 
-.match-replay-scrubber-track:focus-visible {
+/* Covers the track's border too, so the whole box scrubs. */
+.match-replay-scrubber-slider {
+  position: absolute;
+  inset: -1px;
+}
+
+.match-replay-scrubber-slider:focus-visible {
   outline: none;
+}
+
+.match-replay-scrubber-track:has(> .match-replay-scrubber-slider:focus-visible) {
   border-color: var(--tab-active-border);
   box-shadow:
     0 0 0 1px var(--accent-soft) inset,
@@ -6820,8 +6834,16 @@ button.match-replay-zonechip.is-button {
   transform: translateX(-50%);
 }
 
+/* Lies over the slider; only the pins themselves take the pointer. */
+.match-replay-scrubber-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .match-replay-scrubber-pin {
   position: absolute;
+  pointer-events: auto;
   top: -5px;
   width: 10px;
   height: 10px;
@@ -11156,9 +11178,14 @@ button.match-replay-zonechip.is-button {
   display: grid;
   flex: 1 0 739px;
   grid-template-rows: repeat(7, minmax(11px, 1fr));
-  grid-auto-flow: column;
   gap: 3px;
   width: auto;
+}
+
+.activity-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template: 1fr / subgrid;
 }
 
 .activity-cell {

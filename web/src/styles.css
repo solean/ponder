@@ -1135,6 +1135,17 @@ h1 {
   align-self: center;
 }
 
+/* Tighter near the minimum window width, to leave room for the status. */
+@media (max-width: 1320px) {
+  .titlebar {
+    gap: 1rem;
+  }
+
+  .titlebar .tab {
+    padding-inline: 0.5rem;
+  }
+}
+
 .topbar-controls {
   grid-column: 3;
   min-width: 0;
@@ -2507,6 +2518,17 @@ h1 {
   margin-bottom: 0.9rem;
 }
 
+/* Six chips: one row, or two even ones, never five and a leftover. */
+.draft-rate-summary {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .draft-rate-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .rank-chip {
   min-width: 0;
   border: 1px solid var(--line);
@@ -2551,6 +2573,10 @@ h1 {
   letter-spacing: var(--track-sm);
   line-height: 1.05;
   text-transform: uppercase;
+}
+
+.rank-chip.is-empty strong {
+  color: var(--muted);
 }
 
 .rank-chip > strong {
@@ -3475,6 +3501,12 @@ h1 {
 .draft-sessions-table th,
 .draft-sessions-table td {
   white-space: nowrap;
+}
+
+/* A one-digit draft ID still gets a full-size target. */
+.draft-sessions-table .text-link {
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
 }
 
 /* About a dozen rows; the rest scroll under a sticky header. */
@@ -6819,6 +6851,7 @@ button.match-replay-zonechip.is-button {
   background: var(--accent);
   box-shadow: 0 0 8px var(--accent-glow);
   pointer-events: none;
+  z-index: 1;
 }
 
 .match-replay-scrubber-head::before {
@@ -6841,38 +6874,57 @@ button.match-replay-zonechip.is-button {
   pointer-events: none;
 }
 
+/* The button is the hit area and the diamond is drawn inside it, centered on
+   the track's top edge. Diamonds stack above every hit area, so where pins
+   crowd together a click on one still lands on it: keep the button itself free
+   of anything that makes a stacking context. */
 .match-replay-scrubber-pin {
   position: absolute;
   pointer-events: auto;
-  top: -5px;
+  top: -8px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.match-replay-scrubber-pin::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  left: 7px;
   width: 10px;
   height: 10px;
-  margin-left: -5px;
-  padding: 0;
   border: 1px solid var(--bg);
   border-radius: 2px;
   background: var(--muted-strong);
   transform: rotate(45deg);
-  cursor: pointer;
   transition:
     transform 140ms ease,
     background-color 140ms ease;
 }
 
-.match-replay-scrubber-pin:hover {
+.match-replay-scrubber-pin:hover::before {
   transform: rotate(45deg) scale(1.25);
 }
 
-.match-replay-scrubber-pin.is-swing {
+.match-replay-scrubber-pin.is-swing::before {
   background: var(--combat-connection-line);
 }
 
-.match-replay-scrubber-pin.is-decisive {
+.match-replay-scrubber-pin.is-decisive::before {
   background: var(--loss);
 }
 
 .match-replay-scrubber-pin:focus-visible {
   outline: none;
+}
+
+.match-replay-scrubber-pin:focus-visible::before {
   box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
@@ -9750,12 +9802,6 @@ button.match-replay-zonechip.is-button {
    RESPONSIVE — TACTICAL BREAKPOINTS
    ══════════════════════════════════════════ */
 
-@media (min-width: 641px) and (max-width: 1240px) {
-  .metrics-grid.overview-metrics-grid {
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
-  }
-}
-
 @media (max-width: 1120px) {
   .draft-pack-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -10369,7 +10415,7 @@ button.match-replay-zonechip.is-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.2rem;
+  padding: 0.25rem;
   border: 0;
   border-radius: 3px;
   background: transparent;
@@ -10459,8 +10505,9 @@ button.match-replay-zonechip.is-button {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  min-width: 1.5rem;
   max-width: 100%;
+  min-height: 1.5rem;
   padding: 0.15rem;
   border: 0;
   border-radius: 3px;
@@ -14676,7 +14723,9 @@ html.overlay-document .card-preview-popover {
 .match-replay-event-row > .match-replay-movelist-beat { display: grid; grid-template-columns: 1.7rem minmax(0, 1fr); gap: 0.45rem; width: 100%; }
 .match-replay-movelist-step { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: right; line-height: 1.55; }
 .match-replay-movelist-tapped { color: var(--muted); }
-.match-replay-details-toggle { appearance: none; min-width: 1.5rem; margin: 0.22rem 0.2rem 0 0; padding: 0.1rem 0.3rem; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--muted-strong); font-family: var(--font-mono); font-size: var(--text-2xs); cursor: pointer; }
+.match-replay-details-toggle { position: relative; appearance: none; min-width: 1.5rem; margin: 0.22rem 0.2rem 0 0; padding: 0.1rem 0.3rem; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--muted-strong); font-family: var(--font-mono); font-size: var(--text-2xs); cursor: pointer; }
+/* Reaches into the gap between rows: a 24px target without a taller button. */
+.match-replay-details-toggle::after { content: ""; position: absolute; inset: -0.2rem 0; }
 .match-replay-details-toggle:hover, .match-replay-details-toggle[aria-expanded="true"] { border-color: var(--line-strong); color: var(--text); }
 .match-replay-event-details { grid-column: 1 / -1; margin: 0.15rem 0 0.45rem; padding: 0 0.6rem 0 2.9rem; font-size: 12px; line-height: 1.5; color: var(--muted-strong); }
 .match-replay-event-details li + li { margin-top: 6px; }
@@ -17119,23 +17168,29 @@ h4.settings-group-label.has-rule {
   content: "v";
 }
 
+@media (max-width: 1580px) {
+  .update-indicator-version {
+    display: none;
+  }
+}
+
 /* Icon only where the titlebar runs short, alongside .live-status trimming. */
 @media (max-width: 1100px) {
   .update-indicator {
     padding-inline: 0.4rem;
   }
 
-  .update-indicator-label,
-  .update-indicator-version {
+  .update-indicator-label {
     display: none;
   }
 }
 
 /* Tracker state in the titlebar: the match in progress, or tracker on/off. */
 .live-status {
+  --live-status-gap: 0.5rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--live-status-gap);
   min-width: 0;
   max-width: 34rem;
   padding: 0.3rem 0.6rem;
@@ -17175,13 +17230,13 @@ h4.settings-group-label.has-rule {
 }
 
 .live-status-name::after {
-  margin-left: 0.5rem;
+  margin-left: var(--live-status-gap);
 }
 
 .live-status-badge + .live-status-main::before,
 .live-status-detail::before,
 .live-status-deck::before {
-  margin-right: 0.5rem;
+  margin-right: var(--live-status-gap);
 }
 
 .live-status-main,
@@ -17202,9 +17257,20 @@ h4.settings-group-label.has-rule {
   background: color-mix(in srgb, var(--win) 10%, transparent);
 }
 
-/* Outside a match the state label is short; trim the detail instead. */
+/* Outside a match the state and sync time are short, so a long player name
+   gives way; an error message gives way to the name. */
 .live-status:not(.is-match) .live-status-main {
   flex: none;
+}
+
+.live-status:not(.is-attention) .live-status-name,
+.live-status.is-attention .live-status-detail,
+.live-status-deck {
+  flex-shrink: 1000;
+}
+
+.live-status-short {
+  display: none;
 }
 
 .live-status.is-attention .live-status-main {
@@ -17222,9 +17288,51 @@ h4.settings-group-label.has-rule {
   text-transform: uppercase;
 }
 
-@media (max-width: 1100px) {
-  .live-status-name,
+/* Shorter labels at common window widths. The full ones stay readable by
+   assistive technology, and the link's title spells everything out. */
+@media (max-width: 1580px) {
+  .live-status-short {
+    display: inline;
+  }
+
+  .live-status-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* An update notice takes the width of the search button's label. */
+  .topbar-controls:has(.update-indicator) .command-palette-trigger {
+    justify-content: center;
+    width: 2rem;
+    padding: 0;
+  }
+
+  .topbar-controls:has(.update-indicator) .command-palette-trigger > :not(svg) {
+    display: none;
+  }
+}
+
+@media (max-width: 1320px) {
+  .live-status {
+    --live-status-gap: 0.35rem;
+    padding-inline: 0.4rem;
+  }
+
+  /* Its glow reaches past the tighter gap. */
+  .live-status .sync-dot {
+    margin-right: 0.3rem;
+  }
+
   .live-status-deck {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .live-status-name {
     display: none;
   }
 }
@@ -17284,6 +17392,24 @@ h4.settings-group-label.has-rule {
 
 .card-detail-metrics {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Shares the row with the card image, so it has less width than other tables. */
+.card-usage-table {
+  min-width: 0;
+}
+
+.card-usage-table th {
+  white-space: nowrap;
+}
+
+/* Keep five symbols out of the next column when a long name takes the width. */
+.card-usage-table .match-deck-color-symbols {
+  min-width: max-content;
+}
+
+.card-usage-table .deck-list-name {
+  flex-wrap: wrap;
 }
 
 .card-usage-tag {

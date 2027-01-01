@@ -84,7 +84,7 @@ test.describe("replay", () => {
     await expect(playByPlay(page).getByRole("searchbox")).toBeVisible();
   });
 
-  test("key moments are separate controls after the slider", async ({ page }) => {
+  test("key moments are separate controls after the slider", async ({ page, browserName }) => {
     const slider = page.getByRole("slider", { name: "Replay step position" });
     const pins = page.getByRole("group", { name: "Key moments" }).getByRole("button");
     await expect(pins).toHaveCount(1);
@@ -96,7 +96,8 @@ test.describe("replay", () => {
     await page.keyboard.press("ArrowRight");
     await expect(slider).toHaveAttribute("aria-valuetext", /^step 2 of 19 — .*you 20 life, opponent 20 life$/);
 
-    await page.keyboard.press("Tab");
+    // WebKit on macOS skips buttons on Tab unless Option is held.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(pins).toBeFocused();
     await expect(pins).toHaveAccessibleName("Jump to Opponent hit 0 life");
     await page.keyboard.press("Enter");

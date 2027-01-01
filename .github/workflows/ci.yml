@@ -18,6 +18,8 @@ env:
   # The runner's default Xcode is too old to compile the layered app icon.
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
+# macOS runners are scarce, and a job that can't get one in time is cancelled.
+# Use Linux for anything that doesn't test macOS itself.
 jobs:
   # Never builds the frontend, so it also proves a clean checkout is testable.
   go:
@@ -52,7 +54,7 @@ jobs:
 
   web:
     name: Web
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -70,17 +72,19 @@ jobs:
 
   browser:
     name: Browser (${{ matrix.name }})
-    runs-on: macos-15
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Chromium
+            os: ubuntu-24.04
             browser: chromium
             production: ""
           # What ships: the app's own engine, with production features.
           - name: WebKit, production
+            os: macos-15
             browser: webkit
             production: "1"
     env:
@@ -139,15 +143,18 @@ jobs:
         run: test -f bin/Ponder.app/Contents/Resources/Assets.car
       # Uploaded files lose their executable bit, so send an archive.
       - run: tar -czf Ponder.app.tar.gz -C bin Ponder.app
+        if: ${{ github.event_name != 'pull_request' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name != 'pull_request' }}
         with:
           name: packaged-app
           path: Ponder.app.tar.gz
           retention-days: 1
 
-  # The oldest macOS Ponder supports.
+  # The oldest macOS Ponder supports. Only after a merge, to save Mac runners.
   start-on-macos-15:
     name: Start on macOS 15
+    if: ${{ github.event_name != 'pull_request' }}
     needs: package
     runs-on: macos-15
     timeout-minutes: 10

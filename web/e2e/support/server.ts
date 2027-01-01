@@ -67,6 +67,8 @@ export async function startServer(options: ServerOptions): Promise<PonderServer>
       cwd: home,
       env: {
         HOME: home,
+        // Linux keeps settings elsewhere by default.
+        XDG_CONFIG_HOME: path.dirname(supportDir),
         TMPDIR: tmpdir(),
         PATH: `${fakeCliDir}:/usr/bin:/bin`,
         SHELL: path.join(fakeCliDir, "login-shell"),

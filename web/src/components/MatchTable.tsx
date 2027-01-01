@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation } from "react-router-dom";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type Row } from "@tanstack/react-table";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
@@ -344,12 +344,15 @@ export function MatchTable({
   // Filters replace the history entry, so save under the key current on leaving.
   const locationKeyRef = useRef(locationKey);
   locationKeyRef.current = locationKey;
-  useEffect(
+  // A layout effect cleans up before the table leaves the DOM, so it can read the
+  // position itself. WebKit can navigate before it sends the last scroll event,
+  // which is what the virtualizer goes by.
+  useLayoutEffect(
     () => () => {
       // No rows yet: keep what was saved before.
       if (rowVirtualizer.options.count === 0 || rowVirtualizer.scrollOffset === null) return;
       tablePositions.set(locationKeyRef.current, {
-        offset: rowVirtualizer.scrollOffset,
+        offset: scrollRef.current?.scrollTop ?? rowVirtualizer.scrollOffset,
         rows: rowVirtualizer.takeSnapshot(),
       });
     },

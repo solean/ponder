@@ -22,6 +22,15 @@ export function useScrollRestoration(scrollRef: RefObject<HTMLElement>) {
   // Tracked from scroll events. By the time a navigation runs any effect, the
   // next page is in the DOM and the browser may have clamped scrollTop to it.
   const topRef = useRef(0);
+  const trackTopRef = useRef<() => void>();
+
+  // WebKit can navigate before it sends the last scroll event. The old page is
+  // still in the DOM during this render, so the position can be read once more.
+  const renderedKeyRef = useRef(key);
+  if (renderedKeyRef.current !== key) {
+    renderedKeyRef.current = key;
+    trackTopRef.current?.();
+  }
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -45,13 +54,14 @@ export function useScrollRestoration(scrollRef: RefObject<HTMLElement>) {
       scroller.scrollTop = 0;
     }
 
-    const onScroll = () => {
+    const trackTop = () => {
       // While restoring, a lower value only means the page is still short.
       if (!stopRestoring) topRef.current = scroller.scrollTop;
     };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("scroll", trackTop, { passive: true });
+    trackTopRef.current = trackTop;
     return () => {
-      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("scroll", trackTop);
       stopRestoring?.();
       positions.set(key, topRef.current);
     };

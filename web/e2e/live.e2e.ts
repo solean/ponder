@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 
 import { expect, test } from "./support/test";
 import { logHeader, matchStarted, matchWon } from "./support/arenaLog";
+import { expectFullyVisible } from "./support/ui";
 
 test.describe("tracking a running log", () => {
   test.use({ serverOptions: { config: { autoStartLive: true }, arenaLog: logHeader() } });
@@ -88,8 +89,7 @@ test.describe("during a match", () => {
     });
   }
 
-  test("a tall sideboard compresses beside the deck and returns to full rows when space opens up", async ({ page, browserName }) => {
-    test.fixme(browserName === "webkit", "IXN-239: the last row is slightly clipped");
+  test("a tall sideboard compresses beside the deck and returns to full rows when space opens up", async ({ page }) => {
     await page.route("**/api/live", async route => {
       const response = await route.fetch();
       const { live } = await response.json();
@@ -102,7 +102,7 @@ test.describe("during a match", () => {
     await page.getByRole("button", { name: /^Sideboard/ }).hover();
     const side = page.getByRole("region", { name: "Sideboard" });
     await expect(side.getByRole("list")).toHaveClass(/is-fitted/);
-    await expect(side.getByRole("listitem").last()).toBeInViewport({ ratio: 0.99 });
+    await expectFullyVisible(side.getByRole("listitem").last());
     const box = await side.evaluate(el => el.getBoundingClientRect().toJSON());
     expect(box.top).toBe(0);
     expect(box.left).toBeGreaterThanOrEqual(await page.locator(".overlay-panel-deck").evaluate(el => el.getBoundingClientRect().right));

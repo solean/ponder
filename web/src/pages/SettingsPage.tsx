@@ -15,6 +15,7 @@ import { DataFilesPanel } from "../components/DataFilesPanel";
 import { api } from "../lib/api";
 import { refreshDataQueries } from "../lib/refreshData";
 import { arenaAccountsKey, useArenaAccounts } from "../lib/useArenaAccounts";
+import { useAutostart } from "../lib/useAutostart";
 import { useQueryError } from "../lib/useQueryError";
 import { useFeatures } from "../lib/useFeatures";
 import { RuntimeConfigSaveQueue } from "../lib/runtimeConfigSaveQueue";
@@ -304,7 +305,6 @@ function useActiveSection(ready: boolean): [string, (id: string) => void] {
 }
 
 const runtimeStatusKey = ["runtime-status"] as const;
-const autostartKey = ["autostart-status"] as const;
 const aiStatusKey = ["ai-status"] as const;
 
 const aiUsageNumberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -575,21 +575,7 @@ export function SettingsPage() {
     },
   });
 
-  const autostartQuery = useQuery({
-    queryKey: autostartKey,
-    queryFn: api.autostartStatus,
-    staleTime: 60_000,
-  });
-
-  const [autostartDraft, setAutostartDraft] = useState<boolean | null>(null);
-  const autostartMutation = useMutation({
-    mutationFn: (enabled: boolean) => api.setAutostart(enabled),
-    onSuccess: (status) => {
-      queryClient.setQueryData(autostartKey, status);
-      setAutostartDraft(null);
-      setSavedFlash(true);
-    },
-  });
+  const autostart = useAutostart({ onChanged: () => setSavedFlash(true) });
 
   const updateCheckMutation = useMutation({
     mutationFn: api.checkForUpdate,
@@ -671,17 +657,12 @@ export function SettingsPage() {
   const customLogPath = form.logPath.trim().length > 0;
   const showPathEditor = pathEditing || pathDirty || Boolean(pathError);
   const previousLogPath = data.previousLogPath || data.defaultPrevLogPath;
-  const autostart = autostartQuery.data;
-  const autostartEnabled = autostartDraft ?? autostart?.enabled ?? false;
-  // A note on a supported platform is an error from the OS lookup, so the
-  // switch can only be used to turn an existing login item off.
-  const autostartUnavailable = !autostart?.supported || (Boolean(autostart.note) && !autostartEnabled);
-  const savingAny = saving || autostartMutation.isPending || overlayStatus === "saving";
+  const savingAny = saving || autostart.isSaving || overlayStatus === "saving";
   const saveStatus = savingAny
     ? "Saving…"
     : pathDirty
       ? "Finish editing the log path to save."
-      : saveError || overlayStatus === "error" || autostartMutation.error
+      : saveError || overlayStatus === "error" || autostart.error
         ? "Some changes were not saved"
         : "All changes saved";
   const waitingForLog = data.liveRunning && !data.activeLogPathExists;
@@ -1232,40 +1213,37 @@ export function SettingsPage() {
             <div className="settings-section-head">
               <h3 id="settings-app-title">App and data</h3>
             </div>
-            {autostartMutation.error ? (
+            {autostart.error ? (
               <ErrorState
                 size="inline"
                 title="Couldn't save the open-at-login setting."
-                detail={rejectionReason(autostartMutation.error)}
-                onRetry={() => autostartDraft !== null && autostartMutation.mutate(autostartDraft)}
-                retrying={autostartMutation.isPending}
+                detail={rejectionReason(autostart.error)}
+                onRetry={autostart.retry}
+                retrying={autostart.isSaving}
               />
             ) : null}
             <div className="panel settings-card">
               <ToggleRow
                 label={`Open ${APP_NAME} at login`}
                 help={
-                  autostartUnavailable ? (
-                    <span title={autostart?.note || undefined}>
-                      {autostartQuery.isPending ? "Checking…" : "Not available in this build. It works in the installed app."}
-                    </span>
+                  autostart.available ? (
+                    autostart.status?.note || undefined
                   ) : (
-                    autostart?.note || undefined
+                    <span title={autostart.status?.note || undefined}>
+                      {autostart.isChecking ? "Checking…" : "Not available in this build. It works in release builds."}
+                    </span>
                   )
                 }
-                checked={autostartEnabled}
-                onChange={(enabled) => {
-                  setAutostartDraft(enabled);
-                  autostartMutation.mutate(enabled);
-                }}
-                disabled={autostartUnavailable || autostartMutation.isPending}
+                checked={autostart.enabled}
+                onChange={autostart.setEnabled}
+                disabled={!autostart.available || autostart.isSaving}
               />
               <ToggleRow
                 label="Start hidden in the menu bar"
                 help={`When ${APP_NAME} opens at login, only the menu bar item appears. Tracking still starts.`}
                 checked={form.startHiddenAtLogin ?? false}
                 onChange={(startHiddenAtLogin) => savePatch({ startHiddenAtLogin })}
-                disabled={autostartUnavailable || !autostartEnabled}
+                disabled={!autostart.available || !autostart.enabled}
               />
               <ToggleRow
                 label="Check for updates daily"

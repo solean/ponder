@@ -222,24 +222,74 @@ test("appearance changes at once and is remembered", async ({ page }) => {
   await expect(root).toHaveAttribute("data-theme", "light");
 });
 
-test("opening at login adds a login item, and unlocks starting hidden", async ({ page, server }) => {
-  test.skip(process.platform !== "darwin", "Ponder opens at login only on macOS; the WebKit CI job covers this.");
-  const atLogin = page.getByRole("switch", { name: "Open Ponder at login" });
-  const hidden = page.getByRole("switch", { name: "Start hidden in the menu bar" });
-  const agents = () => {
-    try {
-      return readdirSync(path.join(server.home, "Library/LaunchAgents")).length;
-    } catch {
-      return 0;
-    }
-  };
-  await expect(hidden).toBeDisabled();
-  await atLogin.click();
-  await expect(hidden).toBeEnabled();
-  await expect.poll(agents).toBe(1);
-  await atLogin.click();
-  await expect(hidden).toBeDisabled();
-  await expect.poll(agents).toBe(0);
+test.describe("opening at login", () => {
+  const atLogin = (page: Page) => page.getByRole("switch", { name: "Open Ponder at login" });
+  const hidden = (page: Page) => page.getByRole("switch", { name: "Start hidden in the menu bar" });
+  const off = { supported: true, enabled: false };
+  const on = { supported: true, enabled: true };
+
+  /** Stands in for macOS, which only gives signed app bundles a login item. */
+  async function stubLoginItem(page: Page, change: (enabled: boolean) => object | null) {
+    const macOS = { status: off as object };
+    await page.route("**/api/runtime/autostart", async (route) => {
+      if (route.request().method() === "POST") {
+        const next = change((route.request().postDataJSON() as { enabled: boolean }).enabled);
+        if (!next) return route.fulfill({ status: 500, json: { error: "add login item: not permitted" } });
+        macOS.status = next;
+      }
+      return route.fulfill({ json: macOS.status });
+    });
+    await page.reload();
+    await expect(atLogin(page)).toBeEnabled();
+    return macOS;
+  }
+
+  test("isn't offered by a build that can't hold a login item", async ({ page }) => {
+    await expect(page.getByText("Not available in this build. It works in release builds.")).toBeVisible();
+    await expect(atLogin(page)).toBeDisabled();
+    await expect(hidden(page)).toBeDisabled();
+  });
+
+  test("turns on and off, and unlocks starting hidden", async ({ page }) => {
+    await stubLoginItem(page, (enabled) => (enabled ? on : off));
+    await expect(hidden(page)).toBeDisabled();
+    await atLogin(page).click();
+    await expect(atLogin(page)).toBeChecked();
+    await expect(hidden(page)).toBeEnabled();
+    await atLogin(page).click();
+    await expect(atLogin(page)).not.toBeChecked();
+    await expect(hidden(page)).toBeDisabled();
+  });
+
+  test("follows changes made in System Settings", async ({ page }) => {
+    const note = "Turn on Ponder in System Settings → General → Login Items.";
+    const blocked = { ...off, requiresApproval: true, note };
+    const macOS = await stubLoginItem(page, () => blocked);
+    await atLogin(page).click();
+    await expect(page.getByText(note)).toBeVisible();
+    await expect(atLogin(page)).not.toBeChecked();
+    macOS.status = on;
+    await expect(atLogin(page)).toBeChecked();
+    await expect(page.getByText(note)).toBeHidden();
+    macOS.status = blocked;
+    await expect(atLogin(page)).not.toBeChecked();
+  });
+
+  test.describe("when macOS refuses", () => {
+    test.use({ allowedErrors: /status of 500 .*\/api\/runtime\/autostart/ });
+
+    test("the switch stays off and can be tried again", async ({ page }) => {
+      let refuse = true;
+      await stubLoginItem(page, (enabled) => (refuse ? null : enabled ? on : off));
+      await atLogin(page).click();
+      await expect(page.getByText("Couldn't save the open-at-login setting.")).toBeVisible();
+      await expect(atLogin(page)).not.toBeChecked();
+      refuse = false;
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expect(atLogin(page)).toBeChecked();
+      await expect(page.getByText("Couldn't save the open-at-login setting.")).toBeHidden();
+    });
+  });
 });
 
 test.describe("your data", () => {

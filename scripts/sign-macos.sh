@@ -30,6 +30,12 @@ fi
 
 case $target in
   *.app)
+    # Launch at login registers this agent with macOS. Only signed bundles carry
+    # it: with an ad-hoc signature, the login item breaks for good at the next
+    # update.
+    agents="$target/Contents/Library/LaunchAgents"
+    mkdir -p "$agents"
+    cp "$(dirname "$0")/../build/darwin/LaunchAgents/dev.ixianlabs.ponder.login.plist" "$agents/"
     # Finder metadata and quarantine attributes make codesign refuse the bundle.
     xattr -cr "$target"
     # The bundle holds a single executable, so signing the bundle covers it.

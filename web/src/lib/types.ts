@@ -1092,8 +1092,8 @@ export type ArenaStatus = {
 export type AutostartStatus = {
   supported: boolean;
   enabled: boolean;
-  agentPath?: string;
-  executable?: string;
+  /** The user switched the login item off in System Settings. */
+  requiresApproval?: boolean;
   note?: string;
 };
 

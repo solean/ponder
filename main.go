@@ -45,6 +45,12 @@ func main() {
 	// bar only, when the user asked for that. Manual launches always show the
 	// window.
 	launchedAtLogin := appstate.LaunchedAtLogin(os.Args[1:])
+	// Someone who put Ponder in the Trash doesn't want it back at every login.
+	// The login item stays, so it works again if they put Ponder back.
+	if exe, err := os.Executable(); err == nil && launchedAtLogin && appstate.InTrash(exe) {
+		log.Print("opened at login from the Trash; quitting")
+		return
+	}
 
 	desktop := NewApp(assets, logDir)
 	windowState := newMainWindowState()

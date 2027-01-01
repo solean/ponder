@@ -181,11 +181,15 @@ so after a crash, reopen it before you copy the logs.
 
 ### Uninstalling
 
-1. Quit Ponder and drag it from Applications to the Trash.
-2. To remove your data too, delete `~/Library/Application Support/ponder/`.
-3. If you turned on launch at login, delete
-   `~/Library/LaunchAgents/dev.ixianlabs.ponder.plist`.
+1. If you turned on launch at login, turn it off in Ponder's Settings first.
+   Otherwise Ponder stays listed in System Settings → General → Login Items
+   until you empty the Trash.
+2. Quit Ponder and drag it from Applications to the Trash.
+3. To remove your data too, delete `~/Library/Application Support/ponder/`.
 4. To remove Ponder's logs, delete `~/Library/Logs/Ponder/`.
+5. Versions before launch at login moved to a system login item wrote
+   `~/Library/LaunchAgents/dev.ixianlabs.ponder.plist`. Delete it if it is
+   still there.
 
 ---
 
@@ -254,7 +258,8 @@ and the hardened runtime, then notarizes and staples the app and the DMG. It
 needs the Developer ID certificate in your keychain and a notarytool profile
 named `ponder-notary` (`xcrun notarytool store-credentials ponder-notary`).
 `wails3 task darwin:sign` signs without notarizing, which is quicker for local
-testing. See `scripts/sign-macos.sh`.
+testing. Launch at login only works in builds signed with a Developer ID. See
+`scripts/sign-macos.sh`.
 
 Product metadata (name, bundle ID, version) lives in `build/config.yml`. To
 release a new version, change `info.version` there and nowhere else. The build

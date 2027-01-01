@@ -19,6 +19,15 @@ fail() {
 
 codesign --verify --deep --strict "$bundle" || fail "the signature is not valid"
 
+# macOS pins an ad-hoc signature when launch at login is turned on, so the login
+# item would break at the next update. Only Developer ID builds may offer it.
+agent="$bundle/Contents/Library/LaunchAgents/dev.ixianlabs.ponder.login.plist"
+if codesign -dv "$bundle" 2>&1 | grep -q "^Signature=adhoc"; then
+  [[ ! -e "$agent" ]] || fail "an ad-hoc signed build must not include the login agent"
+else
+  [[ -e "$agent" ]] || fail "the signed build is missing the login agent"
+fi
+
 archs=$(lipo -archs "$binary")
 [[ "$archs" == "arm64" ]] || fail "built for '$archs', expected arm64"
 

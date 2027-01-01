@@ -113,3 +113,10 @@ test.describe("during a match", () => {
   test("the live status is readable in every palette", async ({ page }) =>
     expectReadable(page, { path: "/matches", includes: [".live-status-badge", ".live-status-detail"] }));
 });
+
+test("the selected AI provider is readable while its status loads", { tag: "@developer" }, async ({ page }) => {
+  await page.route("**/api/ai/status", () => {}); // Never answers.
+  await page.goto("/settings");
+  await expect(page.getByRole("radio", { checked: true }).getByText("Checking…")).toBeVisible();
+  expect(await unreadable(page, ".is-active, .is-active *")).toEqual([]);
+});

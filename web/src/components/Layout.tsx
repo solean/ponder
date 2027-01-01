@@ -16,6 +16,7 @@ import {
 import { APP_NAME } from "../lib/branding";
 import { useArenaAccountRefresh } from "../lib/useArenaAccounts";
 import { useScrollRestoration } from "../lib/useScrollRestoration";
+import { useScrollTabStop } from "../lib/useScrollTabStop";
 import { BreadcrumbProvider, Breadcrumbs } from "./Breadcrumbs";
 import { CommandPalette } from "./CommandPalette";
 import { ConfigResetNotice } from "./ConfigResetNotice";
@@ -53,7 +54,7 @@ export function Layout() {
   const location = useLocation();
   // The content pane, not the document, scrolls so the titlebar and scrollbar
   // never overlap.
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLElement>(null);
   const [modePreference, setModePreference] = useState<ModePreference>(readStoredModePreference);
   const [scheme, setScheme] = useState<ColorScheme>(readStoredScheme);
   const [systemTheme, setSystemTheme] = useState<ThemeMode>(readSystemTheme);
@@ -90,6 +91,7 @@ export function Layout() {
   }, []);
 
   useScrollRestoration(scrollRef);
+  const isPaneTabStop = useScrollTabStop(scrollRef);
 
   return (
     <ThemeContext.Provider value={themeContextValue}>
@@ -137,9 +139,14 @@ export function Layout() {
               <ThemeToggle mode={mode} onToggle={() => setModePreference(mode === "dark" ? "light" : "dark")} />
             </div>
           </header>
-          <div ref={scrollRef} className="app-scroll">
+          <main
+            ref={scrollRef}
+            id="main-content"
+            className="app-scroll"
+            {...(isPaneTabStop ? { tabIndex: 0, "aria-label": "Page content" } : null)}
+          >
             <div className={`app-shell${shellLayoutClass(location.pathname, location.search)}`}>
-              <main id="main-content" className="content">
+              <div className="content">
                 <div className="page-context-bar">
                   <Breadcrumbs />
                 </div>
@@ -159,9 +166,9 @@ export function Layout() {
                 >
                   <Outlet />
                 </ErrorBoundary>
-              </main>
+              </div>
             </div>
-          </div>
+          </main>
         </div>
       </BreadcrumbProvider>
     </ThemeContext.Provider>

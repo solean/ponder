@@ -15,6 +15,7 @@ import (
 
 	"github.com/solean/ponder/internal/checkpoint"
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // ErrNotPonderBackup means a file chosen for restore isn't a Ponder database.
@@ -479,10 +480,7 @@ func stageBackup(ctx context.Context, src, dest string) error {
 
 	var check string
 	if err := source.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&check); err != nil {
-		if isNotADatabase(err) {
-			return ErrNotPonderBackup
-		}
-		return fmt.Errorf("check backup: %w", err)
+		return backupReadError("check backup", err)
 	}
 	if check != "ok" {
 		return ErrBackupDamaged
@@ -493,7 +491,7 @@ func stageBackup(ctx context.Context, src, dest string) error {
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type = 'table' AND name IN ('matches', 'ingest_state', 'app_metadata')
 	`).Scan(&ponderTables); err != nil {
-		return fmt.Errorf("check backup tables: %w", err)
+		return backupReadError("check backup tables", err)
 	}
 	if ponderTables != 3 {
 		return ErrNotPonderBackup
@@ -507,9 +505,25 @@ func stageBackup(ctx context.Context, src, dest string) error {
 	}
 
 	if _, err := source.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {
-		return fmt.Errorf("copy backup: %w", err)
+		return backupReadError("copy backup", err)
 	}
 	return nil
+}
+
+// backupReadError turns SQLite's errors about the file itself into ones that
+// tell the user to pick another.
+func backupReadError(action string, err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		// The low byte is the primary code; the rest narrows it down.
+		switch sqliteErr.Code() & 0xff {
+		case sqlite3.SQLITE_NOTADB:
+			return ErrNotPonderBackup
+		case sqlite3.SQLITE_CORRUPT:
+			return ErrBackupDamaged
+		}
+	}
+	return fmt.Errorf("%s: %w", action, err)
 }
 
 // migrateStaged brings a staged backup up to this build's schema and runs the
@@ -541,9 +555,4 @@ func filePageSize(ctx context.Context, path string) (int64, error) {
 		return 0, fmt.Errorf("read backup page size: %w", err)
 	}
 	return size, nil
-}
-
-func isNotADatabase(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "not a database") || strings.Contains(message, "file is encrypted")
 }

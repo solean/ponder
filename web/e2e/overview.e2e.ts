@@ -1,6 +1,10 @@
 import { expect, test } from "./support/test";
 import { choose, dayKey, daysAgo, tile } from "./support/ui";
 
+/** The date as the activity calendar announces it. */
+const longDate = (ago: number) =>
+  daysAgo(ago).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+
 test.describe("with matches", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
@@ -25,13 +29,64 @@ test.describe("with matches", () => {
   });
 
   test("the activity calendar opens a day's matches", async ({ page }) => {
-    const label = daysAgo(7).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-    const day = page.getByRole("gridcell", { name: `${label}: 4 matches, 3 wins, 1 losses` });
+    const day = page.getByRole("gridcell", { name: `${longDate(7)}: 4 matches, 3 wins, 1 loss`, exact: true });
     await day.focus();
     await day.press("Enter");
     const key = dayKey(daysAgo(7));
     await expect(page).toHaveURL(`/matches?from=${key}&to=${key}`);
     await expect(page.getByText("4 of 14 matches • 3-1 (75%)")).toBeVisible();
+  });
+
+  test("the activity calendar has a row for each weekday", async ({ page }) => {
+    const calendar = page.getByRole("grid", { name: /14 matches played over the last 365 days/ });
+    const rows = calendar.getByRole("row");
+    await expect(rows).toHaveCount(7);
+    await expect(calendar.getByRole("gridcell")).toHaveCount(365);
+    for (const [index, weekday] of ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].entries()) {
+      const cells = rows.nth(index).getByRole("gridcell");
+      const names = await cells.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")));
+      expect(names.length).toBeGreaterThanOrEqual(52);
+      expect(names.filter((name) => !name?.startsWith(`${weekday}, `))).toEqual([]);
+      // The first and last weeks can be cut short, so each cell names its week.
+      const columns = await cells.evaluateAll((elements) => elements.map((element) => Number(element.getAttribute("aria-colindex"))));
+      expect(columns).toEqual(columns.map((_, week) => columns[0]! + week));
+    }
+  });
+
+  test("the keyboard moves through the activity calendar by week and day", async ({ page }) => {
+    const day = (ago: number) => page.getByRole("gridcell", { name: `${longDate(ago)}: ` });
+    await page.getByRole("group", { name: "Color activity by" }).getByRole("button", { name: "Win Rate" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(day(0)).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(day(0)).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(day(7)).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText("3W – 1L");
+    await page.keyboard.press("ArrowLeft");
+    await expect(day(14)).toBeFocused();
+
+    // Up and down stop at the ends of the week.
+    const weekday = daysAgo(14).getDay();
+    for (let row = weekday - 1; row >= 0; row -= 1) await page.keyboard.press("ArrowUp");
+    await expect(day(14 + weekday)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(day(14 + weekday)).toBeFocused();
+    for (let row = 0; row < 6; row += 1) await page.keyboard.press("ArrowDown");
+    await expect(day(8 + weekday)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(day(8 + weekday)).toBeFocused();
+
+    // The calendar is one tab stop, and keeps its place.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("gridcell").and(page.locator(":focus"))).toHaveCount(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(day(8 + weekday)).toBeFocused();
+  });
+
+  test("the activity calendar counts one win or loss in the singular", async ({ page }) => {
+    await expect(page.getByRole("gridcell", { name: `${longDate(3)}: 1 match, 1 win, 0 losses`, exact: true })).toBeAttached();
+    await expect(page.getByRole("gridcell", { name: `${longDate(1)}: 1 match, 0 wins, 1 loss`, exact: true })).toBeAttached();
   });
 
   test("activity can be coloured by win rate", async ({ page }) => {

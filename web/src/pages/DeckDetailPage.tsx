@@ -5,6 +5,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { BackLink, HistoryNotFound, NotFoundState, QueryErrorState, isNotFound } from "../components/ErrorState";
 import { LoadingMessage } from "../components/LoadingMessage";
+import { CardImage } from "../components/CardImage";
 import { CardPreviewName } from "../components/CardPreviewName";
 import { CardStatLine, CardStatsSource, useDraftCardStats } from "../components/CardStats";
 import { floatingCardPreviewPosition as floatingPopoverPosition } from "../lib/cardPreviewPosition";
@@ -700,7 +701,11 @@ function DeckImagePreviewRegion({
               }}
               role="tooltip"
             >
-              <img src={activePreviewCard.imageUrl} alt={cardDisplayName(activePreviewCard)} loading="lazy" />
+              <CardImage
+                src={activePreviewCard.imageUrl}
+                name={cardDisplayName(activePreviewCard)}
+                alt={cardDisplayName(activePreviewCard)}
+              />
             </div>,
             document.body,
           )

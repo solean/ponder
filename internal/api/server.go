@@ -50,6 +50,7 @@ type Server struct {
 	cardStatsWrites       sync.WaitGroup // background snapshot writes
 	cardPreviewMissMu     sync.Mutex
 	cardPreviewMisses     map[string]time.Time
+	cardColorsFailedAt    time.Time // guarded by cardPreviewMissMu
 	cardPrintingsMu       sync.Mutex
 	cardPrintings         map[int64]*cardPrintingsEntry
 	arenaAccountsMu       sync.Mutex

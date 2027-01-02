@@ -599,11 +599,6 @@ export function LimitedMatchupsPanel({
           );
         })}
       </div>
-
-      <p className="analytics-method-note">
-        Records count matches with known results; unknown results are excluded from every rate. Speed labels
-        (aggro/midrange/control) stay visible per match in the drill-down but are not a grouping axis in limited.
-      </p>
     </section>
   );
 }

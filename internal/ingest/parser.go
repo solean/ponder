@@ -958,6 +958,8 @@ func (p *Parser) processLine(ctx context.Context, tx *sql.Tx, stats *model.Parse
 	}
 	if state.personaID != "" {
 		p.rememberPersonaID(state.personaID)
+		// Rows are claimed for the account at commit, after these lookups run.
+		ctx = db.WithIngestAccount(ctx, state.personaID)
 	}
 	if m := reScreenName.FindStringSubmatch(line); len(m) == 2 {
 		playerName := strings.TrimSpace(m[1])

@@ -64,15 +64,18 @@ func (s *Store) UpsertEventCourse(ctx context.Context, tx *sql.Tx, course EventC
 
 func (s *Store) reconcileEventCourseTx(ctx context.Context, tx *sql.Tx, courseID string) error {
 	var course EventCourseRecord
-	var firstObservedAt, observedAt string
+	var firstObservedAt, observedAt, personaID string
 	if err := tx.QueryRowContext(ctx, `
 		SELECT course_id, event_name, COALESCE(deck_id, ''), COALESCE(current_module, ''),
-			wins, losses, COALESCE(first_observed_at, ''), COALESCE(observed_at, '')
+			wins, losses, COALESCE(first_observed_at, ''), COALESCE(observed_at, ''),
+			COALESCE(persona_id, '')
 		FROM event_courses WHERE course_id = ?
 	`, courseID).Scan(&course.CourseID, &course.EventName, &course.DeckID, &course.CurrentModule,
-		&course.Wins, &course.Losses, &firstObservedAt, &observedAt); err != nil {
+		&course.Wins, &course.Losses, &firstObservedAt, &observedAt, &personaID); err != nil {
 		return fmt.Errorf("read event course: %w", err)
 	}
+	// A tagged course decides whose runs qualify; repairs have no other source.
+	ctx = WithIngestAccount(ctx, personaID)
 
 	var existingID, runID int64
 	var sessionID sql.NullInt64
@@ -106,9 +109,11 @@ func (s *Store) reconcileEventCourseTx(ctx context.Context, tx *sql.Tx, courseID
 				FROM draft_sessions ds JOIN event_runs er ON er.draft_session_id = ds.id
 				WHERE ds.event_name = ? AND COALESCE(ds.started_at, '') != ''
 				  AND (COALESCE(er.pay_source_id, '') = '' OR er.pay_source_id = ?)
+				  AND `+ingestScope(ctx, "ds.persona_id")+` AND `+ingestScope(ctx, "er.persona_id")+`
 				  AND julianday(COALESCE(er.started_at, ds.started_at)) <= julianday(?)
 				  AND NOT EXISTS (
 					SELECT 1 FROM draft_sessions next WHERE next.event_name = ds.event_name
+					AND `+ingestScope(ctx, "next.persona_id")+`
 					AND julianday(next.started_at) > julianday(ds.started_at)
 					AND julianday(next.started_at) <= julianday(?)
 				  )
@@ -121,6 +126,7 @@ func (s *Store) reconcileEventCourseTx(ctx context.Context, tx *sql.Tx, courseID
 				// EventJoin's response normally precedes the first draft pick.
 				err = tx.QueryRowContext(ctx, `
 					SELECT id FROM event_runs WHERE event_name = ?
+					AND `+ingestScope(ctx, "persona_id")+`
 					AND (COALESCE(pay_source_id, '') = '' OR pay_source_id = ?)
 					AND ABS(julianday(started_at) - julianday(?)) * 1440.0 <= ?
 					ORDER BY ABS(julianday(started_at) - julianday(?)), id LIMIT 1
@@ -136,9 +142,9 @@ func (s *Store) reconcileEventCourseTx(ctx context.Context, tx *sql.Tx, courseID
 	}
 	if runID == 0 {
 		result, err := tx.ExecContext(ctx, `
-			INSERT INTO event_runs (event_name, event_type, pay_source_id, started_at, updated_at)
-			VALUES (?, ?, ?, ?, ?)
-		`, course.EventName, detectEventType(course.EventName), courseID, nullIfEmpty(firstObservedAt), nowUTC())
+			INSERT INTO event_runs (event_name, event_type, pay_source_id, started_at, persona_id, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+		`, course.EventName, detectEventType(course.EventName), courseID, nullIfEmpty(firstObservedAt), nullIfEmpty(personaID), nowUTC())
 		if err != nil {
 			return fmt.Errorf("insert course event run: %w", err)
 		}
@@ -179,10 +185,11 @@ func mergeEventRunsTx(ctx context.Context, tx *sql.Tx, keepID, removeID int64) e
 			entry_currency_type = COALESCE(entry_currency_type, (SELECT entry_currency_type FROM event_runs WHERE id = ?)),
 			entry_currency_paid = COALESCE(entry_currency_paid, (SELECT entry_currency_paid FROM event_runs WHERE id = ?)),
 			pay_source_id = COALESCE(pay_source_id, (SELECT pay_source_id FROM event_runs WHERE id = ?)),
+			persona_id = COALESCE(persona_id, (SELECT persona_id FROM event_runs WHERE id = ?)),
 			ended_at = COALESCE(ended_at, (SELECT ended_at FROM event_runs removed WHERE id = ? AND julianday(removed.ended_at) >= julianday(kept.started_at))),
 			status = CASE WHEN status = 'claimed' OR (SELECT status FROM event_runs WHERE id = ?) = 'claimed' THEN 'claimed' ELSE status END,
 			updated_at = ? WHERE id = ?
-	`, removeID, removeID, removeID, removeID, removeID, nowUTC(), keepID); err != nil {
+	`, removeID, removeID, removeID, removeID, removeID, removeID, nowUTC(), keepID); err != nil {
 		return fmt.Errorf("merge event run evidence: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE economy_transactions SET event_run_id = ? WHERE event_run_id = ?`, keepID, removeID); err != nil {
@@ -230,6 +237,7 @@ func (s *Store) repairDuplicateDraftRunsTx(ctx context.Context, tx *sql.Tx) erro
 		JOIN event_runs kept ON kept.event_name = duplicate.event_name
 		JOIN draft_sessions ds ON ds.id = kept.draft_session_id
 		WHERE duplicate.draft_session_id IS NULL
+		  AND (duplicate.persona_id IS NULL OR kept.persona_id IS NULL OR duplicate.persona_id = kept.persona_id)
 		  AND COALESCE(duplicate.started_at, '') != ''
 		  AND julianday(duplicate.started_at) >= julianday(COALESCE(kept.started_at, ds.started_at))
 		  AND (COALESCE(duplicate.pay_source_id, '') = '' OR duplicate.pay_source_id = kept.pay_source_id)
@@ -240,6 +248,7 @@ func (s *Store) repairDuplicateDraftRunsTx(ctx context.Context, tx *sql.Tx) erro
 		  )
 		  AND NOT EXISTS (
 			SELECT 1 FROM draft_sessions next WHERE next.event_name = ds.event_name
+			AND (next.persona_id IS NULL OR ds.persona_id IS NULL OR next.persona_id = ds.persona_id)
 			AND julianday(next.started_at) > julianday(ds.started_at)
 			AND julianday(next.started_at) <= julianday(duplicate.started_at)
 		  )
@@ -251,6 +260,7 @@ func (s *Store) repairDuplicateDraftRunsTx(ctx context.Context, tx *sql.Tx) erro
 					ABS(julianday(duplicate.started_at) - julianday(ds.started_at)) * 1440.0 <= ?
 					OR EXISTS (
 						SELECT 1 FROM matches m WHERE m.event_name = kept.event_name
+						AND (m.persona_id IS NULL OR kept.persona_id IS NULL OR m.persona_id = kept.persona_id)
 						AND ABS(julianday(m.started_at) - julianday(duplicate.started_at)) * 86400.0 < 1
 					)
 				)

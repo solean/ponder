@@ -44,6 +44,7 @@ func (s *Store) EnsureDraftSession(ctx context.Context, tx *sql.Tx, eventName st
 			SELECT id
 			FROM draft_sessions
 			WHERE event_name = ? AND is_bot_draft = ? AND completed_at IS NULL
+			  AND `+ingestScope(ctx, "persona_id")+`
 			ORDER BY id DESC
 			LIMIT 1
 		`, eventName, isBotInt).Scan(&sessionID)
@@ -172,6 +173,7 @@ func (s *Store) CompleteDraftSession(ctx context.Context, tx *sql.Tx, eventName 
 				SELECT id FROM draft_sessions
 				WHERE is_bot_draft = ?
 				  AND completed_at IS NULL
+				  AND `+ingestScope(ctx, "persona_id")+`
 				  AND (
 					event_name = ?
 					OR COALESCE(event_name, '') = ''
@@ -817,13 +819,14 @@ func (s *Store) listDraftDeckCandidates(ctx context.Context, eventName string) (
 			COALESCE(SUM(CASE WHEN m.result = 'loss' THEN 1 ELSE 0 END), 0)
 		FROM decks d
 		LEFT JOIN match_decks md ON md.deck_id = d.id
-		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+`
+		LEFT JOIN matches m ON m.id = md.match_id AND `+accountScope(ctx, "m.persona_id")+` AND `+ingestScope(ctx, "m.persona_id")+`
 		WHERE d.event_name = ?
 		  AND (
 			LOWER(COALESCE(d.format, '')) = 'draft'
 			OR LOWER(COALESCE(d.event_name, '')) LIKE '%draft%'
 		  )
 		  AND `+accountScope(ctx, "d.persona_id")+`
+		  AND `+ingestScope(ctx, "d.persona_id")+`
 		GROUP BY d.id, d.last_updated, d.created_at
 	`, eventName)
 	if err != nil {

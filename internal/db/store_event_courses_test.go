@@ -212,7 +212,7 @@ func TestCourseRecordsOverrideIncompleteReusedDeckResults(t *testing.T) {
 	}
 }
 
-func TestRepairCubeRunsWithoutCourse(t *testing.T) {
+func TestRepairRunsWithoutCourse(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		event        string
@@ -225,6 +225,9 @@ func TestRepairCubeRunsWithoutCourse(t *testing.T) {
 		{"CubeDraft_Powered_PickTwo", 4, 0, "claimed"},
 		{"CubeDraft_Powered_PickTwo", 1, 2, "claimed"},
 		{"CubeDraft_Powered_PickTwo", 3, 1, "active"},
+		{"PickTwoDraft_FRA_20260929", 4, 1, "claimed"},
+		{"PickTwoDraft_FRA_20260929", 1, 2, "claimed"},
+		{"PickTwoDraft_FRA_20260929", 3, 1, "active"},
 		{"CubeDraft_Powered_20261215", 3, 2, "active"},
 		{"CubeDraft_Power", 7, 1, "claimed"},
 		{"CubeDraft_Power", 1, 3, "claimed"},

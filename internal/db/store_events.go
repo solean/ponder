@@ -290,7 +290,7 @@ func draftRunComplete(eventName string, wins, losses int64) bool {
 	switch model.EventCategory(eventName) {
 	case "Traditional Powered Cube Draft", "Traditional Draft":
 		return wins+losses >= 3
-	case "Pick Two Powered Cube Draft":
+	case "Pick Two Draft", "Pick Two Powered Cube Draft":
 		return wins >= 4 || losses >= 2
 	default:
 		return wins >= 7 || losses >= 3

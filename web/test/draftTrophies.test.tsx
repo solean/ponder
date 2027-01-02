@@ -5,7 +5,7 @@ import { buildDraftPerformance } from "../src/lib/draftPerformance";
 import { draftSessionType } from "../src/lib/draftReport";
 import type { DraftSession } from "../src/lib/types";
 
-test("the session badge and performance chart agree on Cube trophies", () => {
+test("the session badge and performance chart agree on trophies", () => {
   const cases = [
     ["CubeDraft_Powered_20261215", 7, 2, true],
     ["CubeDraft_Power", 4, 2, false],
@@ -13,6 +13,8 @@ test("the session badge and performance chart agree on Cube trophies", () => {
     ["CubeDraft_PowerTraditional", 2, 1, false],
     ["CubeDraft_Powered_PickTwo", 4, 1, true],
     ["CubeDraft_Powered_PickTwo", 3, 2, false],
+    ["PickTwoDraft_FRA_20260929", 4, 1, true],
+    ["PickTwoDraft_FRA_20260929", 3, 2, false],
   ] as const;
   const drafts = cases.map(([eventName, wins, losses, trophy], id): DraftSession => {
     const session = { id, eventName, wins, losses, startedAt: "", completedAt: "", isBotDraft: false, picks: 45, economy: null };
@@ -22,7 +24,7 @@ test("the session badge and performance chart agree on Cube trophies", () => {
     return session;
   });
   const result = buildDraftPerformance(drafts, { format: null, setCode: null });
-  expect(result.trophies).toBe(3);
+  expect(result.trophies).toBe(4);
   expect(result.points).toHaveLength(cases.length);
   for (const point of result.points) expect(point.trophy).toBe(cases[point.sessionId][3]);
 });

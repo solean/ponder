@@ -70,6 +70,7 @@ export function trophyWins(format: string): number {
     case "Traditional Draft":
     case "Traditional Powered Cube Draft":
       return 3;
+    case "Pick Two Draft":
     case "Pick Two Powered Cube Draft":
       return 4;
     default:

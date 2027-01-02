@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { LoadingMessage } from "../components/LoadingMessage";
 import { QueryErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
+import { RankProgressPanel } from "../components/RankProgressPanel";
 import { Select } from "../components/Select";
 import { api } from "../lib/api";
 import { useQueryError } from "../lib/useQueryError";
@@ -319,6 +320,8 @@ export function SeasonDetailsPage() {
         </section>
       ) : (
         <>
+          <RankProgressPanel history={data ?? []} ladder={ladder} seasonView={seasonView} />
+
           <section className="panel" aria-labelledby="tier-winrate-heading">
             <div className="panel-head">
               <div>

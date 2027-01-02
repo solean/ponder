@@ -89,6 +89,31 @@ export function currentStreak(matches: Match[]): Streak | null {
   return streak;
 }
 
+/** Longest run of wins; unknown results are skipped rather than breaking a run. */
+export function longestWinStreak(matches: Match[]): number {
+  let longest = 0;
+  let run = 0;
+  for (const match of matches) {
+    if (match.result === "win") run += 1;
+    else if (match.result === "loss") run = 0;
+    longest = Math.max(longest, run);
+  }
+  return longest;
+}
+
+/** Matches grouped by the deck they were played with, oldest first (input newest first). */
+export function matchesByDeck(matches: Match[]): Map<number, Match[]> {
+  const byDeck = new Map<number, Match[]>();
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    const match = matches[index]!;
+    if (match.deckId == null) continue;
+    const group = byDeck.get(match.deckId);
+    if (group) group.push(match);
+    else byDeck.set(match.deckId, [match]);
+  }
+  return byDeck;
+}
+
 const LIMITED_EVENT = /draft|sealed|jump in/i;
 
 export function isLimitedEvent(eventName: string): boolean {
@@ -141,6 +166,40 @@ export function labelDailyActivity(activity: DailyActivityTotals[]): DailyActivi
     ...day,
     label: new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
   }));
+}
+
+export type ActivityPeriod = WinLossRecord & { count: number };
+
+export type ActivitySummary = {
+  activeDays: number;
+  /** The day with the most matches, the latest one on a tie; null without any. */
+  busiest: DailyActivity | null;
+  /** The newest `days` days, and the same number before them. */
+  recent: ActivityPeriod;
+  previous: ActivityPeriod;
+};
+
+/** Headline numbers for the activity graph (input oldest first). */
+export function activitySummary(activity: DailyActivity[], days: number): ActivitySummary {
+  const total = (period: DailyActivity[]): ActivityPeriod =>
+    period.reduce(
+      (sum, day) => ({
+        count: sum.count + day.count,
+        wins: sum.wins + day.wins,
+        losses: sum.losses + day.losses,
+      }),
+      { count: 0, wins: 0, losses: 0 },
+    );
+  const split = Math.max(activity.length - days, 0);
+  return {
+    activeDays: activity.filter((day) => day.count > 0).length,
+    busiest: activity.reduce<DailyActivity | null>(
+      (best, day) => (day.count > 0 && day.count >= (best?.count ?? 0) ? day : best),
+      null,
+    ),
+    recent: total(activity.slice(split)),
+    previous: total(activity.slice(Math.max(split - days, 0), split)),
+  };
 }
 
 /** Match-list aggregation for comparisons; the yearly chart uses server totals. */

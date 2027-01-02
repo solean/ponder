@@ -114,9 +114,19 @@ for (const size of SIZES) {
     test("metrics fill their rows evenly", async ({ page }) => {
       // Polled because panels slide in one after another.
       await page.goto("/");
-      await expect.poll(() => rowCounts(page.locator(".overview-metrics-grid"))).toEqual([3]);
+      await expect.poll(() => rowCounts(page.locator(".stat-strip"))).toEqual([7]);
       await page.goto("/drafts");
       await expect.poll(() => rowCounts(page.locator(".draft-rate-summary"))).toEqual([6]);
+    });
+
+    test("nothing on the Overview spills out of its panel", async ({ page }) => {
+      await page.goto("/");
+      await expect(page.getByRole("grid")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const spilling = () =>
+        page.locator(".stat-tile, .dense-table, .activity-heatmap, .split-row-label").evaluateAll((elements) =>
+          elements.filter((element) => element.scrollWidth > element.clientWidth).map((element) => element.className));
+      await expect.poll(spilling).toEqual([]);
     });
 
     test("card usage tables fit their panels", async ({ page }) => {

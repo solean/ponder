@@ -204,6 +204,36 @@ export function ladderMatchPoints(history: RankHistoryPoint[], ladder: Ladder): 
   return changedPointsFor(history, ladder);
 }
 
+export type RankAfterMatch = {
+  label: string;
+  /** Progress through the level; null in Mythic, which has no steps. */
+  steps: { filled: number; total: number } | null;
+};
+
+/**
+ * The rank each ranked match left the player at, by match ID. Matches that
+ * moved neither ladder are absent, and so are those whose tier Arena omitted
+ * and nothing in the season anchors: a tier is never guessed.
+ */
+export function rankAfterMatches(history: RankHistoryPoint[]): Map<number, RankAfterMatch> {
+  const filled = fillMissingRankClasses(history);
+  const out = new Map<number, RankAfterMatch>();
+  filled.forEach((point, index) => {
+    const ladder: Ladder = isLimitedEvent(point.eventName) ? "limited" : "constructed";
+    if (!ladderStateChanged(index > 0 ? filled[index - 1]! : null, point, ladder)) return;
+    const rank = rankStateFor(point, ladder);
+    const rankClass = resolvedRankClassFor(rank, ladder);
+    if (rankClass == null || (rankClass !== "Mythic" && rank.level == null)) return;
+    const total = stepsPerLevel(ladder, rankClass);
+    out.set(point.matchId, {
+      label: formatRankLabel(rank),
+      steps:
+        rankClass === "Mythic" ? null : { filled: Math.min(Math.max(rank.step ?? 0, 0), total), total },
+    });
+  });
+  return out;
+}
+
 const PREFERRED_LADDER_WINDOW = 10;
 
 /**

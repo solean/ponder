@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildGraphPoints,
   fillMissingRankClasses,
+  rankAfterMatches,
   rankPromotionsFor,
   rankStepIndex,
   type Ladder,
@@ -529,5 +530,39 @@ describe("fillMissingRankClasses", () => {
     ];
 
     expect(fillMissingRankClasses(history)[0].constructed.rankClass).toBe("");
+  });
+});
+
+describe("rankAfterMatches", () => {
+  const gold = (level: number, step: number | undefined, won: number, rankClass = "") =>
+    rankState({ seasonOrdinal: 96, rankClass, level, step, matchesWon: won });
+
+  test("labels each match on the ladder it was played on", () => {
+    const ranks = rankAfterMatches([
+      point(1, "PremierDraft_TST_20260319", "win", rankState(), gold(2, 4, 1, "Gold")),
+      // Arena leaves out the tier and a zero step.
+      point(2, "PremierDraft_TST_20260319", "win", rankState(), gold(1, undefined, 2)),
+      point(3, "Traditional_Ladder", "win", gold(3, 2, 1, "Silver"), gold(1, undefined, 2)),
+    ]);
+    expect([...ranks]).toEqual([
+      [1, { label: "Gold 2", steps: { filled: 4, total: 5 } }],
+      [2, { label: "Gold 1", steps: { filled: 0, total: 5 } }],
+      [3, { label: "Silver 3", steps: { filled: 2, total: 6 } }],
+    ]);
+  });
+
+  test("leaves out matches that moved nothing and tiers it would have to guess", () => {
+    const ranks = rankAfterMatches([
+      point(1, "Traditional_Ladder", "win", gold(3, 2, 1), rankState()),
+      point(2, "Play", "win", gold(3, 2, 1), rankState()),
+    ]);
+    expect(ranks.size).toBe(0);
+  });
+
+  test("Mythic has no steps", () => {
+    const ranks = rankAfterMatches([
+      point(1, "Traditional_Ladder", "win", rankState({ seasonOrdinal: 96, rankClass: "Mythic", level: 0, percentile: 91 }), rankState()),
+    ]);
+    expect(ranks.get(1)).toEqual({ label: "Mythic 91%", steps: null });
   });
 });

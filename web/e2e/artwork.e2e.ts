@@ -1,3 +1,5 @@
+import type { Locator } from "@playwright/test";
+
 import { COLOR_SCHEMES } from "../src/lib/theme";
 import { textContrast } from "./support/contrast";
 import { expect, test, type Page } from "./support/test";
@@ -27,6 +29,21 @@ const brokenImages = (page: Page) =>
     images.filter((image) => image instanceof HTMLImageElement && image.checkVisibility() && image.complete && image.naturalWidth === 0)
       .map((image) => (image as HTMLImageElement).src),
   );
+
+/**
+ * Where an element is laid out on the page, in whole pixels. Unlike its
+ * bounding box, this leaves out transforms, so a panel's entrance animation
+ * doesn't count as movement.
+ */
+const layoutBox = (locator: Locator) =>
+  locator.evaluate((element: HTMLElement) => {
+    const box = { x: 0, y: 0, width: element.offsetWidth, height: element.offsetHeight };
+    for (let at: Element | null = element; at instanceof HTMLElement; at = at.offsetParent) {
+      box.x += at.offsetLeft;
+      box.y += at.offsetTop;
+    }
+    return box;
+  });
 
 async function stubPrintings(page: Page) {
   const printing = (id: string, setName: string, arenaId?: number) => ({
@@ -96,13 +113,13 @@ test("printings keep their links, prices and size without images", async ({ page
   await expect(link).toHaveAttribute("href", "https://scryfall.com/card/one/7");
   await expect(page.getByRole("listitem").filter({ has: link })).toContainText("$1.25");
   expect(await brokenImages(page)).toEqual([]);
-  const missing = await link.getByRole("img").boundingBox();
+  const missing = await layoutBox(link.getByRole("img"));
 
   server.down = false;
   await fire(page, "focus");
   await expect(link.locator("img")).toBeVisible();
   await expect(page.getByText("Image unavailable")).toHaveCount(0);
-  expect(await link.getByRole("img").boundingBox()).toEqual(missing);
+  expect(await layoutBox(link.getByRole("img"))).toEqual(missing);
 });
 
 test("a hover preview names a card whose image can't load, and tries again on the next hover", async ({ page }) => {

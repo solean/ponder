@@ -71,7 +71,8 @@ func (s *Store) resolveEventNameAlias(ctx context.Context, tx *sql.Tx, eventName
 		SELECT event_name
 		FROM event_runs
 		WHERE LOWER(event_name) LIKE ?
-		ORDER BY COALESCE(started_at, updated_at) DESC
+		ORDER BY CASE WHEN `+ingestScope(ctx, "persona_id")+` THEN 0 ELSE 1 END,
+			COALESCE(started_at, updated_at) DESC
 		LIMIT 1
 	`, likePattern).Scan(&existing)
 	if err == nil {
@@ -97,6 +98,7 @@ func (s *Store) UpsertEventRunJoin(ctx context.Context, tx *sql.Tx, eventName, c
 		SELECT id
 		FROM event_runs
 		WHERE event_name = ?
+		  AND `+ingestScope(ctx, "persona_id")+`
 		  AND (
 			? = ''
 			OR (
@@ -157,6 +159,7 @@ func (s *Store) MarkEventRunClaimed(ctx context.Context, tx *sql.Tx, eventName, 
 			FROM event_runs
 			WHERE event_name = ?
 			  AND (? = '' OR started_at IS NULL OR started_at <= ?)
+			  AND `+ingestScope(ctx, "persona_id")+`
 			ORDER BY
 				CASE WHEN COALESCE(started_at, '') = '' THEN 1 ELSE 0 END,
 				started_at DESC,
@@ -188,6 +191,7 @@ func (s *Store) BumpEventRunRecord(ctx context.Context, tx *sql.Tx, eventName, r
 			FROM event_runs
 			WHERE event_name = ?
 			  AND (? = '' OR started_at IS NULL OR started_at <= ?)
+			  AND %[2]s
 			ORDER BY
 				CASE WHEN COALESCE(started_at, '') = '' THEN 1 ELSE 0 END,
 				started_at DESC,
@@ -195,7 +199,7 @@ func (s *Store) BumpEventRunRecord(ctx context.Context, tx *sql.Tx, eventName, r
 			LIMIT 1
 		)
 		  AND NOT EXISTS (SELECT 1 FROM event_courses ec WHERE ec.course_id = event_runs.pay_source_id)
-	`, col), nowUTC(), eventName, ts, ts)
+	`, col, ingestScope(ctx, "persona_id")), nowUTC(), eventName, ts, ts)
 	if err != nil {
 		return fmt.Errorf("bump event run record: %w", err)
 	}
@@ -225,11 +229,21 @@ func (s *Store) attachDraftSessionToEventRun(
 		return 0, false, fmt.Errorf("find draft event run: %w", err)
 	}
 
+	// A tagged session decides whose runs qualify; repairs have no other source.
+	var personaID string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(persona_id, '') FROM draft_sessions WHERE id = ?
+	`, sessionID).Scan(&personaID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, fmt.Errorf("read draft session account: %w", err)
+	}
+	ctx = WithIngestAccount(ctx, personaID)
+
 	err = tx.QueryRowContext(ctx, `
 		SELECT id
 		FROM event_runs
 		WHERE event_name = ?
 		  AND draft_session_id IS NULL
+		  AND `+ingestScope(ctx, "persona_id")+`
 		  AND ? != ''
 		  AND ABS(julianday(?) - julianday(started_at)) * 1440.0 <= ?
 		ORDER BY
@@ -244,9 +258,9 @@ func (s *Store) attachDraftSessionToEventRun(
 	if errors.Is(err, sql.ErrNoRows) {
 		result, insertErr := tx.ExecContext(ctx, `
 			INSERT INTO event_runs (
-				event_name, event_type, draft_session_id, status, started_at, updated_at
-			) VALUES (?, ?, ?, 'active', ?, ?)
-		`, eventName, detectEventType(eventName), sessionID, nullIfEmpty(startedAt), nowUTC())
+				event_name, event_type, draft_session_id, status, started_at, persona_id, updated_at
+			) VALUES (?, ?, ?, 'active', ?, ?, ?)
+		`, eventName, detectEventType(eventName), sessionID, nullIfEmpty(startedAt), nullIfEmpty(personaID), nowUTC())
 		if insertErr != nil {
 			return 0, false, fmt.Errorf("insert draft event run: %w", insertErr)
 		}
@@ -288,7 +302,8 @@ func draftRunComplete(eventName string, wins, losses int64) bool {
 // transactions to the recovered run identity.
 func (s *Store) RepairEventRunInstances(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, COALESCE(event_name, ''), COALESCE(started_at, ''), COALESCE(completed_at, '')
+		SELECT id, COALESCE(event_name, ''), COALESCE(started_at, ''), COALESCE(completed_at, ''),
+			COALESCE(persona_id, '')
 		FROM draft_sessions
 		WHERE COALESCE(event_name, '') != ''
 		ORDER BY CASE WHEN COALESCE(started_at, '') = '' THEN 1 ELSE 0 END, started_at, id
@@ -301,11 +316,12 @@ func (s *Store) RepairEventRunInstances(ctx context.Context) error {
 		eventName   string
 		startedAt   string
 		completedAt string
+		personaID   string
 	}
 	drafts := make([]draftRun, 0)
 	for rows.Next() {
 		var draft draftRun
-		if err := rows.Scan(&draft.sessionID, &draft.eventName, &draft.startedAt, &draft.completedAt); err != nil {
+		if err := rows.Scan(&draft.sessionID, &draft.eventName, &draft.startedAt, &draft.completedAt, &draft.personaID); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan draft session for event run repair: %w", err)
 		}
@@ -353,7 +369,7 @@ func (s *Store) RepairEventRunInstances(ctx context.Context) error {
 		if hasCourse {
 			continue
 		}
-		candidate, ok, err := s.resolveDraftSessionDeckCandidate(ctx, draft.eventName, draft.startedAt, draft.completedAt)
+		candidate, ok, err := s.resolveDraftSessionDeckCandidate(WithIngestAccount(ctx, draft.personaID), draft.eventName, draft.startedAt, draft.completedAt)
 		if err != nil {
 			return err
 		}

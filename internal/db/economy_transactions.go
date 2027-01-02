@@ -199,6 +199,7 @@ func (s *Store) linkEconomyChangeToEvent(
 			SELECT id, event_name
 			FROM event_runs
 			WHERE event_name = ?
+			  AND `+ingestScope(ctx, "persona_id")+`
 			  AND (
 				? = ''
 				OR started_at IS NULL
@@ -256,6 +257,7 @@ func (s *Store) linkEconomyChangeToEvent(
 		SELECT id, event_name
 		FROM event_runs
 		WHERE %[1]s IS NOT NULL AND %[1]s != ''
+		  AND %[2]s
 		  AND (
 			COALESCE(entry_currency_type, 'None') != 'None'
 			OR draft_session_id IS NOT NULL
@@ -263,7 +265,7 @@ func (s *Store) linkEconomyChangeToEvent(
 		  AND ABS(julianday(?) - julianday(%[1]s)) * 1440.0 <= ?
 		ORDER BY ABS(julianday(?) - julianday(%[1]s)) ASC, id DESC
 		LIMIT 1
-	`, timeColumn)
+	`, timeColumn, ingestScope(ctx, "persona_id"))
 	err = tx.QueryRowContext(ctx, query, observedAt, economyEventLinkWindowMinutes, observedAt).Scan(&eventRunID, &eventName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", "", nil
@@ -290,11 +292,12 @@ func recordEventRunPaySource(ctx context.Context, tx *sql.Tx, eventRunID int64, 
 
 func (s *Store) repairUnlinkedEconomyTransactionsTx(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, source, COALESCE(source_id, ''), COALESCE(observed_at, '')
-		FROM economy_transactions
-		WHERE event_run_id IS NULL
-		  AND source IN ('EventPayEntry', 'EventReward', 'EventRefund', 'EventGrantCardPool')
-		ORDER BY COALESCE(observed_at, created_at), id
+		SELECT et.id, et.source, COALESCE(et.source_id, ''), COALESCE(et.observed_at, ''), COALESCE(es.persona_id, '')
+		FROM economy_transactions et
+		LEFT JOIN economy_snapshots es ON es.id = et.snapshot_id
+		WHERE et.event_run_id IS NULL
+		  AND et.source IN ('EventPayEntry', 'EventReward', 'EventRefund', 'EventGrantCardPool')
+		ORDER BY COALESCE(et.observed_at, et.created_at), et.id
 	`)
 	if err != nil {
 		return fmt.Errorf("list unlinked event transactions: %w", err)
@@ -304,11 +307,12 @@ func (s *Store) repairUnlinkedEconomyTransactionsTx(ctx context.Context, tx *sql
 		source     string
 		sourceID   string
 		observedAt string
+		personaID  string
 	}
 	pending := make([]pendingLink, 0)
 	for rows.Next() {
 		var link pendingLink
-		if err := rows.Scan(&link.id, &link.source, &link.sourceID, &link.observedAt); err != nil {
+		if err := rows.Scan(&link.id, &link.source, &link.sourceID, &link.observedAt, &link.personaID); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan unlinked event transaction: %w", err)
 		}
@@ -322,7 +326,7 @@ func (s *Store) repairUnlinkedEconomyTransactionsTx(ctx context.Context, tx *sql
 
 	for _, pendingLink := range pending {
 		change := EconomyChange{Source: pendingLink.source, SourceID: pendingLink.sourceID}
-		eventRunID, eventName, eventLink, err := s.linkEconomyChangeToEvent(ctx, tx, change, pendingLink.observedAt)
+		eventRunID, eventName, eventLink, err := s.linkEconomyChangeToEvent(WithIngestAccount(ctx, pendingLink.personaID), tx, change, pendingLink.observedAt)
 		if err != nil {
 			return err
 		}

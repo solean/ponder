@@ -42,6 +42,32 @@ func accountScope(ctx context.Context, column string) string {
 	return column + " = '" + personaID + "'"
 }
 
+type ingestAccountKey struct{}
+
+// WithIngestAccount names the Arena account whose log is being written with
+// ctx, so lookups that match an existing row by event name and time skip rows
+// known to belong to another account. An empty or invalid personaID leaves ctx
+// unchanged. It is separate from WithArenaAccount, which filters reads and
+// hides untagged rows.
+func WithIngestAccount(ctx context.Context, personaID string) context.Context {
+	personaID = strings.TrimSpace(personaID)
+	if !validPersonaID.MatchString(personaID) {
+		return ctx
+	}
+	return context.WithValue(ctx, ingestAccountKey{}, personaID)
+}
+
+// ingestScope returns a SQL predicate that drops rows tagged with an account
+// other than the one ctx is writing for. Untagged rows still match: they are
+// either ambiguous legacy data or rows the open batch has yet to claim.
+func ingestScope(ctx context.Context, column string) string {
+	personaID, _ := ctx.Value(ingestAccountKey{}).(string)
+	if personaID == "" {
+		return "1"
+	}
+	return "(" + column + " IS NULL OR " + column + " = '" + personaID + "')"
+}
+
 // accountScopeVia keeps rows whose column references a row of parent (a
 // table with an id and a persona_id) from ctx's account. It is always true
 // when ctx reads every account, so rows without a parent stay visible then.

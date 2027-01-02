@@ -165,6 +165,7 @@ func (s *Store) UpsertMatchStart(ctx context.Context, tx *sql.Tx, arenaMatchID, 
 			FROM event_runs
 			WHERE event_name = ?
 			  AND (? = '' OR started_at IS NULL OR started_at <= ?)
+			  AND `+ingestScope(ctx, "persona_id")+`
 			ORDER BY CASE WHEN COALESCE(started_at, '') = '' THEN 1 ELSE 0 END, started_at DESC, id DESC
 			LIMIT 1
 		`, resolvedEventName, startedAt, startedAt).Scan(&runID)

@@ -3,6 +3,8 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -160,5 +162,69 @@ func TestIngestTagsAccountAcrossBatchesAndResume(t *testing.T) {
 		if got[match] != persona {
 			t.Fatalf("match personas = %v, want %v", got, want)
 		}
+	}
+}
+
+// B enters the event A is still drafting, inside the window that links a join
+// to an existing run. The accounts' drafts, runs and claims stay apart.
+func TestIngestSeparatesAccountsInTheSameEvent(t *testing.T) {
+	ctx := context.Background()
+	database, store, logPath := checkpointDatabase(t)
+	const event = "QuickDraft_TST_20260901"
+	join := func(currency string, paid int) string {
+		return fmt.Sprintf(`[UnityCrossThreadLogger]==> EventJoin {"id":"join","request":{"EventName":%q,"EntryCurrencyType":%q,"EntryCurrencyPaid":%d}}`, event, currency, paid)
+	}
+	pick := func(number int, card string) string {
+		return fmt.Sprintf(`[UnityCrossThreadLogger]==> BotDraftDraftPick {"id":"pick","request":{"EventName":%q,"PickInfo":{"CardIds":[%q],"PackNumber":0,"PickNumber":%d}}}`, event, card, number)
+	}
+	if err := writeLogLines(logPath, []string{
+		`[UnityCrossThreadLogger]9/1/2026 11:40:00 AM`,
+		`{"PersonaId":"ACCOUNT_A","screenName":"Alpha"}`,
+		join("Gold", 5000),
+		pick(0, "1001"),
+		`[UnityCrossThreadLogger]9/1/2026 11:45:00 AM`,
+		`{"PersonaId":"ACCOUNT_B","screenName":"Beta"}`,
+		join("Gem", 750),
+		pick(0, "2001"),
+		`[UnityCrossThreadLogger]9/1/2026 11:50:00 AM`,
+		`{"PersonaId":"ACCOUNT_A","screenName":"Alpha"}`,
+		pick(1, "1002"),
+		fmt.Sprintf(`[UnityCrossThreadLogger]==> DraftCompleteDraft {"id":"complete","request":{"EventName":%q,"IsBotDraft":true}}`, event),
+		fmt.Sprintf(`[UnityCrossThreadLogger]==> EventClaimPrize {"id":"claim","request":{"EventName":%q}}`, event),
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewParser(store).ParseFile(ctx, logPath, false); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := database.Query(`
+		SELECT er.persona_id || ' ' || ds.persona_id || ' ' || er.entry_currency_type || ' ' || er.status
+			|| ' complete=' || (ds.completed_at IS NOT NULL)
+			|| ' picks=' || (SELECT group_concat(picked_card_ids, '') FROM draft_picks WHERE draft_session_id = ds.id)
+		FROM event_runs er LEFT JOIN draft_sessions ds ON ds.id = er.draft_session_id
+		ORDER BY er.persona_id
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var run sql.NullString
+		if err := rows.Scan(&run); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, run.String)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"ACCOUNT_A ACCOUNT_A Gold claimed complete=1 picks=[1001][1002]",
+		"ACCOUNT_B ACCOUNT_B Gem active complete=0 picks=[2001]",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("event runs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

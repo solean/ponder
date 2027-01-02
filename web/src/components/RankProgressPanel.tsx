@@ -1,67 +1,25 @@
 import ReactECharts from "echarts-for-react";
-import { useQuery } from "@tanstack/react-query";
-import { useId, useMemo, type KeyboardEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useId, useMemo } from "react";
 
-import { LoadingMessage } from "./LoadingMessage";
-import { QueryErrorState } from "./ErrorState";
-import { api } from "../lib/api";
-import { useQueryError } from "../lib/useQueryError";
 import { eventDisplayName, parseEventName } from "../lib/events";
 import { formatDateTime } from "../lib/format";
 import { rankBadgeUrl } from "../lib/rankBadgeAssets";
 import { useEventSets } from "../lib/useEventSets";
 import { RankSymbol } from "./RankSymbol";
-import { Select } from "./Select";
 import {
   buildGraphPoints,
   fillMissingRankClasses,
   LADDER_CONFIG,
-  preferredLadder,
   rankPromotionsFor,
   seasonBoundariesFor,
-  seasonOrdinalsFor,
   tierLabelAt,
   type Ladder,
   type RankProgressSeries,
-  seasonViewOptions,
   type SeasonView,
 } from "../lib/rankProgress";
 import { CHART_THEME_TOKENS } from "../lib/chartTheme";
 import { useTheme } from "../lib/theme";
-
-function handleSegmentedKeyDown<T extends string>(
-  event: KeyboardEvent<HTMLButtonElement>,
-  value: T,
-  options: readonly T[],
-  onChange: (next: T) => void,
-) {
-  const currentIndex = options.indexOf(value);
-  if (currentIndex === -1) return;
-
-  switch (event.key) {
-    case "ArrowLeft":
-    case "ArrowUp":
-      event.preventDefault();
-      onChange(options[(currentIndex + options.length - 1) % options.length]);
-      break;
-    case "ArrowRight":
-    case "ArrowDown":
-      event.preventDefault();
-      onChange(options[(currentIndex + 1) % options.length]);
-      break;
-    case "Home":
-      event.preventDefault();
-      onChange(options[0]);
-      break;
-    case "End":
-      event.preventDefault();
-      onChange(options[options.length - 1]);
-      break;
-    default:
-      break;
-  }
-}
+import type { RankHistoryPoint } from "../lib/types";
 
 function formatSnapshotLabel(count: number): string {
   return `${count} ranked snapshot${count === 1 ? "" : "s"}`;
@@ -75,17 +33,6 @@ function describeSeries(series: RankProgressSeries): string {
   return `Season ${series.seasonOrdinal} • ${formatSnapshotLabel(series.points.length)}`;
 }
 
-function describeSelection(seasonView: SeasonView): string {
-  switch (seasonView) {
-    case "previous":
-      return "Review the most recent completed season for this ladder";
-    case "all":
-      return "View every recorded season on one timeline";
-    default:
-      return "Track how your ladder standing moves over time";
-  }
-}
-
 function emptyStateMessage(seasonView: SeasonView): string {
   switch (seasonView) {
     case "previous":
@@ -97,60 +44,26 @@ function emptyStateMessage(seasonView: SeasonView): string {
   }
 }
 
-export function RankProgressPanel() {
-  const tabBaseId = useId();
+/** The ladder's rank over time, for the ladder and season the page has selected. */
+export function RankProgressPanel({
+  history,
+  ladder,
+  seasonView,
+}: {
+  history: RankHistoryPoint[];
+  ladder: Ladder;
+  seasonView: SeasonView;
+}) {
+  const headingId = useId();
   const { mode, scheme } = useTheme();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const requestedLadder = searchParams.get("ladder");
-  const requestedSeason = searchParams.get("season");
-  const rankQuery = useQuery({
-    queryKey: ["rank-history"],
-    queryFn: api.rankHistory,
-  });
-  const { data, isLoading } = rankQuery;
-  const rankError = useQueryError(rankQuery);
-  const ladder: Ladder =
-    requestedLadder === "constructed" || requestedLadder === "limited"
-      ? requestedLadder
-      : data ? preferredLadder(data) : "constructed";
-  const { lookup: setLookup } = useEventSets((data ?? []).map((point) => point.eventName));
-  const panelId = `${tabBaseId}-panel`;
-  const headingId = `${tabBaseId}-heading`;
-  const ladderOptions = ["constructed", "limited"] as const satisfies readonly Ladder[];
+  const { lookup: setLookup } = useEventSets(history.map((point) => point.eventName));
 
   // Arena often omits the rank-class string; anchor missing classes to the
   // explicit ones within each season so tiers label correctly.
-  const filledData = useMemo(() => (data ? fillMissingRankClasses(data) : null), [data]);
-
-  const availableSeasons = useMemo(
-    () => (filledData ? seasonOrdinalsFor(filledData, ladder) : []),
-    [filledData, ladder],
-  );
-  const hasPreviousSeason = availableSeasons.length > 1;
-  const currentSeasonOrdinal = availableSeasons[availableSeasons.length - 1];
-  const previousSeasonOrdinal = availableSeasons[availableSeasons.length - 2];
-
-  const seasonView: SeasonView =
-    requestedSeason === "all"
-      ? "all"
-      : requestedSeason === "previous" && hasPreviousSeason ? "previous" : "current";
-
-  function updateSelection(nextLadder: Ladder, nextSeason: SeasonView) {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set("ladder", nextLadder);
-      next.set("season", nextSeason);
-      return next;
-    }, { replace: true });
-  }
-
-  function setLadder(nextLadder: Ladder) {
-    const hasPrevious = filledData && seasonOrdinalsFor(filledData, nextLadder).length > 1;
-    updateSelection(nextLadder, seasonView === "previous" && !hasPrevious ? "current" : seasonView);
-  }
+  const filledData = useMemo(() => fillMissingRankClasses(history), [history]);
 
   const series = useMemo(
-    () => (filledData ? buildGraphPoints(filledData, ladder, seasonView) : null),
+    () => buildGraphPoints(filledData, ladder, seasonView),
     [filledData, ladder, seasonView],
   );
   const latestPoint = series ? series.points[series.points.length - 1] : null;
@@ -395,44 +308,10 @@ export function RankProgressPanel() {
       : null;
 
   return (
-    <section className="panel rank-panel">
-      <div className="panel-head rank-toolbar">
-        <div>
-          <h3 id={headingId}>Rank Progress</h3>
-          <p>{series ? describeSeries(series) : describeSelection(seasonView)}</p>
-        </div>
-        <div className="rank-controls" role="group" aria-label="Rank trend filters">
-          <div className="tabs rank-toggle" role="group" aria-label="Trend ladder">
-            {ladderOptions.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={ladder === value}
-                className={`tab rank-toggle-button ${ladder === value ? "is-active" : ""}`}
-                onClick={() => setLadder(value)}
-                onKeyDown={(event) =>
-                  handleSegmentedKeyDown(event, value, ladderOptions, setLadder)
-                }
-              >
-                {LADDER_CONFIG[value].label}
-              </button>
-            ))}
-          </div>
-          <label className="rank-season-select">
-            <span>Season</span>
-            <Select<SeasonView>
-              value={seasonView}
-              options={seasonViewOptions(currentSeasonOrdinal, hasPreviousSeason ? previousSeasonOrdinal : null)}
-              onChange={(view) => updateSelection(ladder, view)}
-            />
-          </label>
-          <Link className="btn btn--ghost" to={`/seasons?ladder=${ladder}&season=${seasonView}`}>
-            Season details
-            <svg className="btn-chevron" viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M4.5 2.5 8 6l-3.5 3.5" />
-            </svg>
-          </Link>
-        </div>
+    <section className="panel rank-panel" aria-labelledby={headingId}>
+      <div className="panel-head">
+        <h3 id={headingId}>Rank progress</h3>
+        {series ? <p>{describeSeries(series)}</p> : null}
       </div>
 
       {readyState ? (
@@ -462,19 +341,9 @@ export function RankProgressPanel() {
       ) : null}
 
       <div
-        className={`rank-chart-frame ${readyState && !hasChartableTrend ? "rank-chart-frame--sparse" : ""}`}
-        id={panelId}
-        role="region"
-        aria-labelledby={headingId}
+        className={`rank-chart-frame ${hasChartableTrend ? "" : "rank-chart-frame--sparse"}`}
       >
-        {rankError.error ? (
-          <QueryErrorState view={rankError} />
-        ) : isLoading ? (
-          <LoadingMessage>Loading ladder data…</LoadingMessage>
-        ) : null}
-        {!isLoading && !rankError.error && !readyState ? (
-          <p className="state">{emptyStateMessage(seasonView)}</p>
-        ) : null}
+        {!readyState ? <p className="state">{emptyStateMessage(seasonView)}</p> : null}
         {readyState && !hasChartableTrend ? (
           <p className="state">
             {`Only ${formatSnapshotLabel(readyState.series.points.length)} so far — the trend chart unlocks at 3.`}

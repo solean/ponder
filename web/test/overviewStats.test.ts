@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  activitySummary,
   currentStreak,
   activityDayBoundaries,
   dailyActivity,
   labelDailyActivity,
   isLimitedEvent,
   lastSession,
+  longestWinStreak,
+  matchesByDeck,
   matchAverages,
   recentForm,
   recentResults,
@@ -279,5 +282,70 @@ describe("lastSession", () => {
     ]);
     expect(session?.matches.map((match) => match.id)).toEqual([3, 2]);
     expect(session?.record).toEqual({ wins: 1, losses: 1 });
+  });
+});
+
+describe("longestWinStreak", () => {
+  test("finds the longest run anywhere, skipping unknown results", () => {
+    const results = ["loss", "win", "loss", "win", "unknown", "win", "win", "loss"] as const;
+    expect(longestWinStreak(results.map((result) => makeMatch({ result })))).toBe(3);
+  });
+
+  test("is zero without a win", () => {
+    expect(longestWinStreak([])).toBe(0);
+    expect(longestWinStreak([makeMatch({ result: "loss" })])).toBe(0);
+  });
+});
+
+describe("matchesByDeck", () => {
+  test("groups each deck's matches oldest first and leaves out unlinked ones", () => {
+    const groups = matchesByDeck([
+      makeMatch({ id: 4, deckId: 7 }),
+      makeMatch({ id: 3, deckId: null }),
+      makeMatch({ id: 2, deckId: 8 }),
+      makeMatch({ id: 1, deckId: 7 }),
+    ]);
+    expect([...groups].map(([deckId, matches]) => [deckId, matches.map((match) => match.id)])).toEqual([
+      [7, [1, 4]],
+      [8, [2]],
+    ]);
+  });
+});
+
+describe("activitySummary", () => {
+  const days = (counts: number[]) =>
+    labelDailyActivity(
+      counts.map((count, index) => ({
+        date: `2026-07-0${index + 1}`,
+        count,
+        wins: Math.min(count, 1),
+        losses: Math.max(count - 1, 0),
+        unknown: 0,
+        trackedSeconds: 0,
+        timedMatches: 0,
+        constructed: count,
+        limited: 0,
+      })),
+    );
+
+  test("compares the newest days with the ones before them", () => {
+    const summary = activitySummary(days([9, 3, 0, 2, 3]), 2);
+    expect(summary.activeDays).toBe(4);
+    expect(summary.busiest?.date).toBe("2026-07-01");
+    expect(summary.recent).toEqual({ count: 5, wins: 2, losses: 3 });
+    expect(summary.previous).toEqual({ count: 3, wins: 1, losses: 2 });
+  });
+
+  test("the latest day wins a tie for busiest", () => {
+    expect(activitySummary(days([3, 1, 3]), 2).busiest?.date).toBe("2026-07-03");
+  });
+
+  test("handles days without matches and short histories", () => {
+    expect(activitySummary(days([0, 0]), 30)).toEqual({
+      activeDays: 0,
+      busiest: null,
+      recent: { count: 0, wins: 0, losses: 0 },
+      previous: { count: 0, wins: 0, losses: 0 },
+    });
   });
 });

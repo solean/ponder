@@ -5,8 +5,8 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { LoadingMessage } from "../components/LoadingMessage";
 import { EventLabel } from "../components/EventLabel";
-import { MatchDeckColors } from "../components/MatchDeckColors";
-import { RankProgressPanel } from "../components/RankProgressPanel";
+import { DeckColorIdentity } from "../components/MatchDeckColors";
+import { DraftWins } from "../components/DraftWins";
 import { ResultPill } from "../components/ResultPill";
 import { SetupChecklist } from "../components/SetupChecklist";
 import { QueryErrorState } from "../components/ErrorState";
@@ -23,10 +23,13 @@ import {
   winRateTone,
 } from "../lib/format";
 import {
+  activitySummary,
   currentStreak,
   activityDayBoundaries,
   labelDailyActivity,
+  longestWinStreak,
   matchAverages,
+  matchesByDeck,
   lastSession,
   recentForm,
   recentResults,
@@ -35,18 +38,30 @@ import {
   splitRecords,
   timeOfDayPerformance,
   weekdayPerformance,
+  type ActivityPeriod,
   type DailyActivity,
-  type ScheduleBucket,
   type WinLossRecord,
 } from "../lib/overviewStats";
 import { usePersistedFlag } from "../lib/persistedFlag";
-import type { DraftSession } from "../lib/types";
+import {
+  buildGraphPoints,
+  fillMissingRankClasses,
+  LADDER_CONFIG,
+  preferredLadder,
+  rankAfterMatches,
+  type GraphPoint,
+  type RankAfterMatch,
+} from "../lib/rankProgress";
+import type { Match, RankHistoryPoint } from "../lib/types";
 import { useEventSets } from "../lib/useEventSets";
 
-const RECENT_MATCH_COUNT = 8;
+const RECENT_MATCH_COUNT = 16;
+/** Rows in the decks and drafts tables, level with the schedule beside them. */
+const LIST_COUNT = 13;
 const FORM_WINDOW = 10;
 const MATCH_WINDOW = 500;
 const ACTIVITY_DAYS = 365;
+const ACTIVITY_SUMMARY_DAYS = 30;
 const ACTIVITY_WIN_RATE_KEY = "ponder.activityColorByWinRate";
 const currentActivityCalendar = () =>
   `${new Date().toDateString()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
@@ -61,51 +76,130 @@ function splitBarStyle(rate: number): CSSProperties {
   return rate >= 0.5 ? { left: "50%", width: `${width}%` } : { left: `${50 - width}%`, width: `${width}%` };
 }
 
+function WinRate({ rate }: { rate: number | null }) {
+  return (
+    <strong className={`dense-rate win-rate win-rate--${winRateTone(rate)}`}>{rate == null ? "—" : pct(rate)}</strong>
+  );
+}
+
 function SplitRow({
   label,
+  title,
   record,
-  hint,
+  matches,
 }: {
   label: string;
+  title?: string;
   record: WinLossRecord;
-  hint?: string;
+  /** Every match in the split, when undecided ones are worth counting too. */
+  matches?: number;
 }) {
   const rate = recordWinRate(record);
   return (
-    <div className="split-row">
-      <div className="split-row-top">
-        <span className="split-row-label">
-          {label}
-          {hint ? <small className="split-row-hint">{hint}</small> : null}
-        </span>
-        <span className="split-row-stat">
-          {rate == null ? (
-            <span className="split-row-empty">no matches</span>
-          ) : (
-            <>
-              {record.wins}W–{record.losses}L
-              <strong className={`win-rate win-rate--${winRateTone(rate)}`}> {pct(rate)}</strong>
-            </>
-          )}
-        </span>
-      </div>
-      <div className="split-bar split-bar--centered" aria-hidden="true">
+    <div className="dense-row split-row" title={title}>
+      <span className="split-row-label">{label}</span>
+      {matches != null ? <span className="dense-num dense-num--muted">{matches}</span> : null}
+      <span className="dense-num">{rate == null ? "—" : `${record.wins}W–${record.losses}L`}</span>
+      <span className="split-bar split-bar--centered" aria-hidden="true">
         {rate != null ? (
           <span
             className={`split-bar-fill split-bar-fill--${rate >= 0.5 ? "above" : "below"}`}
             style={splitBarStyle(rate)}
           />
         ) : null}
-      </div>
+      </span>
+      <WinRate rate={rate} />
     </div>
   );
 }
 
-/** Range plus volume for a schedule row; undefined when the bucket is empty. */
-function scheduleHint(bucket: ScheduleBucket): string | undefined {
-  if (bucket.matches === 0) return bucket.range || undefined;
-  const volume = `${bucket.matches} match${bucket.matches === 1 ? "" : "es"}`;
-  return bucket.range ? `${bucket.range} · ${volume}` : volume;
+function ResultPips({ results, label }: { results: Match["result"][]; label: string }) {
+  return (
+    <span className="form-pips" role="img" aria-label={`${label}, oldest to newest: ${results.join(", ")}`}>
+      {results.map((result, index) => (
+        <span key={index} className={`form-pip is-${result}`} />
+      ))}
+    </span>
+  );
+}
+
+const SPARKLINE_WIDTH = 100;
+const SPARKLINE_HEIGHT = 20;
+
+/** The season's rank movement; the full chart is on the season page. */
+function RankSparkline({ points }: { points: GraphPoint[] }) {
+  if (points.length < 2) return null;
+  const scores = points.map((point) => point.score);
+  const low = Math.min(...scores);
+  const range = Math.max(...scores) - low;
+  const path = scores
+    .map((score, index) => {
+      const x = (index / (scores.length - 1)) * SPARKLINE_WIDTH;
+      const y = range === 0 ? SPARKLINE_HEIGHT / 2 : (1 - (score - low) / range) * (SPARKLINE_HEIGHT - 2) + 1;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <svg
+      className="rank-sparkline"
+      viewBox={`0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <polyline points={path} vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** Current standing on the ladder played most lately, linking to the season. */
+function RankTile({ history, failed }: { history: RankHistoryPoint[] | undefined; failed: boolean }) {
+  const ladder = history ? preferredLadder(history) : "constructed";
+  const series = useMemo(
+    () => (history ? buildGraphPoints(fillMissingRankClasses(history), ladder) : null),
+    [history, ladder],
+  );
+  const first = series?.points[0];
+  const latest = series?.points[series.points.length - 1];
+  const details = [
+    series?.record ? `${series.record.wins}W–${series.record.losses}L` : null,
+    first && latest && first.rankLabel !== latest.rankLabel ? `from ${first.rankLabel}` : null,
+  ].filter(Boolean);
+
+  return (
+    <article className="stat-tile">
+      <p>
+        {LADDER_CONFIG[ladder].label} rank{series?.seasonOrdinal != null ? ` · S${series.seasonOrdinal}` : ""}
+      </p>
+      <div className="stat-tile-value stat-tile-value--rank">
+        {latest ? (
+          <Link to={`/seasons?ladder=${ladder}&season=current`} className="stat-tile-link">
+            {latest.rankLabel}
+          </Link>
+        ) : (
+          "—"
+        )}
+        {series ? <RankSparkline points={series.points} /> : null}
+      </div>
+      <small>
+        {latest ? details.join(" · ") : failed ? "couldn’t load rank" : history ? "no ranked matches yet" : "loading…"}
+      </small>
+    </article>
+  );
+}
+
+/** A deck's mana symbols, or a dash when its colors aren't known yet. */
+function MatchColors({ colors, known }: { colors?: string[] | null; known?: boolean }) {
+  return known ? <DeckColorIdentity colors={colors} known /> : <span className="dense-num--muted">—</span>;
+}
+
+function RankAfter({ rank }: { rank: RankAfterMatch | undefined }) {
+  if (!rank) return <span className="dense-num dense-num--muted">—</span>;
+  return (
+    <span className="dense-num" title={rank.steps ? `${rank.steps.filled} of ${rank.steps.total} steps` : undefined}>
+      {rank.label}
+      {rank.steps ? <span className="rank-after-steps"> {rank.steps.filled}/{rank.steps.total}</span> : null}
+    </span>
+  );
 }
 
 const ACTIVITY_HOVER_DELAY_MS = 120;
@@ -201,6 +295,7 @@ function ActivityGraph({
   total: number;
   colorMode: ActivityColorMode;
 }) {
+  const summary = useMemo(() => activitySummary(activity, ACTIVITY_SUMMARY_DAYS), [activity]);
   const firstDate = new Date(`${activity[0]?.date}T00:00:00`);
   const firstWeekday = Number.isNaN(firstDate.getTime()) ? 0 : firstDate.getDay();
   const weekCount = Math.ceil((firstWeekday + activity.length) / 7);
@@ -208,7 +303,7 @@ function ActivityGraph({
     activity.flatMap((_, index) => ((firstWeekday + index) % 7 === row ? [index] : [])),
   );
   const maxCount = Math.max(...activity.map((day) => day.count), 1);
-  const gridColumns = `repeat(${weekCount}, minmax(11px, 1fr))`;
+  const gridColumns = `repeat(${weekCount}, minmax(9px, 1fr))`;
   const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "short" });
   const monthLabels = activity.flatMap((day, index) => {
     const date = new Date(`${day.date}T00:00:00`);
@@ -357,7 +452,11 @@ function ActivityGraph({
       <div className="activity-heatmap">
         <div className="activity-months" style={{ gridTemplateColumns: gridColumns }} aria-hidden="true">
           {monthLabels.map((month) => (
-            <span key={`${month.column}-${month.label}`} style={{ gridColumn: month.column }}>
+            <span key={`${month.column}-${month.label}`} style={{
+                gridColumn: month.column,
+                // The newest month can start too close to the edge to fit its name.
+                justifySelf: month.column > weekCount - 2 ? "end" : undefined,
+              }}>
               {month.label}
             </span>
           ))}
@@ -430,7 +529,21 @@ function ActivityGraph({
         </div>
       </div>
       <div className="activity-footer">
-        <span>{activity[0]?.label}</span>
+        <dl className="activity-summary">
+          <div>
+            <dt>Active days</dt>
+            <dd>{activityNumberFormatter.format(summary.activeDays)}</dd>
+          </div>
+          <div>
+            <dt>Busiest day</dt>
+            <dd>
+              {summary.busiest ? activityNumberFormatter.format(summary.busiest.count) : "—"}
+              {summary.busiest ? <small>{summary.busiest.label}</small> : null}
+            </dd>
+          </div>
+          <ActivityPeriodStat label={`Last ${ACTIVITY_SUMMARY_DAYS} days`} period={summary.recent} />
+          <ActivityPeriodStat label={`Previous ${ACTIVITY_SUMMARY_DAYS}`} period={summary.previous} />
+        </dl>
         {colorMode === "winRate" ? (
           <div className="activity-legend" aria-label="Daily win rate from losing to winning">
             <span>Loss</span>
@@ -448,7 +561,6 @@ function ActivityGraph({
             <span>More</span>
           </div>
         )}
-        <span>Today</span>
       </div>
       {visibleDay && typeof document !== "undefined"
         ? createPortal(
@@ -500,9 +612,17 @@ function ActivityGraph({
   );
 }
 
-function draftRecordLabel(draft: DraftSession): string | null {
-  if (draft.wins == null || draft.losses == null) return null;
-  return `${draft.wins}W–${draft.losses}L`;
+function ActivityPeriodStat({ label, period }: { label: string; period: ActivityPeriod }) {
+  const rate = recordWinRate(period);
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {activityNumberFormatter.format(period.count)}
+        {rate != null ? <small className={`win-rate win-rate--${winRateTone(rate)}`}>{pct(rate)}</small> : null}
+      </dd>
+    </div>
+  );
 }
 
 export function OverviewPage() {
@@ -543,6 +663,10 @@ export function OverviewPage() {
     queryKey: ["drafts"],
     queryFn: api.drafts,
   });
+  const rankQuery = useQuery({
+    queryKey: ["rank-history"],
+    queryFn: api.rankHistory,
+  });
 
   const allMatches = useMemo(
     () => sortMatchesDesc(matchesQuery.data?.matches ?? data?.recent ?? []),
@@ -555,11 +679,14 @@ export function OverviewPage() {
       ),
     [draftsQuery.data],
   );
+  const shownMatches = allMatches.slice(0, RECENT_MATCH_COUNT);
   const { lookup: setLookup } = useEventSets([
-    ...(data?.recent ?? []).map((match) => match.eventName),
+    ...shownMatches.map((match) => match.eventName),
     ...drafts.map((draft) => draft.eventName),
   ]);
 
+  const ranks = useMemo(() => rankAfterMatches(rankQuery.data ?? []), [rankQuery.data]);
+  const deckMatches = useMemo(() => matchesByDeck(allMatches), [allMatches]);
   const splits = useMemo(() => splitRecords(allMatches), [allMatches]);
   const activity = useMemo(() => labelDailyActivity(activityQuery.data ?? []), [activityQuery.data]);
   const weekdays = useMemo(() => weekdayPerformance(allMatches), [allMatches]);
@@ -576,13 +703,6 @@ export function OverviewPage() {
   if (isLoading) return <LoadingMessage page>Loading overview…</LoadingMessage>;
   if (!data) return <StatusMessage>No data.</StatusMessage>;
 
-  const header = (
-    <PageHeader
-      className="overview-header"
-      title={data.playerName || "Overview"}
-    />
-  );
-
   if (data.totalMatches === 0) return <SetupChecklist />;
 
   const unknownCount = data.totalMatches - data.wins - data.losses;
@@ -596,6 +716,7 @@ export function OverviewPage() {
     ? [...new Set(session.matches.map((match) => match.deckName).filter((name): name is string => !!name))].slice(0, 2)
     : [];
   const averages = matchAverages(allMatches);
+  const bestStreak = longestWinStreak(allMatches);
 
   const activityTotal = activity.reduce((sum, day) => sum + day.count, 0);
   const lastPlayedAt = allMatches[0]?.startedAt;
@@ -603,53 +724,50 @@ export function OverviewPage() {
   const topDecks = [...(decksQuery.data ?? [])]
     .filter((deck) => deck.matches > 0)
     .sort((a, b) => b.matches - a.matches)
-    .slice(0, 4);
+    .slice(0, LIST_COUNT);
 
   const draftsWithRecord = drafts.filter((draft) => draft.wins != null && draft.losses != null);
   const avgDraftWins =
     draftsWithRecord.length > 0
       ? draftsWithRecord.reduce((sum, draft) => sum + (draft.wins ?? 0), 0) / draftsWithRecord.length
       : null;
-  const recentDrafts = drafts.slice(0, 3);
-
-  const shownMatches = data.recent.slice(0, RECENT_MATCH_COUNT);
-  const averageParts = [
-    averages.seconds != null ? formatDuration(averages.seconds) : null,
-    averages.turns != null ? `${averages.turns} turns` : null,
-  ].filter(Boolean);
-  // The averages only ever see the fetched window, so the label says so rather
-  // than reading as a lifetime figure.
-  const averagesLabel =
-    averageParts.length > 0 ? `${averageParts.join(" · ")} · last ${allMatches.length}` : "";
+  const recentDrafts = drafts.slice(0, LIST_COUNT);
 
   const sampleLabel = `last ${allMatches.length} match${allMatches.length === 1 ? "" : "es"}`;
 
   return (
-    <div className="stack-lg">
-      {header}
+    <div className="stack-lg overview-page">
+      <PageHeader
+        className="overview-header"
+        title={data.playerName || "Overview"}
+        meta={lastPlayedAt ? `Last played ${formatRelativeTime(lastPlayedAt)}` : undefined}
+      />
 
-      <section className="metrics-grid overview-metrics-grid">
-        <article className={`metric-card metric-card--toned metric-card--${winRateTone(formRate)}`}>
+      <section className="panel stat-strip" aria-label="Key numbers">
+        <article className="stat-tile">
           <p>Last {formResults.length || FORM_WINDOW} matches</p>
-          <div className="metric-value">
+          <div className={`stat-tile-value win-rate win-rate--${winRateTone(formRate)}`}>
             {formResults.length > 0 ? `${form.wins}–${form.losses}` : "—"}
           </div>
-          <div className="form-pips" role="img" aria-label={`Oldest to newest: ${formResults.join(", ")}`}>
-            {formResults.map((result, index) => (
-              <span key={index} className={`form-pip is-${result}`} />
-            ))}
-          </div>
-          <small className="metric-sub">
-            {streak ? `${streak.result === "win" ? "W" : "L"}${streak.length} streak` : "no streak"}
-            {lastPlayedAt ? ` · last played ${formatRelativeTime(lastPlayedAt)}` : ""}
-          </small>
+          {formResults.length > 0 ? <ResultPips results={formResults} label="Results" /> : null}
         </article>
-        <article className="metric-card">
+        <article className="stat-tile">
+          <p>Streak</p>
+          <div
+            className={`stat-tile-value win-rate win-rate--${
+              streak ? (streak.result === "win" ? "positive" : "negative") : "neutral"
+            }`}
+          >
+            {streak ? `${streak.result === "win" ? "W" : "L"}${streak.length}` : "—"}
+          </div>
+          <small>{bestStreak > 0 ? `best W${bestStreak} in last ${allMatches.length}` : "no wins yet"}</small>
+        </article>
+        <article className="stat-tile">
           <p>Last session{session ? ` · ${formatRelativeTime(session.startedAt)}` : ""}</p>
-          <div className="metric-value">
+          <div className="stat-tile-value">
             {session ? `${session.record.wins}–${session.record.losses}` : "—"}
           </div>
-          <small className="metric-sub">
+          <small>
             {session
               ? `${session.matches.length} ${session.matches.length === 1 ? "match" : "matches"}${
                   sessionDecks.length > 0 ? ` · ${sessionDecks.join(", ")}` : ""
@@ -657,149 +775,138 @@ export function OverviewPage() {
               : "no matches yet"}
           </small>
         </article>
-        <article className="metric-card metric-card--record">
+        <article className="stat-tile">
           <p>All time</p>
-          <div className="metric-value">
+          <div className="stat-tile-value">
             {data.wins}–{data.losses}
           </div>
-          <small className="metric-sub">
+          <small>
             {overallRate == null ? "" : `${pct(overallRate)} · `}
             {data.totalMatches} matches{unknownCount > 0 ? ` · ${unknownCount} unresolved` : ""}
           </small>
         </article>
+        <article className="stat-tile">
+          <p>Average match</p>
+          <div className="stat-tile-value">{averages.seconds != null ? formatDuration(averages.seconds) : "—"}</div>
+          <small>
+            {averages.turns != null ? `${averages.turns} turns · ` : ""}last {allMatches.length}
+          </small>
+        </article>
+        <RankTile history={rankQuery.data} failed={rankQuery.isError} />
+        <article className="stat-tile">
+          <p>Drafts</p>
+          <div className="stat-tile-value">{draftsQuery.data ? drafts.length : "—"}</div>
+          <small>{avgDraftWins == null ? "no records yet" : `${avgDraftWins.toFixed(1)} average wins`}</small>
+        </article>
       </section>
 
-      <section className="panel activity-panel">
-        <div className="panel-head">
-          <h3>Activity</h3>
-          <div className="activity-head-meta">
-            <p>
-              {activityQuery.data && !activityQuery.error ? `${activityTotal} match${activityTotal === 1 ? "" : "es"} · ` : ""}
-              last {ACTIVITY_DAYS} days
-            </p>
-            <div className="tabs tabs--sm" role="group" aria-label="Color activity by">
-              <button
-                type="button"
-                className={`tab ${activityColorByWinRate ? "" : "is-active"}`}
-                aria-pressed={!activityColorByWinRate}
-                onClick={() => setActivityColorByWinRate(false)}
-              >
-                Matches
-              </button>
-              <button
-                type="button"
-                className={`tab ${activityColorByWinRate ? "is-active" : ""}`}
-                aria-pressed={activityColorByWinRate}
-                onClick={() => setActivityColorByWinRate(true)}
-              >
-                Win Rate
-              </button>
+      <div className="overview-activity-row">
+        <section className="panel activity-panel">
+          <div className="panel-head">
+            <h3>Activity</h3>
+            <div className="activity-head-meta">
+              <p>
+                {activityQuery.data && !activityQuery.error ? `${activityTotal} match${activityTotal === 1 ? "" : "es"} · ` : ""}
+                last {ACTIVITY_DAYS} days
+              </p>
+              <div className="tabs tabs--sm" role="group" aria-label="Color activity by">
+                <button
+                  type="button"
+                  className={`tab ${activityColorByWinRate ? "" : "is-active"}`}
+                  aria-pressed={!activityColorByWinRate}
+                  onClick={() => setActivityColorByWinRate(false)}
+                >
+                  Matches
+                </button>
+                <button
+                  type="button"
+                  className={`tab ${activityColorByWinRate ? "is-active" : ""}`}
+                  aria-pressed={activityColorByWinRate}
+                  onClick={() => setActivityColorByWinRate(true)}
+                >
+                  Win Rate
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-        {activityError.error ? (
-          <QueryErrorState view={activityError} />
-        ) : activityQuery.isPending ? (
-          <LoadingMessage>Loading activity…</LoadingMessage>
-        ) : (
-          <ActivityGraph
-            activity={activity}
-            total={activityTotal}
-            colorMode={activityColorByWinRate ? "winRate" : "matches"}
-          />
-        )}
-        {activityQuery.isSuccess && activityTotal === 0 ? (
-          <p className="state activity-empty">
-            No matches in the last {ACTIVITY_DAYS} days
-            {lastPlayedAt ? ` — last played ${formatRelativeTime(lastPlayedAt)}` : ""}.
-          </p>
-        ) : null}
-      </section>
+          {activityError.error ? (
+            <QueryErrorState view={activityError} />
+          ) : activityQuery.isPending ? (
+            <LoadingMessage>Loading activity…</LoadingMessage>
+          ) : (
+            <ActivityGraph
+              activity={activity}
+              total={activityTotal}
+              colorMode={activityColorByWinRate ? "winRate" : "matches"}
+            />
+          )}
+          {activityQuery.isSuccess && activityTotal === 0 ? (
+            <p className="state activity-empty">
+              No matches in the last {ACTIVITY_DAYS} days
+              {lastPlayedAt ? ` — last played ${formatRelativeTime(lastPlayedAt)}` : ""}.
+            </p>
+          ) : null}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h3>Performance Splits</h3>
+            <p>
+              {sampleLabel} · {splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided
+            </p>
+          </div>
+          <div className="dense-table split-table">
+            <SplitRow label="Constructed" record={splits.constructed} />
+            <SplitRow label="Limited" record={splits.limited} />
+            <SplitRow label="On the play" record={splits.play} />
+            <SplitRow label="On the draw" record={splits.draw} />
+            <SplitRow label="Best of one" record={splits.bo1} />
+            <SplitRow label="Best of three" record={splits.bo3} />
+          </div>
+        </section>
+      </div>
 
       <section className="panel">
         <div className="panel-head">
           <h3>Recent Matches</h3>
-          <Link to="/matches" className="text-link">
-            Open full history
-          </Link>
-        </div>
-        <div className="recent-match-list">
-          {shownMatches.map((match) => {
-            const parsedEvent = parseEventName(match.eventName);
-            const eventSet = setLookup(parsedEvent.setCode);
-            const queueLabel = eventDisplayName(parsedEvent, eventSet);
-            const title = match.deckName || queueLabel;
-            const timingParts: string[] = [];
-            const duration = formatDuration(match.secondsCount ?? undefined);
-
-            if (duration !== "-") {
-              timingParts.push(duration);
-            }
-            if (match.turnCount != null) {
-              timingParts.push(`${match.turnCount} turn${match.turnCount === 1 ? "" : "s"}`);
-            }
-
-            return (
-              <Link className="recent-match-row" key={match.id} to={`/matches/${match.id}`}>
-                <ResultPill result={match.result} />
-                <span className="recent-match-opponent">{match.opponent || "Unknown"}</span>
-                <span className="recent-match-context">
-                  <span className="recent-match-title">{title}</span>
-                  {match.deckName ? (
-                    <span className="recent-match-event">
-                      <EventLabel eventName={match.eventName} lookup={setLookup} />
-                    </span>
-                  ) : null}
-                </span>
-                <MatchDeckColors
-                  className="match-deck-colors-table"
-                  hideUnknown
-                  deckColors={match.deckColors}
-                  deckColorsKnown={match.deckColorsKnown}
-                  opponentDeckColors={match.opponentDeckColors}
-                  opponentDeckColorsKnown={match.opponentDeckColorsKnown}
-                />
-                <span className="recent-match-timing">{timingParts.join(" · ") || "—"}</span>
-                <span className="recent-match-when" title={formatDateTime(match.startedAt)}>
-                  {formatRelativeTime(match.startedAt)}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-        <div className="panel-foot">
-          <span>
-            Showing {shownMatches.length} of {data.totalMatches}
-          </span>
-          {averagesLabel ? <span>Avg match {averagesLabel}</span> : null}
-        </div>
-      </section>
-
-      <RankProgressPanel />
-
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Performance Splits</h3>
           <p>
-            {sampleLabel} · {splits.constructed.wins + splits.constructed.losses + splits.limited.wins + splits.limited.losses} decided
+            {shownMatches.length} of {data.totalMatches} ·{" "}
+            <Link to="/matches" className="text-link">
+              Open full history
+            </Link>
           </p>
         </div>
-        <div className="splits-grid">
-          <div className="split-group">
-            <span className="split-group-title">Format</span>
-            <SplitRow label="Constructed" record={splits.constructed} />
-            <SplitRow label="Limited" record={splits.limited} />
+        <div className="dense-table recent-match-table">
+          <div className="dense-row dense-head" aria-hidden="true">
+            <span />
+            <span>Opponent</span>
+            <span>Deck</span>
+            <span>Event</span>
+            <span>You</span>
+            <span>Opp.</span>
+            <span className="is-end">Turns</span>
+            <span className="is-end">Time</span>
+            <span className="is-end">Rank after</span>
+            <span className="is-end">Played</span>
           </div>
-          <div className="split-group">
-            <span className="split-group-title">Initiative</span>
-            <SplitRow label="On the play" record={splits.play} />
-            <SplitRow label="On the draw" record={splits.draw} />
-          </div>
-          <div className="split-group">
-            <span className="split-group-title">Match Type</span>
-            <SplitRow label="Best of one" record={splits.bo1} />
-            <SplitRow label="Best of three" record={splits.bo3} />
-          </div>
+          {shownMatches.map((match) => (
+            <Link className="dense-row" key={match.id} to={`/matches/${match.id}`}>
+              <ResultPill result={match.result} />
+              <span className="dense-name">{match.opponent || "Unknown"}</span>
+              <span className="dense-text">{match.deckName || "—"}</span>
+              <span className="dense-text dense-text--muted">
+                <EventLabel eventName={match.eventName} lookup={setLookup} />
+              </span>
+              <MatchColors colors={match.deckColors} known={match.deckColorsKnown} />
+              <MatchColors colors={match.opponentDeckColors} known={match.opponentDeckColorsKnown} />
+              <span className="dense-num">{match.turnCount ?? "—"}</span>
+              <span className="dense-num">{match.secondsCount ? formatDuration(match.secondsCount) : "—"}</span>
+              <RankAfter rank={ranks.get(match.id)} />
+              <span className="dense-num dense-num--muted" title={formatDateTime(match.startedAt)}>
+                {formatRelativeTime(match.startedAt)}
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
 
@@ -812,42 +919,34 @@ export function OverviewPage() {
             </Link>
           </div>
           {topDecks.length > 0 ? (
-            <div className="list">
-              {topDecks.map((deck) => {
-                const rate = recordWinRate({ wins: deck.wins, losses: deck.losses });
-                return (
-                  <Link
-                    className="list-row list-row--compact"
-                    key={deck.deckId}
-                    to={`/decks/${deck.deckId}`}
-                  >
-                    <div className="list-main">
-                      <p className="list-title">{deck.deckName}</p>
-                      <p className="list-subtitle">
-                        <EventLabel eventName={deck.eventName} lookup={setLookup} fallback={deck.format} />
-                        {" · "}
-                        {deck.matches} match{deck.matches === 1 ? "" : "es"}
-                      </p>
-                    </div>
-                    <div className="list-stat">
-                      <strong className={`win-rate win-rate--${winRateTone(rate)}`}>
-                        {rate == null ? "—" : pct(rate)}
-                      </strong>
-                      <span className="split-bar" aria-hidden="true">
-                        {rate != null ? (
-                          <span
-                            className="split-bar-fill"
-                            style={{ width: `${Math.max(rate * 100, 2)}%` }}
-                          />
-                        ) : null}
-                      </span>
-                      <small>
-                        {deck.wins}W – {deck.losses}L
-                      </small>
-                    </div>
-                  </Link>
-                );
-              })}
+            <div className="dense-table top-deck-table">
+              <div className="dense-row dense-head" aria-hidden="true">
+                <span>Colors</span>
+                <span>Deck</span>
+                <span className="top-deck-event">Event</span>
+                <span className="is-end">M</span>
+                <span className="is-end">W–L</span>
+                <span className="is-end">Win%</span>
+              </div>
+              {topDecks.map((deck) => (
+                <Link
+                  className="dense-row"
+                  key={deck.deckId}
+                  to={`/decks/${deck.deckId}`}
+                  title={`${deck.deckName} · ${eventDisplayName(parseEventName(deck.eventName))}`}
+                >
+                  <MatchColors colors={deck.colors} known={deck.colorsKnown} />
+                  <span className="dense-name">{deck.deckName}</span>
+                  <span className="dense-text dense-text--muted top-deck-event">
+                    <EventLabel eventName={deck.eventName} lookup={setLookup} fallback={deck.format} />
+                  </span>
+                  <span className="dense-num dense-num--muted">{deck.matches}</span>
+                  <span className="dense-num">
+                    {deck.wins}W–{deck.losses}L
+                  </span>
+                  <WinRate rate={recordWinRate({ wins: deck.wins, losses: deck.losses })} />
+                </Link>
+              ))}
             </div>
           ) : (
             <p className="state">No decks tracked yet.</p>
@@ -856,89 +955,83 @@ export function OverviewPage() {
 
         <section className="panel">
           <div className="panel-head">
-            <h3>Drafts</h3>
+            <h3>Draft Runs</h3>
             <Link to="/drafts" className="text-link">
               All drafts
             </Link>
           </div>
           {recentDrafts.length > 0 ? (
-            <>
-              <div className="overview-chip-row">
-                <div className="rank-chip">
-                  <span>Tracked</span>
-                  <strong>{drafts.length}</strong>
-                </div>
-                <div className="rank-chip">
-                  <span>Avg Wins</span>
-                  <strong>{avgDraftWins == null ? "—" : avgDraftWins.toFixed(1)}</strong>
-                </div>
+            <div className="dense-table draft-run-table">
+              <div className="dense-row dense-head" aria-hidden="true">
+                <span>Colors</span>
+                <span>Event</span>
+                <span className="draft-run-results">Results</span>
+                <span className="is-end">W–L</span>
+                <span className="is-end">Started</span>
               </div>
-              <div className="list">
-                {recentDrafts.map((draft) => {
-                  const record = draftRecordLabel(draft);
-                  return (
-                    <Link
-                      className="list-row list-row--compact"
-                      key={draft.id}
-                      to={`/drafts/${draft.id}`}
-                    >
-                      <div className="list-main">
-                        <p className="list-title">
-                          <EventLabel eventName={draft.eventName} lookup={setLookup} />
-                        </p>
-                        <p className="list-subtitle">
-                          {[
-                            draft.startedAt ? formatRelativeTime(draft.startedAt) : null,
-                            `${draft.picks} pick${draft.picks === 1 ? "" : "s"}`,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      </div>
-                      <div className="list-stat">
-                        {record ? <strong>{record}</strong> : <small>no record</small>}
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </>
+              {recentDrafts.map((draft) => {
+                const runMatches = draft.deckId == null ? [] : deckMatches.get(draft.deckId) ?? [];
+                const deck = runMatches[runMatches.length - 1];
+                const picks = `${draft.picks} pick${draft.picks === 1 ? "" : "s"}`;
+                return (
+                  <Link className="dense-row" key={draft.id} to={`/drafts/${draft.id}`} title={picks}>
+                    <MatchColors colors={deck?.deckColors} known={deck?.deckColorsKnown} />
+                    <span className="dense-text">
+                      <EventLabel eventName={draft.eventName} lookup={setLookup} />
+                    </span>
+                    <span className="draft-run-results dense-num--muted">
+                      {runMatches.length > 0 ? (
+                        <ResultPips results={runMatches.map((match) => match.result)} label="Matches" />
+                      ) : (
+                        "—"
+                      )}
+                    </span>
+                    <span className="dense-num">
+                      {draft.wins != null && draft.losses != null ? (
+                        <DraftWins
+                          format={parseEventName(draft.eventName).category}
+                          wins={draft.wins}
+                          label={`${draft.wins}W–${draft.losses}L`}
+                        />
+                      ) : (
+                        "—"
+                      )}
+                    </span>
+                    <span className="dense-num dense-num--muted" title={formatDateTime(draft.startedAt)}>
+                      {formatRelativeTime(draft.startedAt)}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
           ) : (
             <p className="state">No drafts tracked yet.</p>
           )}
         </section>
-      </div>
 
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Schedule</h3>
-          <p>{sampleLabel} · local time</p>
-        </div>
-        <div className="splits-grid">
-          <div className="split-group">
-            <span className="split-group-title">Day of Week</span>
-            {weekdays.map((bucket) => (
-              <SplitRow
-                key={bucket.key}
-                label={bucket.label}
-                record={bucket.record}
-                hint={scheduleHint(bucket)}
-              />
-            ))}
+        <section className="panel">
+          <div className="panel-head">
+            <h3>Schedule</h3>
+            <p>{sampleLabel} · local time</p>
           </div>
-          <div className="split-group">
-            <span className="split-group-title">Time of Day</span>
+          <div className="dense-table split-table split-table--counted">
+            <span className="dense-group">Day of week</span>
+            {weekdays.map((bucket) => (
+              <SplitRow key={bucket.key} label={bucket.label} record={bucket.record} matches={bucket.matches} />
+            ))}
+            <span className="dense-group">Time of day</span>
             {timeSlots.map((bucket) => (
               <SplitRow
                 key={bucket.key}
-                label={bucket.label}
+                label={bucket.range}
+                title={bucket.label}
                 record={bucket.record}
-                hint={scheduleHint(bucket)}
+                matches={bucket.matches}
               />
             ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

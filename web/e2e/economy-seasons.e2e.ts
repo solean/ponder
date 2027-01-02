@@ -82,11 +82,15 @@ test.describe("seasons", () => {
   test("the ladder and season filters live in the address", async ({ page }) => {
     await page.goto("/seasons");
     const filters = page.getByRole("group", { name: "Season details filters" });
+    const progress = page.getByRole("region", { name: "Rank progress" });
+    await expect(progress).toContainText("Gold 1 to Platinum 4");
     await choose(filters, "Season", /90/);
     await expect(page.getByText("Constructed · season 90")).toBeVisible();
+    await expect(progress).toContainText("Season 90 • 2 ranked snapshots");
     await expect(page.getByRole("region", { name: "Win rate by tier" }).getByRole("row", { name: /^Platinum/ })).toHaveCount(0);
     await filters.getByRole("button", { name: "Limited" }).click();
-    await expect(page.getByText(/^Limited · /)).toBeVisible();
+    await expect(page.getByText(/^Limited · (season|all)/)).toBeVisible();
+    await expect(progress).toContainText("Limited · Trend");
     await expect(page).toHaveURL(/ladder=limited/);
     await page.reload();
     await expect(filters.getByRole("button", { name: "Limited" })).toHaveAttribute("aria-pressed", "true");
